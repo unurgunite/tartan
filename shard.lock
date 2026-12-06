@@ -1,2 +1,14 @@
 version: 2.0
-shards: {}
+shards:
+  ameba:
+    git: https://github.com/crystal-ameba/ameba.git
+    version: 1.7.0
+
+  ameba-method_length:
+    git: https://github.com/unurgunite/ameba-method_length.git
+    version: 0.1.1
+
+  catalyst:
+    git: https://github.com/unurgunite/catalyst.git
+    version: 0.9.3
+
