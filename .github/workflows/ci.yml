@@ -88,9 +88,39 @@ jobs:
           lint: true
           axiom-audit: true
           axiom-audit-allow: propext,Classical.choice,Quot.sound
-          nanoda: true
-          nanoda-allow-sorry: false
           use-github-cache: true
+
+      - name: Check with Nanoda
+        working-directory: lean
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+            source "$HOME/.cargo/env"
+          fi
+          rm -rf /tmp/lean4export /tmp/nanoda_lib
+          git clone --depth 1 https://github.com/leanprover/lean4export.git /tmp/lean4export
+          git -C /tmp/lean4export fetch --depth 1 origin 26cd00e9c7aee06dffe313226ada0edafb58a717
+          git -C /tmp/lean4export checkout --detach FETCH_HEAD
+          cp lean-toolchain /tmp/lean4export/
+          (cd /tmp/lean4export && lake build)
+          git clone --depth 1 https://github.com/ammkrn/nanoda_lib.git /tmp/nanoda_lib
+          git -C /tmp/nanoda_lib fetch --depth 1 origin 7aa17cf6d5aca6a298db935f5a317076db2d1e25
+          git -C /tmp/nanoda_lib checkout --detach FETCH_HEAD
+          (cd /tmp/nanoda_lib && cargo build --release)
+          lake env /tmp/lean4export/.lake/build/bin/lean4export Tartan > /tmp/nanoda-export.ndjson
+          cat > /tmp/nanoda-config.json <<'JSON'
+          {
+            "export_file_path": "/tmp/nanoda-export.ndjson",
+            "use_stdin": false,
+            "permitted_axioms": ["propext", "Classical.choice", "Quot.sound", "Lean.trustCompiler"],
+            "unpermitted_axiom_hard_error": false,
+            "nat_extension": true,
+            "string_extension": true,
+            "print_success_message": true
+          }
+          JSON
+          /tmp/nanoda_lib/target/release/nanoda_bin /tmp/nanoda-config.json
 
   versions:
     name: Versions
