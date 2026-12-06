@@ -88,4 +88,88 @@ describe Tartan::IR::Serializer do
       Tartan::IR::Serializer.load_method(json)
     end
   end
+
+  it "writes canonical JSON with a fixed field order" do
+    method = Tartan::IR::Method.new(
+      "id",
+      [Tartan::IR::Parameter.new("x", Tartan::IR::Type::IntTy.new)],
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Return.new(Tartan::IR::Var.new("x", Tartan::IR::Type::IntTy.new)),
+    )
+    json = method.canonical_json
+
+    json.should start_with(%({"name":"id","id":"#{method.id}","params":))
+    json.should contain(%("return_type":{"kind":"int"}))
+    json.should contain(%("body":{"kind":"return","value":))
+    json.should contain(%("purity":"pure"}))
+    json.should_not contain(" ")
+  end
+
+  it "changes the method id when the signature or body changes" do
+    int = Tartan::IR::Type::IntTy.new
+    base = Tartan::IR::Method.new(
+      "sample",
+      [Tartan::IR::Parameter.new("x", int)],
+      int,
+      Tartan::IR::Return.new(Tartan::IR::Var.new("x", int)),
+    )
+    variants = [
+      Tartan::IR::Method.new(
+        "sample",
+        [Tartan::IR::Parameter.new("y", int)],
+        int,
+        Tartan::IR::Return.new(Tartan::IR::Var.new("x", int)),
+      ),
+      Tartan::IR::Method.new(
+        "sample",
+        [Tartan::IR::Parameter.new("x", int)],
+        Tartan::IR::Type::StringTy.new,
+        Tartan::IR::Return.new(Tartan::IR::Var.new("x", int)),
+      ),
+      Tartan::IR::Method.new(
+        "sample",
+        [Tartan::IR::Parameter.new("x", int)],
+        int,
+        Tartan::IR::Return.new(Tartan::IR::Literal.new(2)),
+      ),
+    ]
+
+    variants.each(&.id.should_not(eq(base.id)))
+  end
+
+  it "loads a payload without an id" do
+    int = Tartan::IR::Type::IntTy.new
+    method = Tartan::IR::Method.new(
+      "sample",
+      [] of Tartan::IR::Parameter,
+      int,
+      Tartan::IR::Return.new(Tartan::IR::Literal.new(1)),
+    )
+    payload = method.canonical_json.sub(/"id":"[0-9a-f]{64}",/, "")
+
+    loaded = Tartan::IR::Serializer.load_method(payload)
+    loaded.id.should eq(method.id)
+  end
+
+  it "rejects unknown type and expression kinds" do
+    base = %({"name":"sample","params":[],"return_type":{"kind":"int"},"body":{"kind":"return","value":{"kind":"literal","value":{"kind":"int","value":1}}},"purity":"pure"})
+
+    expect_raises(ArgumentError) do
+      Tartan::IR::Serializer.load_method(base.sub(%({"kind":"int"}), %({"kind":"bogus"})))
+    end
+    expect_raises(ArgumentError) do
+      Tartan::IR::Serializer.load_method(base.sub(%("kind":"return"), %("kind":"bogus")))
+    end
+  end
+
+  it "rejects missing fields and malformed JSON" do
+    missing_body = %({"name":"sample","params":[],"return_type":{"kind":"int"},"purity":"pure"})
+
+    expect_raises(ArgumentError) do
+      Tartan::IR::Serializer.load_method(missing_body)
+    end
+    expect_raises(JSON::ParseException) do
+      Tartan::IR::Serializer.load_method("{")
+    end
+  end
 end
