@@ -9,16 +9,17 @@
   <em>Lean-backed type verification for Ruby and Crystal.</em>
 </p>
 
-TARTAN is a Lean-backed type verification engine for Ruby and Crystal. This release is a developer preview. v0.0.3
-adds the pure semantics model with type preservation, subtyping transitivity, and soundness of type normalization. The
-canonical type algebra, the Crystal IR, and the Lean 4 emitter are in place from earlier releases. Source frontends and
-the `verify` command land in later releases.
+TARTAN is a Lean-backed type verification engine for Ruby and Crystal. It translates source code into a canonical
+A-Normal Form IR and compiles verification obligations into Lean 4 theorems checked by Lean's kernel. TARTAN is a
+developer preview; source frontends and the `verify` command are planned. See GitHub Releases for the current scope and
+release notes.
 
 * [TARTAN](#tartan)
     * [Requirements](#requirements)
     * [Build](#build)
     * [Commands](#commands)
     * [Exit codes](#exit-codes)
+    * [Status](#status)
     * [Development](#development)
     * [CI and releases](#ci-and-releases)
     * [Static tooling](#static-tooling)
@@ -29,7 +30,7 @@ the `verify` command land in later releases.
 - Lean 4.36.0 via elan, for `tartan doctor` and later verification work
 - `lake` on `PATH`
 
-The v0.0.3 binary does not bundle Lean. It only reports toolchain status and returns exit code `2` for commands that are
+The release binary does not bundle Lean. It only reports toolchain status and returns exit code `2` for commands that are
 not implemented yet.
 
 ## Build
@@ -53,14 +54,19 @@ tartan server
 tartan cache
 ```
 
-`verify`, `ir`, `lean`, `server`, and `cache` are placeholders in this release
-and return exit code `2`.
+`verify`, `ir`, `lean`, `server`, and `cache` are placeholders and return exit code `2`.
 
 ## Exit codes
 
 - `0`: success
 - `1`: type soundness violation
 - `2`: execution, parse, or toolchain error
+
+## Status
+
+TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
+metatheory, and normalization soundness are in place. Source frontends and the `verify` command are not implemented yet.
+Release notes live on GitHub Releases.
 
 ## Development
 

@@ -1,30 +1,9 @@
 require "./type"
+require "./span"
+require "./purity"
 
 module Tartan
   module IR
-    # Effect classification for ANF expressions and methods.
-    #
-    # Ordering is `Pure < ReadOnly < Stateful < Opaque`; combining two effects
-    # yields the stronger one.
-    enum Purity
-      Pure
-      ReadOnly
-      Stateful
-      Opaque
-
-      def rank : Int32
-        value
-      end
-
-      def combine(other : Purity) : Purity
-        rank >= other.rank ? self : other
-      end
-
-      def self.combine(*purities : Purity) : Purity
-        purities.max_by?(&.rank) || Purity::Pure
-      end
-    end
-
     # Runtime predicates available to an ANF branch.
     enum Predicate
       IsA
@@ -40,12 +19,34 @@ module Tartan
       end
     end
 
-    alias LiteralValue = (Bool | Int32 | Int64 | Float64 | String | Symbol)?
+    # A dynamically reconstructed symbol literal.  Crystal symbols cannot be
+    # created at runtime, so JSON round-trips use this value object instead.
+    struct SymbolLiteral
+      getter name : String
+
+      def initialize(@name : String)
+      end
+
+      def to_s(io : IO) : Nil
+        io << @name
+      end
+    end
+
+    alias LiteralValue = (Bool | Int32 | Int64 | Float64 | String | Symbol | SymbolLiteral)?
 
     # A-Normal Form expression.
     abstract class Expr
+      # Optional source region attached by the frontend.
+      property span : SourceSpan?
+
       abstract def static_type : Type
       abstract def purity : Purity
+
+      # Attach a source span and return the node for fluent construction.
+      def with_span(span : SourceSpan?) : self
+        @span = span
+        self
+      end
     end
 
     # A typed literal.
@@ -73,7 +74,7 @@ module Tartan
           Type::FloatTy.new
         when String
           Type::StringTy.new
-        when Symbol
+        when Symbol, SymbolLiteral
           Type::SymbolTy.new
         else
           raise ArgumentError.new("unsupported literal: #{value.class}")
@@ -177,6 +178,158 @@ module Tartan
 
       def purity : Purity
         @value.purity
+      end
+    end
+
+    # An SSA merge point.  Every incoming value must be an expression with a
+    # static type; the phi's type is the union of those types.
+    class Phi < Expr
+      getter name : String
+      getter incoming : Array(Expr)
+
+      def initialize(@name : String, incoming : Array(T)) forall T
+        raise ArgumentError.new("phi name must not be empty") if @name.empty?
+        @incoming = incoming.map { |value| value.as(Expr) }
+        raise ArgumentError.new("phi requires at least one incoming value") if @incoming.empty?
+      end
+
+      def static_type : Type
+        Type::Union.new(@incoming.map(&.static_type))
+      end
+
+      def purity : Purity
+        @incoming.map(&.purity).max_by?(&.rank) || Purity::Pure
+      end
+    end
+
+    # A comparison between an expression and a literal (`x == 1`).
+    class EqLiteral < Expr
+      getter subject : Expr
+      getter literal : LiteralValue
+
+      def initialize(@subject : Expr, @literal : LiteralValue)
+      end
+
+      def static_type : Type
+        Type::BoolTy.new
+      end
+
+      def purity : Purity
+        @subject.purity
+      end
+    end
+
+    # A dynamic `respond_to?` check.  The check reads the receiver's method
+    # table, so it is at least `ReadOnly`.
+    class RespondsTo < Expr
+      getter subject : Expr
+      getter method_name : String
+
+      def initialize(@subject : Expr, @method_name : String)
+        raise ArgumentError.new("responds_to method name must not be empty") if @method_name.empty?
+      end
+
+      def static_type : Type
+        Type::BoolTy.new
+      end
+
+      def purity : Purity
+        Purity.combine(@subject.purity, Purity::ReadOnly)
+      end
+    end
+
+    # A read of an instance variable.
+    class IvarRead < Expr
+      getter name : String
+      getter static_type : Type
+
+      def initialize(@name : String, @static_type : Type)
+        raise ArgumentError.new("ivar name must not be empty") if @name.empty?
+      end
+
+      def purity : Purity
+        Purity::ReadOnly
+      end
+    end
+
+    # A write to an instance variable.
+    class IvarWrite < Expr
+      getter name : String
+      getter value : Expr
+
+      def initialize(@name : String, @value : Expr)
+        raise ArgumentError.new("ivar name must not be empty") if @name.empty?
+      end
+
+      def static_type : Type
+        @value.static_type
+      end
+
+      def purity : Purity
+        Purity.combine(@value.purity, Purity::Stateful)
+      end
+    end
+
+    # Raising an exception.  The node never returns normally, so its static
+    # type is `Bot`; raising is a control effect and is classified `Stateful`.
+    class Raise < Expr
+      getter value : Expr
+
+      def initialize(@value : Expr)
+      end
+
+      def static_type : Type
+        Type::Bot.new
+      end
+
+      def purity : Purity
+        Purity.combine(@value.purity, Purity::Stateful)
+      end
+    end
+
+    # A rescue region.  The result type is the union of the protected body and
+    # the rescue handler; catching an exception is a control effect.
+    class Rescue < Expr
+      getter body : Expr
+      getter rescue_body : Expr
+      getter exception_type : Type?
+      getter rescue_var : String?
+
+      def initialize(
+        @body : Expr,
+        @rescue_body : Expr,
+        @exception_type : Type? = nil,
+        @rescue_var : String? = nil,
+      )
+        if (var = @rescue_var) && var.empty?
+          raise ArgumentError.new("rescue variable must not be empty")
+        end
+      end
+
+      def static_type : Type
+        Type::Union.new([@body.static_type, @rescue_body.static_type])
+      end
+
+      def purity : Purity
+        Purity.combine(@body.purity, @rescue_body.purity, Purity::Stateful)
+      end
+    end
+
+    # A loop.  The body may run zero times, so the static type always includes
+    # `nil`; termination is not part of the purity lattice.
+    class Loop < Expr
+      getter condition : Expr
+      getter body : Expr
+
+      def initialize(@condition : Expr, @body : Expr)
+      end
+
+      def static_type : Type
+        Type::Union.new([@body.static_type, Type::NilTy.new])
+      end
+
+      def purity : Purity
+        Purity.combine(@condition.purity, @body.purity)
       end
     end
   end
