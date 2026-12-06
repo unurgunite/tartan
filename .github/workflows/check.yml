@@ -1,0 +1,14 @@
+name: Source branch
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    uses: FlorexLabs/shared-workflows/.github/workflows/check-source-branch.yml@master

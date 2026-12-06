@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - 'v*'
+      - master
+  push:
+    branches:
+      - 'v*'
+      - master
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crystal:
+    name: Crystal ${{ matrix.crystal }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - macos-latest
+        crystal:
+          - '1.22.3'
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ matrix.crystal }}
+
+      - name: Cache shards
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Check formatting
+        run: crystal tool format --check src spec bin
+
+      - name: Build tools
+        run: shards build tartan ameba catalyst
+
+      - name: Run ameba
+        run: ./bin/ameba
+
+      - name: Run catalyst
+        run: ./bin/catalyst --ci src spec bin
+
+      - name: Run specs
+        run: crystal spec
+
+      - name: Build release
+        run: shards build tartan --release
+
+      - name: Smoke test
+        run: ./bin/tartan --version
+
+  lean:
+    name: Lean
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Build and verify Lean
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: true
+          test: false
+          lint: true
+          axiom-audit: true
+          axiom-audit-allow: propext,Classical.choice,Quot.sound
+          nanoda: true
+          nanoda-allow-sorry: false
+          use-github-cache: true
+
+  versions:
+    name: Versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check version and toolchain consistency
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shard_version="$(sed -n 's/^version:[[:space:]]*//p' shard.yml | head -n 1 | tr -d '"')"
+          code_version="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' src/tartan/version.cr | head -n 1)"
+          test -n "$shard_version"
+          test "$shard_version" = "$code_version"
+          test "$(cat lean-toolchain)" = "$(cat lean/lean-toolchain)"
+          grep -q '^leanprover/lean4:v4\.36\.0$' lean-toolchain
+          if printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            test "${REF_NAME#v}" = "$shard_version"
+          fi
+          echo "Version $shard_version"
+
+  ci:
+    name: ci
+    if: always()
+    needs:
+      - crystal
+      - lean
+      - versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        run: |
+          test "${{ needs.crystal.result }}" = "success"
+          test "${{ needs.lean.result }}" = "success"
+          test "${{ needs.versions.result }}" = "success"
