@@ -30,7 +30,7 @@ describe Tartan::Backends::Lean4::Emitter do
     declared = Tartan::IR::Type::Union.new([rules_int, rules_string])
     lean = emit_rules(no_params(declared, Tartan::IR::Literal.new(1)))
 
-    lean.should contain("exact Tartan.Subtype.union_sup (by simp)")
+    lean.should contain("exact Tartan.Subtype.union_sup (by simp [rules])")
   end
 
   it "emits an intersection projection proof" do

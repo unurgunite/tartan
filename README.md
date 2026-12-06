@@ -71,10 +71,10 @@ Release notes live on GitHub Releases.
 ## Development
 
 ```shell
-crystal tool format --check src spec bin
+crystal tool format --check src spec bin scripts
 crystal spec
 ./bin/ameba
-./bin/catalyst --ci src spec bin
+./bin/catalyst --ci src spec bin scripts
 cd lean && lake build && lake lint
 ```
 
@@ -93,8 +93,12 @@ toolchain and exits 2.
 ```shell
 shards build ameba catalyst
 ./bin/ameba
-./bin/catalyst --ci src spec bin
+./bin/catalyst --ci src spec bin scripts
 ```
 
 `./bin/ameba` loads the `Metrics/MethodLength` rule from
 `ameba-method_length`. `./bin/catalyst` runs the performance rules in CI mode.
+
+Golden Lean modules live in `lean/Tartan/Tests/Generated` and are checked by
+`crystal spec`. Regenerate them after emitter changes with
+`crystal run scripts/generate_golden.cr`.
