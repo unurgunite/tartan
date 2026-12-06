@@ -1,0 +1,26 @@
+name: Labels
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tag release PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          case "$HEAD_REF" in
+            v[0-9]*) ;;
+            *) exit 0 ;;
+          esac
+          gh label create release --color 1425f1 --description "Release candidate" --repo "$GITHUB_REPOSITORY" --force
+          gh pr edit "$PR" --add-label release --repo "$GITHUB_REPOSITORY"
