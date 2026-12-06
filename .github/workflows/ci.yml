@@ -87,9 +87,14 @@ jobs:
           build: true
           test: false
           lint: true
+          leanchecker: true
           axiom-audit: true
           axiom-audit-allow: propext,Classical.choice,Quot.sound
           use-github-cache: true
+
+      - name: Build Lean tests
+        working-directory: lean
+        run: lake build TartanTests
 
       - name: Check with Nanoda
         working-directory: lean
