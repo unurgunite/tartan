@@ -9,9 +9,10 @@
   <em>Lean-backed type verification for Ruby and Crystal.</em>
 </p>
 
-TARTAN is a Lean-backed type verification engine for Ruby and Crystal. This release is a developer preview. v0.0.2
-adds the canonical type algebra, the subtyping relation with reflexivity, bottom, and top lemmas, the Crystal IR, and
-the Lean 4 emitter. Source frontends and the `verify` command land in later releases.
+TARTAN is a Lean-backed type verification engine for Ruby and Crystal. This release is a developer preview. v0.0.3
+adds the pure semantics model with type preservation, subtyping transitivity, and soundness of type normalization. The
+canonical type algebra, the Crystal IR, and the Lean 4 emitter are in place from earlier releases. Source frontends and
+the `verify` command land in later releases.
 
 * [TARTAN](#tartan)
     * [Requirements](#requirements)
@@ -28,7 +29,7 @@ the Lean 4 emitter. Source frontends and the `verify` command land in later rele
 - Lean 4.36.0 via elan, for `tartan doctor` and later verification work
 - `lake` on `PATH`
 
-The v0.0.2 binary does not bundle Lean. It only reports toolchain status and returns exit code `2` for commands that are
+The v0.0.3 binary does not bundle Lean. It only reports toolchain status and returns exit code `2` for commands that are
 not implemented yet.
 
 ## Build
