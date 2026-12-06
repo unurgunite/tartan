@@ -1,4 +1,5 @@
 require "./type"
+require "./span"
 require "./expr"
 
 module Tartan
@@ -19,6 +20,7 @@ module Tartan
       getter return_type : Type
       getter body : Expr
       getter purity : Purity
+      getter span : SourceSpan?
 
       def initialize(
         @name : String,
@@ -26,6 +28,7 @@ module Tartan
         @return_type : Type,
         @body : Expr,
         purity : Purity? = nil,
+        @span : SourceSpan? = nil,
       ) forall T
         @params = params.map { |param| param.as(Parameter) }
         @purity = purity || @body.purity
