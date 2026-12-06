@@ -57,3 +57,14 @@ and return exit code `2`.
 crystal spec
 crystal tool format --check src spec
 ```
+
+## Static tooling
+
+```shell
+shards build ameba catalyst
+./bin/ameba
+./bin/catalyst --ci src spec bin
+```
+
+`./bin/ameba` loads the `Metrics/MethodLength` rule from
+`ameba-method_length`. `./bin/catalyst` runs the performance rules in CI mode.

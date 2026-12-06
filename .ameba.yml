@@ -1,0 +1,12 @@
+Globs:
+  - "src/**/*.cr"
+  - "spec/**/*.cr"
+  - "bin/*.cr"
+
+Metrics/MethodLength:
+  Enabled: true
+  MaxLines: 20
+  CountAsOne:
+    - array
+    - hash
+    - heredoc

@@ -40,8 +40,7 @@ module Tartan
         error.puts "tartan #{argv.first} is not implemented in v#{Tartan::VERSION}."
         EXIT_ERROR
       else
-        error.puts "Unknown command: #{argv.first}"
-        error.puts
+        error.puts "Unknown command: #{argv.first}\n"
         error.print USAGE
         EXIT_ERROR
       end
