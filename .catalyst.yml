@@ -1,0 +1,13 @@
+severity: warning
+format: terminal
+
+rules: {}
+
+ignore:
+  - lib/**
+  - vendor/**
+
+paths:
+  - src/
+  - spec/
+  - bin/

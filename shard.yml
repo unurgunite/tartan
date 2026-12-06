@@ -1,0 +1,35 @@
+name: tartan
+version: 0.0.1
+crystal: ">= 1.22.3"
+
+authors:
+  - TARTAN contributors
+
+description: |
+  Type Analysis, Reasoning, Theorems, Annotations, and Normalization.
+  Lean-backed type verification for Ruby and Crystal.
+
+license: MIT
+
+targets:
+  tartan:
+    main: src/tartan/main.cr
+
+  ameba:
+    main: bin/ameba.cr
+
+  catalyst:
+    main: bin/catalyst.cr
+
+development_dependencies:
+  ameba:
+    github: crystal-ameba/ameba
+    version: ~> 1.7.0
+
+  ameba-method_length:
+    github: unurgunite/ameba-method_length
+    version: 0.1.1
+
+  catalyst:
+    github: unurgunite/catalyst
+    version: ~> 0.9.3
