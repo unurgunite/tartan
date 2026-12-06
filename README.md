@@ -11,6 +11,8 @@ the CLI shell and toolchain checks. Type verification lands in later releases.
     * [Commands](#commands)
     * [Exit codes](#exit-codes)
     * [Development](#development)
+    * [CI and releases](#ci-and-releases)
+    * [Static tooling](#static-tooling)
 
 ## Requirements
 
@@ -57,6 +59,16 @@ and return exit code `2`.
 crystal spec
 crystal tool format --check src spec
 ```
+
+## CI and releases
+
+GitHub Actions runs the Crystal checks on Ubuntu 22.04 and macOS, then builds
+and verifies the Lean project. The `ci` job is the required status check on
+release branches. On `master`, both `check` and `ci` are required.
+
+Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
+binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
+toolchain and exits 2.
 
 ## Static tooling
 

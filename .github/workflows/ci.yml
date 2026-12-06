@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - 'v*'
+      - master
+  push:
+    branches:
+      - 'v*'
+      - master
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crystal:
+    name: Crystal ${{ matrix.crystal }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - macos-latest
+        crystal:
+          - '1.22.3'
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ matrix.crystal }}
+
+      - name: Cache shards
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Check formatting
+        run: crystal tool format --check src spec bin
+
+      - name: Build tools
+        run: shards build tartan ameba catalyst
+
+      - name: Run ameba
+        run: ./bin/ameba
+
+      - name: Run catalyst
+        run: ./bin/catalyst --ci src spec bin
+
+      - name: Run specs
+        run: crystal spec
+
+      - name: Build release
+        run: shards build tartan --release
+
+      - name: Smoke test
+        run: ./bin/tartan --version
+
+  lean:
+    name: Lean
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Build and verify Lean
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: true
+          test: false
+          lint: true
+          axiom-audit: true
+          axiom-audit-allow: propext,Classical.choice,Quot.sound
+          use-github-cache: true
+
+      - name: Check with Nanoda
+        working-directory: lean
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+            source "$HOME/.cargo/env"
+          fi
+          rm -rf /tmp/lean4export /tmp/nanoda_lib
+          git clone --depth 1 https://github.com/leanprover/lean4export.git /tmp/lean4export
+          git -C /tmp/lean4export fetch --depth 1 origin 26cd00e9c7aee06dffe313226ada0edafb58a717
+          git -C /tmp/lean4export checkout --detach FETCH_HEAD
+          cp lean-toolchain /tmp/lean4export/
+          (cd /tmp/lean4export && lake build)
+          git clone --depth 1 https://github.com/ammkrn/nanoda_lib.git /tmp/nanoda_lib
+          git -C /tmp/nanoda_lib fetch --depth 1 origin 7aa17cf6d5aca6a298db935f5a317076db2d1e25
+          git -C /tmp/nanoda_lib checkout --detach FETCH_HEAD
+          (cd /tmp/nanoda_lib && cargo build --release)
+          lake env /tmp/lean4export/.lake/build/bin/lean4export Tartan > /tmp/nanoda-export.ndjson
+          cat > /tmp/nanoda-config.json <<'JSON'
+          {
+            "export_file_path": "/tmp/nanoda-export.ndjson",
+            "use_stdin": false,
+            "permitted_axioms": ["propext", "Classical.choice", "Quot.sound", "Lean.trustCompiler"],
+            "unpermitted_axiom_hard_error": false,
+            "nat_extension": true,
+            "string_extension": true,
+            "print_success_message": true
+          }
+          JSON
+          /tmp/nanoda_lib/target/release/nanoda_bin /tmp/nanoda-config.json
+
+  versions:
+    name: Versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check version and toolchain consistency
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shard_version="$(sed -n 's/^version:[[:space:]]*//p' shard.yml | head -n 1 | tr -d '"')"
+          code_version="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' src/tartan/version.cr | head -n 1)"
+          test -n "$shard_version"
+          test "$shard_version" = "$code_version"
+          test "$(cat lean-toolchain)" = "$(cat lean/lean-toolchain)"
+          grep -q '^leanprover/lean4:v4\.36\.0$' lean-toolchain
+          if printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            test "${REF_NAME#v}" = "$shard_version"
+          fi
+          echo "Version $shard_version"
+
+  ci:
+    name: ci
+    if: always()
+    needs:
+      - crystal
+      - lean
+      - versions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        run: |
+          test "${{ needs.crystal.result }}" = "success"
+          test "${{ needs.lean.result }}" = "success"
+          test "${{ needs.versions.result }}" = "success"

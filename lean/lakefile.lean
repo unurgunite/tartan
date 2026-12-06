@@ -3,7 +3,7 @@ open Lake DSL
 
 require "leanprover-community" / "batteries" @ git "v4.36.0"
 
-package tartan where
+package Tartan where
   leanOptions := #[
     ⟨`autoImplicit, false⟩
   ]
