@@ -1,0 +1,10 @@
+Logo Asset Attribution & License
+
+File: assets/logo.png
+Pattern: Royal Stewart Tartan (tileable)
+Source: https://commons.wikimedia.org/wiki/File:Royal_Stewart_tartan,_tileable.png
+License: Creative Commons CC0 1.0 Universal Public Domain Dedication
+URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent possible under law, the author has waived all copyright and
+related or neighboring rights to this work.

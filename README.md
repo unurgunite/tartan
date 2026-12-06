@@ -1,6 +1,13 @@
-# TARTAN
+<p align="center">
+  <img src="assets/logo.png" alt="TARTAN logo" width="128" height="128">
+</p>
 
-Type Analysis, Reasoning, Theorems, Annotations, and Normalization.
+<h1 align="center">TARTAN</h1>
+
+<p align="center">
+  <strong>T</strong>ype <strong>A</strong>nalysis, <strong>R</strong>easoning, <strong>T</strong>heorems, <strong>A</strong>nnotations, and <strong>N</strong>ormalization.<br>
+  <em>Lean-backed type verification for Ruby and Crystal.</em>
+</p>
 
 TARTAN is a Lean-backed type verification engine for Ruby and Crystal. This release is a developer preview: it provides
 the CLI shell and toolchain checks. Type verification lands in later releases.
