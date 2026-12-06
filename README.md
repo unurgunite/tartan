@@ -49,12 +49,13 @@ tartan --version
 tartan doctor
 tartan verify
 tartan ir
-tartan lean
+tartan lean method.json
+tartan lean method.json --check
 tartan server
 tartan cache
 ```
 
-`verify`, `ir`, `lean`, `server`, and `cache` are placeholders and return exit code `2`.
+`tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file. `verify`, `ir`, `server`, and `cache` are placeholders and return exit code `2`.
 
 ## Exit codes
 
