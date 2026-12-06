@@ -2,7 +2,7 @@
   <img src="assets/logo.png" alt="TARTAN logo" width="128" height="128">
 </p>
 
-<h1 align="center">TARTAN</h1>
+<h1 align="center" id="tartan" aria-label="TARTAN">⊢ ⊤∀ℝ⊥∀ℕ</h1>
 
 <p align="center">
   <strong>T</strong>ype <strong>A</strong>nalysis, <strong>R</strong>easoning, <strong>T</strong>heorems, <strong>A</strong>nnotations, and <strong>N</strong>ormalization.<br>
