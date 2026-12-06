@@ -20,7 +20,10 @@ mutual
   * `inter_intro` proves a target above an intersection by proving it above
     every member.
   * `tuple` is covariant.
-  * `proc` is contravariant in parameters and covariant in the result. -/
+  * `proc` is contravariant in parameters and covariant in the result.
+  * `trans` closes the relation under transitivity.  The other rules alone
+    are not transitive: `intTy <: inter [intTy] <: union [inter [intTy]]`
+    has no direct derivation without this rule. -/
   inductive Subtype : Ty → Ty → Prop where
     | bot_l : ∀ t, Subtype .bot t
     | top_r : ∀ t, Subtype t .top
@@ -52,6 +55,7 @@ mutual
         SubtypeList params' params →
         Subtype ret ret' →
         Subtype (.proc params ret) (.proc params' ret')
+    | trans : ∀ {a b c}, Subtype a b → Subtype b c → Subtype a c
 
   /-- Pointwise subtyping for type-argument / tuple-element / parameter lists. -/
   inductive SubtypeList : List Ty → List Ty → Prop where
@@ -85,6 +89,15 @@ mutual
   theorem reflList : ∀ xs : List Ty, SubtypeList xs xs
     | [] => .nil
     | x :: xs => .cons (refl x) (reflList xs)
+
+  /-- Pointwise list subtyping is transitive. -/
+  theorem transList {xs ys zs : List Ty} :
+      SubtypeList xs ys → SubtypeList ys zs → SubtypeList xs zs
+    | .nil, h2 => by cases h2; exact .nil
+    | .cons hhead htail, h2 => by
+        cases h2 with
+        | cons hhead' htail' =>
+            exact .cons (.trans hhead hhead') (transList htail htail')
 end
 
 end Subtype
@@ -100,5 +113,15 @@ theorem subtype_bot : ∀ t : Ty, Subtype .bot t :=
 /-- Every type is below `top`. -/
 theorem subtype_top : ∀ t : Ty, Subtype t .top :=
   fun t => .top_r t
+
+/-- Subtyping is transitive. -/
+theorem subtype_trans {a b c : Ty} (h1 : Subtype a b) (h2 : Subtype b c) :
+    Subtype a c :=
+  .trans h1 h2
+
+/-- Pointwise list subtyping is transitive. -/
+theorem subtypeList_trans {xs ys zs : List Ty}
+    (h1 : SubtypeList xs ys) (h2 : SubtypeList ys zs) : SubtypeList xs zs :=
+  Subtype.transList h1 h2
 
 end Tartan
