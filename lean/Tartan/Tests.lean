@@ -1,0 +1,102 @@
+/-
+  TARTAN — Tests.
+
+  Compile-time behavior tests for type normalization and subtyping.  `#guard`
+  evaluates a boolean expression during elaboration, so a wrong expectation
+  fails `lake build` without introducing test-only declarations or axioms.
+-/
+import Tartan
+
+open Tartan
+
+/-! ## Type normalization -/
+
+#guard Ty.normalize Ty.bot == Ty.bot
+#guard Ty.normalize Ty.top == Ty.top
+#guard Ty.normalize Ty.intTy == Ty.intTy
+
+#guard Ty.normalize (Ty.union []) == Ty.bot
+#guard Ty.normalize (Ty.inter []) == Ty.top
+#guard Ty.normalize (Ty.union [Ty.intTy]) == Ty.intTy
+#guard Ty.normalize (Ty.inter [Ty.intTy]) == Ty.intTy
+
+#guard Ty.normalize (Ty.union [Ty.intTy, Ty.bot]) == Ty.intTy
+#guard Ty.normalize (Ty.inter [Ty.intTy, Ty.top]) == Ty.intTy
+#guard Ty.normalize (Ty.union [Ty.intTy, Ty.top]) == Ty.top
+#guard Ty.normalize (Ty.inter [Ty.intTy, Ty.bot]) == Ty.bot
+
+#guard Ty.normalize (Ty.union [Ty.stringTy, Ty.intTy]) == Ty.union [Ty.intTy, Ty.stringTy]
+#guard Ty.normalize (Ty.inter [Ty.stringTy, Ty.intTy]) == Ty.inter [Ty.intTy, Ty.stringTy]
+#guard Ty.normalize (Ty.union [Ty.intTy, Ty.intTy]) == Ty.intTy
+#guard Ty.normalize (Ty.inter [Ty.intTy, Ty.intTy]) == Ty.intTy
+
+#guard Ty.normalize (Ty.union [Ty.intTy, Ty.bot, Ty.union [Ty.stringTy, Ty.intTy]]) ==
+  Ty.union [Ty.intTy, Ty.stringTy]
+#guard Ty.normalize (Ty.inter [Ty.intTy, Ty.top, Ty.inter [Ty.stringTy, Ty.intTy]]) ==
+  Ty.inter [Ty.intTy, Ty.stringTy]
+
+#guard Ty.normalize (Ty.union [Ty.intTy, Ty.bot, Ty.union [Ty.stringTy, Ty.intTy], Ty.top]) == Ty.top
+#guard Ty.normalize (Ty.inter [Ty.intTy, Ty.top, Ty.inter [Ty.stringTy, Ty.intTy], Ty.bot]) == Ty.bot
+
+#guard Ty.normalize (Ty.nominal "Array" [Ty.union [Ty.intTy, Ty.bot]]) ==
+  Ty.nominal "Array" [Ty.intTy]
+#guard Ty.normalize (Ty.tuple [Ty.union [Ty.intTy, Ty.bot]]) == Ty.tuple [Ty.intTy]
+#guard Ty.normalize (Ty.proc [Ty.union [Ty.intTy, Ty.bot]] (Ty.union [Ty.stringTy, Ty.bot])) ==
+  Ty.proc [Ty.intTy] Ty.stringTy
+
+#guard Ty.normalize (Ty.normalize (Ty.union [Ty.intTy, Ty.bot])) ==
+  Ty.normalize (Ty.union [Ty.intTy, Ty.bot])
+#guard Ty.normalize (Ty.normalize (Ty.inter [Ty.intTy, Ty.top])) ==
+  Ty.normalize (Ty.inter [Ty.intTy, Ty.top])
+
+/-! ## Type keys -/
+
+#guard Ty.key Ty.bot == "0"
+#guard Ty.key Ty.top == "1"
+#guard Ty.key Ty.intTy == "4"
+#guard Ty.key (Ty.union [Ty.intTy, Ty.stringTy]) == "9[4,6]"
+#guard Ty.key (Ty.inter [Ty.intTy, Ty.stringTy]) == "a[4,6]"
+#guard Ty.key (Ty.tuple [Ty.intTy]) == "b[4]"
+#guard Ty.key (Ty.proc [Ty.intTy] Ty.stringTy) == "c[4]->6"
+#guard Ty.key (Ty.nominal "Array" [Ty.intTy]) == "85:Array(4)"
+
+/-! ## Subtyping -/
+
+example : Subtype Ty.intTy Ty.intTy := Subtype.refl Ty.intTy
+example : Subtype Ty.bot Ty.intTy := Subtype.bot_l Ty.intTy
+example : Subtype Ty.intTy Ty.top := Subtype.top_r Ty.intTy
+
+example : Subtype Ty.intTy (Ty.union [Ty.intTy, Ty.stringTy]) :=
+  Subtype.union_sup (by simp)
+
+example : Subtype (Ty.inter [Ty.intTy, Ty.stringTy]) Ty.intTy :=
+  Subtype.inter_elim (by simp)
+
+example : Subtype Ty.intTy (Ty.inter [Ty.intTy, Ty.top]) := by
+  apply Subtype.inter_intro
+  intro member hmem
+  simp at hmem
+  rcases hmem with rfl | rfl
+  · exact Subtype.refl Ty.intTy
+  · exact Subtype.top_r Ty.intTy
+
+example : Subtype (Ty.union [Ty.intTy, Ty.stringTy])
+    (Ty.union [Ty.intTy, Ty.stringTy, Ty.floatTy]) := by
+  apply Subtype.union_elim
+  intro member hmem
+  apply Subtype.union_sup
+  simp at hmem ⊢
+  rcases hmem with rfl | rfl <;> simp
+
+example : Subtype (Ty.nominal "Array" [Ty.intTy])
+    (Ty.nominal "Array" [Ty.union [Ty.intTy, Ty.stringTy]]) :=
+  Subtype.nominal (SubtypeList.cons (Subtype.union_sup (by simp)) SubtypeList.nil)
+
+example : Subtype (Ty.tuple [Ty.intTy])
+    (Ty.tuple [Ty.union [Ty.intTy, Ty.stringTy]]) :=
+  Subtype.tuple (SubtypeList.cons (Subtype.union_sup (by simp)) SubtypeList.nil)
+
+example : Subtype (Ty.proc [Ty.union [Ty.intTy, Ty.stringTy]] Ty.intTy)
+    (Ty.proc [Ty.intTy] Ty.intTy) :=
+  Subtype.proc (SubtypeList.cons (Subtype.union_sup (by simp)) SubtypeList.nil)
+    (Subtype.refl Ty.intTy)
