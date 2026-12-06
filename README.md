@@ -1,1 +1,59 @@
-# tartan
+# TARTAN
+
+Type Analysis, Reasoning, Theorems, Annotations, and Normalization.
+
+TARTAN is a Lean-backed type verification engine for Ruby and Crystal. This release is a developer preview: it provides
+the CLI shell and toolchain checks. Type verification lands in later releases.
+
+* [TARTAN](#tartan)
+    * [Requirements](#requirements)
+    * [Build](#build)
+    * [Commands](#commands)
+    * [Exit codes](#exit-codes)
+    * [Development](#development)
+
+## Requirements
+
+- Crystal 1.22.3 or newer
+- Lean 4.36.0 via elan, for `tartan doctor` and later verification work
+- `lake` on `PATH`
+
+The v0.0.1 binary does not bundle Lean. It only reports toolchain status and returns exit code `2` for commands that are
+not implemented yet.
+
+## Build
+
+```shell
+shards install
+shards build
+./bin/tartan --version
+./bin/tartan doctor
+```
+
+## Commands
+
+```shell
+tartan --version
+tartan doctor
+tartan verify
+tartan ir
+tartan lean
+tartan server
+tartan cache
+```
+
+`verify`, `ir`, `lean`, `server`, and `cache` are placeholders in this release
+and return exit code `2`.
+
+## Exit codes
+
+- `0`: success
+- `1`: type soundness violation
+- `2`: execution, parse, or toolchain error
+
+## Development
+
+```shell
+crystal spec
+crystal tool format --check src spec
+```

@@ -1,0 +1,16 @@
+name: tartan
+version: 0.0.1
+crystal: ">= 1.22.3"
+
+authors:
+  - TARTAN contributors
+
+description: |
+  Type Analysis, Reasoning, Theorems, Annotations, and Normalization.
+  Lean-backed type verification for Ruby and Crystal.
+
+license: MIT
+
+targets:
+  tartan:
+    main: src/tartan/main.cr
