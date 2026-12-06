@@ -1,3 +1,7 @@
 require "./ir/type"
+require "./ir/span"
+require "./ir/purity"
 require "./ir/expr"
 require "./ir/method"
+require "./ir/serializer"
+require "./ir/validator"
