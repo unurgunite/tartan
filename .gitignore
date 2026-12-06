@@ -1,0 +1,16 @@
+# Build output
+/.crystal/
+/bin/*
+!/bin/*.cr
+/lib/
+/docs/
+*.dwarf
+.cache/
+
+# Lean build output
+.lake/
+lean/.lake/
+
+# Local tooling
+.idea/
+/AGENTS.md
