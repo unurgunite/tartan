@@ -1,0 +1,150 @@
+require "../../ir"
+
+module Tartan
+  module Frontends
+    module Crystal
+      # A node of the neutral syntax tree.
+      #
+      # The tree exists so that only the adapter names the Crystal compiler
+      # API.  Everything downstream walks these nodes, which keeps a compiler
+      # upgrade a one-file change.
+      abstract class Node
+        getter span : IR::SourceSpan?
+
+        def initialize(@span : IR::SourceSpan? = nil)
+        end
+      end
+
+      # A `module` body.
+      class ModuleNode < Node
+        getter name : String
+        getter body : Node?
+
+        def initialize(@name : String, @body : Node?, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A `class` or `struct` body.
+      class ClassNode < Node
+        getter name : String
+        getter body : Node?
+
+        def initialize(@name : String, @body : Node?, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A `def` with its declared signature.
+      class DefNode < Node
+        getter name : String
+        getter params : Array(ParamNode)
+        getter return_type : IR::Type?
+        getter body : Node?
+
+        def initialize(
+          @name : String,
+          @params : Array(ParamNode),
+          @return_type : IR::Type?,
+          @body : Node?,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
+        end
+      end
+
+      # A `def` parameter.
+      class ParamNode < Node
+        getter name : String
+        getter type : IR::Type?
+
+        def initialize(@name : String, @type : IR::Type?, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # Expressions evaluated in order.
+      class SeqNode < Node
+        getter nodes : Array(Node)
+
+        def initialize(@nodes : Array(Node), span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A conditional, with an optional `else`.
+      class IfNode < Node
+        getter cond : Node
+        getter then_node : Node
+        getter else_node : Node?
+
+        def initialize(@cond : Node, @then_node : Node, @else_node : Node?, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # An `is_a?` or `nil?` test.
+      class IsANode < Node
+        getter subject : Node
+        getter type : IR::Type
+        getter? nil_check : Bool
+
+        def initialize(@subject : Node, @type : IR::Type, @nil_check : Bool, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A local assignment.
+      class AssignNode < Node
+        getter name : String
+        getter value : Node
+
+        def initialize(@name : String, @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A call, with an optional receiver.
+      class CallNode < Node
+        getter receiver : Node?
+        getter name : String
+        getter args : Array(Node)
+
+        def initialize(@receiver : Node?, @name : String, @args : Array(Node), span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A local variable read.
+      class VarNode < Node
+        getter name : String
+
+        def initialize(@name : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A literal value.
+      class LitNode < Node
+        getter value : IR::LiteralValue
+
+        def initialize(@value : IR::LiteralValue, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # An explicit `return`.
+      class ReturnNode < Node
+        getter value : Node
+
+        def initialize(@value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # An empty expression, such as the missing `else` of a conditional.
+      class NopNode < Node
+      end
+    end
+  end
+end

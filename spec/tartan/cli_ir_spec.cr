@@ -1,0 +1,84 @@
+require "../spec_helper"
+
+private def with_ir_source(source : String, &)
+  dir = File.join(Dir.tempdir, "tartan-ir-#{Process.pid}-#{Random.rand(1_000_000)}")
+  path = File.join(dir, "sample.cr")
+  Dir.mkdir(dir)
+  File.write(path, source)
+  yield path
+ensure
+  File.delete(path) if path && File.exists?(path)
+  Dir.delete(dir) if dir && Dir.exists?(dir)
+end
+
+private def run_ir_cli(args : Array(String)) : Tuple(Int32, String, String)
+  output_io = IO::Memory.new
+  error_io = IO::Memory.new
+  code = Tartan::CLI.run(["ir"] + args, output_io, error_io)
+  {code, output_io.to_s, error_io.to_s}
+end
+
+describe "tartan ir" do
+  it "prints a JSON array of canonical methods" do
+    with_ir_source("def bump(value : Int32) : Int32\n  value + 1\nend") do |path|
+      code, output, error = run_ir_cli([path])
+
+      code.should eq(0)
+      error.should be_empty
+      output.should start_with(%([{"name":"bump"))
+      output.should contain(%("params":[{"name":"value","type":{"kind":"int"}}]))
+    end
+  end
+
+  it "writes the payload to the given path" do
+    with_ir_source("def bump(value : Int32) : Int32\n  value + 1\nend") do |path|
+      target = "#{path}.json"
+      code, output, _error = run_ir_cli([path, "--output", target])
+
+      code.should eq(0)
+      output.should be_empty
+      File.read(target).should contain(%("name":"bump"))
+      File.delete(target)
+    end
+  end
+
+  it "reports a missing input path" do
+    code, _output, error = run_ir_cli([] of String)
+
+    code.should eq(2)
+    error.should contain("missing input path")
+  end
+
+  it "rejects an unknown option" do
+    code, _output, error = run_ir_cli(["--bogus"])
+
+    code.should eq(2)
+    error.should contain("unknown option --bogus")
+  end
+
+  it "reports a parse error" do
+    with_ir_source("def broken(") do |path|
+      code, _output, error = run_ir_cli([path])
+
+      code.should eq(2)
+      error.should contain("tartan ir:")
+    end
+  end
+
+  it "reports cutoffs and exits with an error" do
+    with_ir_source("def odd(x : String) : String\n  x.frobnicate\nend") do |path|
+      code, output, error = run_ir_cli([path])
+
+      code.should eq(2)
+      error.should contain("cutoff")
+      output.should contain(%("name":"odd"))
+    end
+  end
+
+  it "prints usage for --help" do
+    code, output, _error = run_ir_cli(["--help"])
+
+    code.should eq(0)
+    output.should contain("Usage: tartan ir")
+  end
+end

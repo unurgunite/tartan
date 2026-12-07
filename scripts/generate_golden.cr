@@ -1,4 +1,5 @@
 require "../spec/support/emitter_golden_fixtures"
+require "../spec/support/crystal_golden_fixtures"
 
 # Regenerate the committed golden Lean modules and their import aggregator.
 #
@@ -9,7 +10,8 @@ require "../spec/support/emitter_golden_fixtures"
 # `spec/tartan/backends/lean4/emitter_golden_spec.cr`.
 golden_dir = File.expand_path("../lean/Tartan/Tests/Generated", __DIR__)
 aggregator_path = File.expand_path("../lean/Tartan/Tests/Generated.lean", __DIR__)
-fixtures = Tartan::SpecSupport::EmitterGoldenFixtures.all
+fixtures = Tartan::SpecSupport::EmitterGoldenFixtures.all +
+           Tartan::SpecSupport::CrystalGoldenFixtures.all
 
 Dir.mkdir_p(golden_dir)
 

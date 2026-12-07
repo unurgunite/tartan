@@ -188,6 +188,8 @@ module Tartan
           "call"
         when Return
           "return"
+        when Seq
+          "seq"
         end
       end
 
@@ -221,7 +223,7 @@ module Tartan
         case expr
         when Literal, Var, Assign
           write_basic_expr(json, expr)
-        when Branch, Call, Return
+        when Branch, Call, Return, Seq
           write_control_expr(json, expr)
         when Phi, EqLiteral, RespondsTo
           write_extended_expr(json, expr)
@@ -255,6 +257,8 @@ module Tartan
           json.field "purity", expr.purity.to_json_token
         when Return
           write_expr_field(json, "value", expr.value)
+        when Seq
+          write_expr_list(json, "exprs", expr.exprs)
         end
       end
 
@@ -498,6 +502,8 @@ module Tartan
           )
         when "return"
           Return.new(parse_expr(field(any, "value")))
+        when "seq"
+          Seq.new(field(any, "exprs").as_a.map { |item| parse_expr(item) })
         end
       end
 

@@ -17,3 +17,5 @@ import Tartan.Tests.Generated.UnionWiden
 import Tartan.Tests.Generated.InterNarrow
 import Tartan.Tests.Generated.InterElimUnion
 import Tartan.Tests.Generated.NestedUnion
+import Tartan.Tests.Generated.CrystalLabel
+import Tartan.Tests.Generated.CrystalCounter
