@@ -53,7 +53,7 @@ jobs:
         run: shards install
 
       - name: Check formatting
-        run: crystal tool format --check src spec bin
+        run: crystal tool format --check src spec bin scripts
 
       - name: Build tools
         run: shards build tartan ameba catalyst
@@ -62,7 +62,7 @@ jobs:
         run: ./bin/ameba
 
       - name: Run catalyst
-        run: ./bin/catalyst --ci src spec bin
+        run: ./bin/catalyst --ci src spec bin scripts
 
       - name: Run specs
         run: crystal spec
@@ -87,9 +87,14 @@ jobs:
           build: true
           test: false
           lint: true
+          leanchecker: true
           axiom-audit: true
           axiom-audit-allow: propext,Classical.choice,Quot.sound
           use-github-cache: true
+
+      - name: Build Lean tests
+        working-directory: lean
+        run: lake build TartanTests
 
       - name: Check with Nanoda
         working-directory: lean

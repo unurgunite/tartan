@@ -1,6 +1,7 @@
 Logo Asset Attribution & License
 
-File: assets/logo.png
+File: assets/icons/icon_848x848.png
+Derived icons: assets/icons/icon_40x40.png, assets/icons/icon_80x80.png, assets/icons/icon_128x128.png, assets/icons/icon_256x256.png, assets/icons/icon_512x512.png
 Pattern: Royal Stewart Tartan (tileable)
 Source: https://commons.wikimedia.org/wiki/File:Royal_Stewart_tartan,_tileable.png
 License: Creative Commons CC0 1.0 Universal Public Domain Dedication

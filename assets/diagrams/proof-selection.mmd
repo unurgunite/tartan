@@ -1,0 +1,24 @@
+%% How the Lean 4 emitter selects a proof term. Render: bash assets/diagrams/render.sh
+flowchart TD
+    Start["Inferred type I<br/>Declared type D"] --> Eq{"normalize I =<br/>normalize D?"}
+    Eq -->|yes| Refl["subtype_refl"]
+    Eq -->|no| Top{"D = Top?"}
+    Top -->|yes| TopRule["subtype_top"]
+    Top -->|no| Bot{"I = Bot?"}
+    Bot -->|yes| BotRule["subtype_bot"]
+    Bot -->|no| UnionSup{"D is a union<br/>and I is a member?"}
+    UnionSup -->|yes| US["union_sup<br/>(by simp [definition])"]
+    UnionSup -->|no| InterElim{"I is an intersection<br/>and D is a member?"}
+    InterElim -->|yes| IE["inter_elim<br/>(by simp)"]
+    InterElim -->|no| Shape{"Same nominal,<br/>tuple, or proc?"}
+    Shape -->|nominal| Nom["Subtype.nominal<br/>SubtypeList over arguments"]
+    Shape -->|tuple| Tup["Subtype.tuple<br/>SubtypeList over elements"]
+    Shape -->|proc| Proc["Subtype.proc<br/>params reversed (contravariant)<br/>plus return type"]
+    Shape -->|no| UnionElim{"I is a union and<br/>every member <: D?"}
+    UnionElim -->|yes| UE["union_elim<br/>rcases each member"]
+    UnionElim -->|no| InterIntro{"D is an intersection<br/>and every member >: I?"}
+    InterIntro -->|yes| II["inter_intro<br/>each member proved recursively"]
+    InterIntro -->|no| Fail["UnsupportedSubtyping<br/>CLI exit 2"]
+
+    classDef failure fill:#fff0f0,stroke:#c33,color:#900
+    class Fail failure
