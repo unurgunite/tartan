@@ -13,3 +13,7 @@ import Tartan.Tests.Generated.Nominal
 import Tartan.Tests.Generated.Tuple
 import Tartan.Tests.Generated.Proc
 import Tartan.Tests.Generated.Params
+import Tartan.Tests.Generated.UnionWiden
+import Tartan.Tests.Generated.InterNarrow
+import Tartan.Tests.Generated.InterElimUnion
+import Tartan.Tests.Generated.NestedUnion

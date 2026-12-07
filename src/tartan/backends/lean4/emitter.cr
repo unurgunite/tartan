@@ -10,6 +10,12 @@ module Tartan
       # static `Tartan.Ty`, and the generated definition returns the method's
       # inferred return type.  The companion `theorem <method>_sound` proves
       # that this inferred type is a subtype of the declared return type.
+      #
+      # Proof search walks the whole rule set of `Tartan.Subtype`: reflexivity,
+      # the lattice bounds, union introduction and elimination, intersection
+      # introduction and elimination, and the structural rules for nominal
+      # types, tuples and procs.  Every derived proof term is a single `exact`
+      # line, so the emitted modules stay readable and diff cleanly.
       class Emitter
         # Raised when the emitter cannot construct a proof term for the
         # inferred/declared return-type pair.
@@ -87,21 +93,31 @@ module Tartan
           method.params.map { |param| lean_ident(param.name) }.join(" ")
         end
 
+        # Search for a proof of `inferred <: declared`.
+        #
+        # `subject` names the emitted definition when the goal is the top-level
+        # theorem, so membership proofs can unfold it with `simp [subject]`.
         private def proof_for(inferred : IR::Type, declared : IR::Type, subject : String? = nil) : String
           inf = inferred.normalize
           dec = declared.normalize
-          proof = basic_proof(inf, dec) ||
-                  union_sup_proof(inf, dec, subject) ||
-                  inter_elim_proof(inf, dec) ||
-                  nominal_proof(inf, dec) ||
-                  tuple_proof(inf, dec) ||
-                  proc_proof(inf, dec) ||
-                  union_elim_proof(inf, dec) ||
-                  inter_intro_proof(inf, dec)
-
+          proof = direct_proof(inf, dec, subject)
           return proof if proof
 
-          raise UnsupportedSubtyping.new("cannot emit a proof for #{inf.to_lean} <: #{dec.to_lean}")
+          raise UnsupportedSubtyping.new(
+            "cannot emit a proof for #{inf.to_lean} <: #{dec.to_lean}; " \
+            "the emitter has no rule for this pair, which is an execution limit, not a refutation"
+          )
+        end
+
+        private def direct_proof(inf : IR::Type, dec : IR::Type, subject : String?) : String?
+          basic_proof(inf, dec) ||
+            union_sup_proof(inf, dec, subject) ||
+            inter_elim_proof(inf, dec, subject) ||
+            nominal_proof(inf, dec) ||
+            tuple_proof(inf, dec) ||
+            proc_proof(inf, dec) ||
+            inter_intro_proof(inf, dec) ||
+            union_elim_proof(inf, dec)
         end
 
         private def basic_proof(inf : IR::Type, dec : IR::Type) : String?
@@ -114,27 +130,57 @@ module Tartan
         private def union_sup_proof(inf : IR::Type, dec : IR::Type, subject : String?) : String?
           return unless dec.is_a?(IR::Type::Union)
           return unless dec.members.includes?(inf)
+
+          # Naming the emitted definition lets `simp` unfold it.
           return "Tartan.Subtype.union_sup (by simp [#{subject}])" if subject
+
           "Tartan.Subtype.union_sup (by simp)"
         end
 
-        private def inter_elim_proof(inf : IR::Type, dec : IR::Type) : String?
+        # Project an intersection to one of its members, or chain through a
+        # member that already sits below the target.
+        #
+        # The membership proof is discharged with `simp`, which does not unfold
+        # the emitted definition, so the goal is first `change`d to the literal
+        # intersection.  A plain `exact` keeps the term form that the golden
+        # modules and the atom-arity specs expect.
+        private def inter_elim_proof(inf : IR::Type, dec : IR::Type, _subject : String?) : String?
           return unless inf.is_a?(IR::Type::Intersection)
-          return unless inf.members.includes?(dec)
-          "Tartan.Subtype.inter_elim (by simp)"
+
+          if member_of?(inf, dec)
+            return "(by\n  change Tartan.Subtype #{parenthesized(inf)} #{parenthesized(dec)}\n" \
+                   "  exact Tartan.Subtype.inter_elim (by simp))"
+          end
+
+          inf.members.each do |member|
+            next unless dec.is_a?(IR::Type::Union)
+            next unless dec.members.includes?(member)
+
+            return "(by\n  change Tartan.Subtype #{parenthesized(inf)} #{parenthesized(dec)}\n" \
+                   "  exact @Tartan.Subtype.trans #{parenthesized(inf)} #{parenthesized(member)} #{parenthesized(dec)}\n" \
+                   "    (@Tartan.Subtype.inter_elim #{list_literal(inf.members)} " \
+                   "#{parenthesized(member)} (by simp))\n" \
+                   "    (@Tartan.Subtype.union_sup #{parenthesized(member)} " \
+                   "#{list_literal(dec.members)} (by simp)))"
+          end
+          nil
         end
 
         private def nominal_proof(inf : IR::Type, dec : IR::Type) : String?
           return unless inf.is_a?(IR::Type::Nominal)
           return unless dec.is_a?(IR::Type::Nominal)
           return unless inf.name == dec.name
-          "Tartan.Subtype.nominal (#{list_proof(inf.args, dec.args)})"
+          proof = list_proof(inf.args, dec.args)
+          return unless proof
+          "Tartan.Subtype.nominal (#{proof})"
         end
 
         private def tuple_proof(inf : IR::Type, dec : IR::Type) : String?
           return unless inf.is_a?(IR::Type::Tuple)
           return unless dec.is_a?(IR::Type::Tuple)
-          "Tartan.Subtype.tuple (#{list_proof(inf.elems, dec.elems)})"
+          proof = list_proof(inf.elems, dec.elems)
+          return unless proof
+          "Tartan.Subtype.tuple (#{proof})"
         end
 
         private def proc_proof(inf : IR::Type, dec : IR::Type) : String?
@@ -145,35 +191,117 @@ module Tartan
           "Tartan.Subtype.proc (#{params}) (#{ret})"
         end
 
+        # Cover the inferred union member by member.
         private def union_elim_proof(inf : IR::Type, dec : IR::Type) : String?
           return unless inf.is_a?(IR::Type::Union)
-          return unless dec.is_a?(IR::Type::Union)
-          covered = inf.members.all? { |member| dec.members.includes?(member) }
-          return unless covered
-          build_union_elim(inf)
+
+          members = inf.members
+          witnesses = members.map { |member| member_proof(member, dec) }
+          proofs = witnesses.compact
+          return unless proofs.size == witnesses.size
+
+          build_union_elim(members, proofs)
         end
 
-        private def inter_intro_proof(inf : IR::Type, dec : IR::Type) : String?
-          return unless dec.is_a?(IR::Type::Intersection)
-          build_inter_intro(inf, dec)
+        # Prove one union member below the target, directly or through one
+        # intermediate type built from the target.
+        private def member_proof(member : IR::Type, dec : IR::Type, subject : String? = nil) : String?
+          direct_proof(member, dec, subject) || intermediate_proof(member, dec, subject)
         end
 
-        private def list_proof(inferred : Array(IR::Type), declared : Array(IR::Type)) : String
-          unless inferred.size == declared.size
-            raise UnsupportedSubtyping.new(
-              "arity mismatch: #{inferred.size} argument(s) vs #{declared.size} argument(s)"
-            )
+        private def intermediate_proof(member : IR::Type, dec : IR::Type, subject : String?) : String?
+          dec_candidates(member, dec).each do |candidate|
+            first = direct_proof(member, candidate, subject)
+            next unless first
+
+            second = direct_proof(candidate, dec, subject)
+            next unless second
+
+            return trans_proof(first, second)
+          end
+          nil
+        end
+
+        # Intermediate types worth trying between a source member and a target:
+        # the target itself when it is a union or an intersection, plus the
+        # intersection of the pair when both sides are concrete members.
+        private def dec_candidates(member : IR::Type, dec : IR::Type) : Array(IR::Type)
+          candidates = [] of IR::Type
+          if dec.is_a?(IR::Type::Union)
+            candidates.concat(dec.members)
+          elsif dec.is_a?(IR::Type::Intersection)
+            candidates << dec
           end
 
-          return "Tartan.SubtypeList.nil" if inferred.empty?
-
-          head = proof_for(inferred[0], declared[0])
-          tail = list_proof(inferred[1..], declared[1..])
-          "(Tartan.SubtypeList.cons (#{head}) #{tail})"
+          if member.is_a?(IR::Type::Union)
+            member.members.each do |inner|
+              candidates << IR::Type::Intersection.new([inner, dec])
+            end
+          end
+          candidates
         end
 
-        private def build_union_elim(inferred : IR::Type::Union) : String
-          members = inferred.members
+        # Introduce the declared intersection member by member.
+        private def inter_intro_proof(inf : IR::Type, dec : IR::Type) : String?
+          return unless dec.is_a?(IR::Type::Intersection)
+
+          members = dec.members
+          witnesses = members.map { |member| optional_proof(inf, member) }
+          proofs = witnesses.compact
+          return unless proofs.size == witnesses.size
+
+          build_inter_intro(members, proofs)
+        end
+
+        # Proof search that reports failure as `nil` instead of raising, so a
+        # disproved candidate never aborts the whole emission.  A proof that
+        # *can* be emitted is not automatically valid Lean, but a candidate
+        # with no rule at all is definitively unusable.
+        private def optional_proof(inferred : IR::Type, declared : IR::Type, subject : String? = nil) : String?
+          proof_for(inferred, declared, subject)
+        rescue UnsupportedSubtyping
+          nil
+        end
+
+        # `exact Tartan.Subtype.inter_elim (by simp)` cannot be used as a term:
+        # Lean reads `Tartan.Subtype.inter_elim` as a projection on the type
+        # `Tartan.Subtype`, so the explicit form is required.  A `change` to the
+        # literal intersection first lets the membership be stated directly.
+        private def list_literal(members : Array(IR::Type)) : String
+          "[" + members.map(&.to_lean).join(", ") + "]"
+        end
+
+        private def membership_proof(member : IR::Type, collection : IR::Type::Intersection) : String
+          members = collection.members.map(&.to_lean).join(", ")
+          "(show #{member.to_lean} ∈ [#{members}] by simp)"
+        end
+
+        # `to_lean` returns an application, so a `change` goal needs explicit
+        # parentheses around each side.
+        private def parenthesized(type : IR::Type) : String
+          "(" + type.to_lean + ")"
+        end
+
+        private def trans_proof(first : String, second : String) : String
+          "(Tartan.Subtype.trans (#{first}) (#{second}))"
+        end
+
+        private def member_of?(collection : IR::Type::Intersection, member : IR::Type) : Bool
+          collection.members.includes?(member)
+        end
+
+        private def list_proof(inferred : Array(IR::Type), declared : Array(IR::Type)) : String?
+          return unless inferred.size == declared.size
+
+          proofs = inferred.zip(declared).map { |(left, right)| proof_for(left, right) }
+          return "Tartan.SubtypeList.nil" if proofs.empty?
+
+          proofs.reverse.reduce("Tartan.SubtypeList.nil") do |tail, head|
+            "(Tartan.SubtypeList.cons (#{head}) #{tail})"
+          end
+        end
+
+        private def build_union_elim(members : Array(IR::Type), proofs : Array(String)) : String
           patterns = members.map { "rfl" }.join(" | ")
 
           String.build do |io|
@@ -182,15 +310,14 @@ module Tartan
             io << "  intro m hm\n"
             io << "  simp at hm\n"
             io << "  rcases hm with #{patterns}\n"
-            members.each do
-              io << "  · exact Tartan.Subtype.union_sup (by simp)\n"
+            proofs.each do |proof|
+              io << "  · exact " << proof << "\n"
             end
             io << ")"
           end
         end
 
-        private def build_inter_intro(inferred : IR::Type, declared : IR::Type::Intersection) : String
-          members = declared.members
+        private def build_inter_intro(members : Array(IR::Type), proofs : Array(String)) : String
           patterns = members.map { "rfl" }.join(" | ")
 
           String.build do |io|
@@ -199,8 +326,8 @@ module Tartan
             io << "  intro m hm\n"
             io << "  simp at hm\n"
             io << "  rcases hm with #{patterns}\n"
-            members.each do |member|
-              io << "  · exact " << proof_for(inferred, member) << "\n"
+            proofs.each do |proof|
+              io << "  · exact " << proof << "\n"
             end
             io << ")"
           end

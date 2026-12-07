@@ -24,6 +24,10 @@ module Tartan
           {"Tuple", tuple_fixture},
           {"Proc", proc_fixture},
           {"Params", params_fixture},
+          {"UnionWiden", union_widen_fixture},
+          {"InterNarrow", inter_narrow_fixture},
+          {"InterElimUnion", inter_elim_union_fixture},
+          {"NestedUnion", nested_union_fixture},
         ]
       end
 
@@ -83,6 +87,32 @@ module Tartan
         param = Tartan::IR::Parameter.new("_x", int_type)
         body = Tartan::IR::Return.new(Tartan::IR::Var.new("_x", int_type))
         method_for("params", int_type, body, [param])
+      end
+
+      # Composite rule coverage: the cases below need a chained proof rather
+      # than a single constructor.
+      private def union_widen_fixture : Tartan::IR::Method
+        inferred = union(int_type, string_type)
+        declared = union(int_type, string_type, Tartan::IR::Type::FloatTy.new)
+        method_for("union_widen", declared, Tartan::IR::Literal.new(1, inferred))
+      end
+
+      private def inter_narrow_fixture : Tartan::IR::Method
+        inferred = intersection(int_type, string_type, Tartan::IR::Type::FloatTy.new)
+        declared = intersection(int_type, string_type)
+        method_for("inter_narrow", declared, Tartan::IR::Literal.new(1, inferred))
+      end
+
+      private def inter_elim_union_fixture : Tartan::IR::Method
+        inferred = intersection(int_type, string_type)
+        declared = union(int_type, string_type)
+        method_for("inter_elim_union", declared, Tartan::IR::Literal.new(1, inferred))
+      end
+
+      private def nested_union_fixture : Tartan::IR::Method
+        inferred = union(union(int_type), string_type)
+        declared = union(int_type, string_type)
+        method_for("nested_union", declared, Tartan::IR::Literal.new(1, inferred))
       end
 
       private def method_for(
