@@ -94,9 +94,11 @@ The manifest carries `judgment` (`typing_contract`, `vm_assumption` or `refineme
 (`proven`, `conditional`, `refuted` or `cutoff`), the list of open `hypotheses`, and the `axioms` the proof depends on.
 The full schema and its rationale are in `docs/adr/0001-tcb-and-certificate-bundle.md`.
 
-## Planned schema version 2: coverage
+## Schema version 2: coverage
 
-Report schema version `1` is current. Version `2` adds a `coverage` object next to `diagnostics`:
+Report schema version `1` is current for `tartan verify`. `tartan coverage` already emits the version `2` coverage
+document described here; its full contract lives in [COVERAGE.md](COVERAGE.md). Version `2` adds a `coverage` object
+next to `diagnostics`:
 
 ```json
 {
