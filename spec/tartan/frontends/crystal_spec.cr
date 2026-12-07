@@ -72,16 +72,26 @@ describe Tartan::Frontends::Crystal::Frontend do
     span.start_line.should eq(1)
   end
 
-  it "rejects constructs outside the supported subset" do
-    expect_raises(Tartan::Frontends::Crystal::Unsupported, /default parameter/) do
-      translate_source("def f(x : Int32 = 1) : Int32\n  x\nend")
+  it "turns constructs outside the supported subset into per-method cutoffs" do
+    sources = {
+      "def f(x : Int32 = 1) : Int32\n  x\nend"                                  => /default parameter/,
+      "def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend"              => /blocks/,
+      "def f(flag : Bool) : Int32\n  if flag\n    1\n  else\n    2\n  end\nend" => /condition/,
+    }
+    sources.each do |source, message|
+      result = translate_source(source)
+      result.methods.should be_empty
+      result.cutoffs.size.should eq(1)
+      result.cutoffs.first.message.should match(message)
     end
-    expect_raises(Tartan::Frontends::Crystal::Unsupported, /blocks/) do
-      translate_source("def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend")
-    end
-    expect_raises(Tartan::Frontends::Crystal::Unsupported, /condition/) do
-      translate_source("def f(flag : Bool) : Int32\n  if flag\n    1\n  else\n    2\n  end\nend")
-    end
+  end
+
+  it "keeps translating the other methods when one is cut off" do
+    result = translate_source("def ok : Int32\n  1 + 2\nend\ndef bad(x) : Int32\n  x\nend")
+    result.methods.map(&.name).should eq(["ok"])
+    result.cutoffs.size.should eq(1)
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::MissingContract)
+    result.cutoffs.first.symbol.should eq("bad")
   end
 
   it "reports a parse error instead of crashing" do

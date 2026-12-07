@@ -41,6 +41,10 @@ module Tartan
         getter params : Array(ParamNode)
         getter return_type : IR::Type?
         getter body : Node?
+        # Set when the signature itself is outside the supported subset.  The
+        # method still exists, so it stays in the tree and becomes one cutoff
+        # instead of discarding the file.
+        getter problem : UnsupportedNode?
 
         def initialize(
           @name : String,
@@ -48,6 +52,7 @@ module Tartan
           @return_type : IR::Type?,
           @body : Node?,
           span : IR::SourceSpan? = nil,
+          @problem : UnsupportedNode? = nil,
         )
           super(span)
         end
@@ -144,6 +149,19 @@ module Tartan
 
       # An empty expression, such as the missing `else` of a conditional.
       class NopNode < Node
+      end
+
+      # A construct the adapter could not translate.
+      #
+      # It stays in the tree so one unsupported construct cannot discard the
+      # methods around it; the translator turns it into a per-method cutoff.
+      class UnsupportedNode < Node
+        getter reason : IR::CutoffReason
+        getter detail : String
+
+        def initialize(@reason : IR::CutoffReason, @detail : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
       end
     end
   end
