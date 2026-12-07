@@ -86,6 +86,40 @@ describe Tartan::Backends::Lean4::Emitter do
     end
   end
 
+  it "chains a union widening through the intersection projection" do
+    inferred = Tartan::IR::Type::Intersection.new([rules_int, rules_string])
+    declared = Tartan::IR::Type::Union.new([rules_int, rules_string])
+    lean = emit_rules(no_params(declared, Tartan::IR::Literal.new(1, inferred)))
+
+    lean.should contain("Tartan.Subtype.trans")
+    lean.should contain("Tartan.Subtype.inter_elim")
+    lean.should contain("Tartan.Subtype.union_sup")
+  end
+
+  it "rejects a pair with no rule" do
+    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /execution limit/) do
+      emit_rules(no_params(rules_string, Tartan::IR::Literal.new(1)))
+    end
+  end
+
+  it "rejects a nominal type with a different name" do
+    inferred = Tartan::IR::Type::Nominal.new("Array", [rules_int])
+    declared = Tartan::IR::Type::Nominal.new("Hash", [rules_int])
+
+    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping) do
+      emit_rules(no_params(declared, Tartan::IR::Literal.new(1, inferred)))
+    end
+  end
+
+  it "rejects tuple elements of different arity" do
+    inferred = Tartan::IR::Type::Tuple.new([rules_int])
+    declared = Tartan::IR::Type::Tuple.new([rules_int, rules_string])
+
+    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /execution limit/) do
+      emit_rules(no_params(declared, Tartan::IR::Literal.new(1, inferred)))
+    end
+  end
+
   it "uses a custom namespace" do
     lean = Tartan::Backends::Lean4::Emitter.new("Tartan.Custom").emit(
       no_params(rules_int, Tartan::IR::Literal.new(1))

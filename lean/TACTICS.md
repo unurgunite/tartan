@@ -13,7 +13,8 @@ to the core library.
 - `Subtype.refl`
 - `subtype_bot` or `subtype_top`
 - `union_sup` or `inter_elim` when the membership side closes
-- `union_elim` or `inter_intro` with a finite membership split
+- `union_elim` or `inter_intro` with a finite membership split, closing each
+  remaining goal with the element rule that matches the shape
 - `nominal`, `tuple`, or `proc` congruence
 - transitivity through two assumptions
 - `SubtypeList.nil` or `SubtypeList.cons`
@@ -47,6 +48,13 @@ example (h : Subtype Ty.intTy (Ty.union [Ty.intTy, Ty.stringTy])) :
 `Tartan.Semantics` does not model `IsA` or `IsNil` yet. When the semantics
 gains those predicates, the branch rule can call the same lemma with the
 predicate's type.
+
+## Emitter interplay
+
+The Lean emitter builds proof terms rather than tactic scripts, so a generated
+module compiles without importing this file. `tartan_solve` remains the tool
+for hand-written obligations and for the regression corpus in
+`lean/Tartan/Tests.lean`.
 
 ## Limits
 

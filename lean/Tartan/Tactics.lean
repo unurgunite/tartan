@@ -47,11 +47,13 @@ macro "tartan_solve" : tactic =>
     | (apply Tartan.Subtype.union_elim
        intro member hmem
        simp at hmem
-       rcases hmem with h1 | h2 | h3 | h4 <;> try subst member)
+       rcases hmem with h1 | h2 | h3 | h4 <;> try subst member <;>
+         first | exact Tartan.Subtype.union_sup (by simp) | done)
     | (apply Tartan.Subtype.inter_intro
        intro member hmem
        simp at hmem
-       rcases hmem with h1 | h2 | h3 | h4 <;> try subst member)
+       rcases hmem with h1 | h2 | h3 | h4 <;> try subst member <;>
+         first | exact Tartan.Subtype.inter_elim (by simp) | done)
     | apply Tartan.Subtype.nominal
     | apply Tartan.Subtype.tuple
     | apply Tartan.Subtype.proc
