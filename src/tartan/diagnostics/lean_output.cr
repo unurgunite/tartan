@@ -34,6 +34,11 @@ module Tartan
         return unless @detail.includes?("⊢")
         @detail
       end
+
+      def same_header?(other : LeanMessage) : Bool
+        @file == other.file && @line == other.line && @column == other.column &&
+          @severity == other.severity && @message == other.message
+      end
     end
 
     # Parses the diagnostic block format printed by `lake env lean`.
@@ -42,6 +47,8 @@ module Tartan
 
       HEADER = /^(?<file>.+?):(?<line>\d+):(?<column>\d+): (?<severity>error|warning|info): (?<message>.*)$/
       BARE   = /^(?<severity>error|warning|info): (?<message>.*)$/
+      # Lean prints code excerpts under some errors, prefixed with source markers.
+      SOURCE_EXCERPT = /^\s*(\d+\s*)?│/
 
       def parse(raw : String) : Array(LeanMessage)
         messages = [] of LeanMessage
@@ -54,7 +61,7 @@ module Tartan
             messages << current.build if current
             current = MessageBuilder.new(match["severity"], match["message"])
           elsif current
-            current.detail << line
+            current.detail << line unless SOURCE_EXCERPT.matches?(line)
           end
         end
         messages << current.build if current
