@@ -140,6 +140,8 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
           shard_version="$(sed -n 's/^version:[[:space:]]*//p' shard.yml | head -n 1 | tr -d '"')"
@@ -148,10 +150,14 @@ jobs:
           test "$shard_version" = "$code_version"
           test "$(cat lean-toolchain)" = "$(cat lean/lean-toolchain)"
           grep -q '^leanprover/lean4:v4\.36\.0$' lean-toolchain
-          # A release branch is named vX.Y.Z before it carries that version.
-          # Only tags must match the shard version.
+          # A release branch is named vX.Y.Z before it carries that version,
+          # so a branch alone cannot be held to it.  A tag and a release pull
+          # request can, and both are checked here.
           if [ "$REF_TYPE" = "tag" ] && printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             test "${REF_NAME#v}" = "$shard_version"
+          fi
+          if [ "$BASE_REF" = "master" ] && printf '%s' "$HEAD_REF" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            test "${HEAD_REF#v}" = "$shard_version"
           fi
           echo "Version $shard_version"
 
