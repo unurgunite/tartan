@@ -187,4 +187,24 @@ describe Tartan::CLI do
     code.should eq(1)
     output.to_s.should contain("error [lean.unsolved_goals] unsolved goals")
   end
+  it "folds one repeated header into a single diagnostic and keeps warnings apart" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:4:18: error: Tactic `apply` failed' '  case left' '⊢ A' 'generated.lean:4:18: error: Tactic `apply` failed' '  case right' '⊢ B' 'generated.lean:2:0: warning: Variable name `x` is not explicitly referenced.'\nexit 1\n"
+    output = IO::Memory.new
+    code = 0
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+    report = output.to_s
+
+    code.should eq(1)
+    report.scan(%("code":"lean.tactic_error")).size.should eq(1)
+    report.scan(%("code":"lean.warning")).size.should eq(1)
+    report.should contain("case left")
+    report.should contain("case right")
+  end
 end

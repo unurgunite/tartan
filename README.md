@@ -210,7 +210,7 @@ tartan cache
 {"version":1,"diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}]}
 ```
 
-Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Codes:
+Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Codes, each with the exit code it produces:
 
 | Code | Meaning |
 | --- | --- |
@@ -219,12 +219,18 @@ Fields are always present in that order. `file`, `line`, `column`, and `goal` ar
 | `lean.type_mismatch` | A term has the wrong type. |
 | `lean.timeout` | Lean ran out of heartbeats. |
 | `lean.error` | Any other Lean error. |
-| `lean.warning` | A Lean warning; does not change the exit code. |
+| `lean.warning` | A Lean warning; it never changes the exit code. |
 | `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. |
 | `tartan.parse_error` | The method payload is not valid canonical IR JSON. |
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. |
 | `tartan.io_error` | The input could not be read. |
 | `tartan.internal_error` | Anything else. |
+
+A warning next to an error is reported as its own diagnostic:
+
+```json
+{"version":1,"diagnostics":[{"code":"lean.warning","severity":"warning","message":"Variable name `x` is not explicitly referenced.","file":"src/example.cr","line":10,"column":2,"goal":null,"trace":[]}]}
+```
 
 The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
 

@@ -78,6 +78,31 @@ describe Tartan::Diagnostics::LeanOutput do
     messages.map(&.message).should eq(["first", "second"])
   end
 
+  it "drops Lean source excerpts from the goal" do
+    messages = Tartan::Diagnostics::LeanOutput.parse(<<-TEXT)
+      generated.lean:5:2: error: Type mismatch
+        4 │   exact broken
+          │         ^^^^^^
+      has type
+        Nat
+      but is expected to have type
+        String
+      TEXT
+
+    messages.size.should eq(1)
+    messages.first.detail.should contain("has type")
+    messages.first.detail.should_not contain("^^^^^^")
+  end
+
+  it "compares headers" do
+    first = Tartan::Diagnostics::LeanOutput.parse("generated.lean:1:0: error: broken").first
+    same = Tartan::Diagnostics::LeanOutput.parse("generated.lean:1:0: error: broken").first
+    other = Tartan::Diagnostics::LeanOutput.parse("generated.lean:2:0: error: broken").first
+
+    first.same_header?(same).should be_true
+    first.same_header?(other).should be_false
+  end
+
   it "returns nothing for empty output" do
     Tartan::Diagnostics::LeanOutput.parse("").should be_empty
   end

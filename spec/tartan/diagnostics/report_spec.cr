@@ -14,6 +14,32 @@ private def diagnostic_report : Tartan::Diagnostics::Report
   Tartan::Diagnostics::Report.new([diagnostic])
 end
 
+private def multi_goal_lean_output : String
+  <<-TEXT
+    generated.lean:4:18: error: Tactic `apply` failed: could not unify the conclusion
+      case left
+    ⊢ Tartan.Subtype Tartan.Ty.intTy Tartan.Ty.stringTy
+    generated.lean:4:18: error: Tactic `apply` failed: could not unify the conclusion
+      case right
+    ⊢ Tartan.Subtype Tartan.Ty.intTy Tartan.Ty.floatTy
+    TEXT
+end
+
+private def multi_message_report : Tartan::Diagnostics::Report
+  method = Tartan::IR::Method.new(
+    "multi",
+    [] of Tartan::IR::Parameter,
+    Tartan::IR::Type::IntTy.new,
+    Tartan::IR::Literal.new(1),
+    nil,
+    Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8),
+  )
+  result = Tartan::Diagnostics::LeanResult.new(multi_goal_lean_output, "", false, 1)
+  Tartan::Diagnostics::Report.new(
+    Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "generated.lean"),
+  )
+end
+
 describe Tartan::Diagnostics::Report do
   it "serializes the versioned JSON schema deterministically" do
     expected = %q({"version":1,"diagnostics":[{"code":"lean.unsolved_goals","severity":"error","message":"unsolved goals","file":"src/example.cr","line":10,"column":2,"goal":"x : Ty\n⊢ P x","trace":["branch IsA"]}]})
@@ -46,5 +72,31 @@ describe Tartan::Diagnostics::Report do
 
   it "returns exit code 2 for a TARTAN error" do
     Tartan::Diagnostics::Report.new([Tartan::Diagnostics::Diagnostic.new("tartan.parse_error", "error", "bad")]).exit_code.should eq(2)
+  end
+  it "folds one header repeated for several goals into one diagnostic" do
+    report = multi_message_report
+    diagnostics = report.diagnostics
+
+    diagnostics.size.should eq(1)
+    diagnostics.first.message.should eq("Tactic `apply` failed: could not unify the conclusion")
+    diagnostics.first.goal.to_s.should contain("case left")
+    diagnostics.first.goal.to_s.should contain("case right")
+    report.exit_code.should eq(1)
+  end
+
+  it "keeps distinct headers as separate diagnostics" do
+    text = <<-TEXT
+      generated.lean:1:0: warning: Variable name `x` is not explicitly referenced.
+      generated.lean:2:0: error: Tactic `apply` failed
+      generated.lean:3:0: warning: Variable name `y` is not explicitly referenced.
+      TEXT
+    method = Tartan::IR::Method.new("multi", [] of Tartan::IR::Parameter, Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    result = Tartan::Diagnostics::LeanResult.new(text, "", false, 1)
+    report = Tartan::Diagnostics::Report.new(
+      Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "generated.lean"),
+    )
+
+    report.diagnostics.map(&.code).should eq(["lean.warning", "lean.tactic_error", "lean.warning"])
+    report.exit_code.should eq(1)
   end
 end

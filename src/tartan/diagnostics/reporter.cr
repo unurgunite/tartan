@@ -12,14 +12,38 @@ module Tartan
       extend self
 
       def diagnostics_for(result : LeanResult, method : IR::Method, generated_path : String) : Array(Diagnostic)
-        messages = LeanOutput.parse(result.combined)
+        messages = merge_duplicates(LeanOutput.parse(result.combined))
         return [generic(result, method, generated_path)] if messages.empty?
         messages.map { |message| from_lean(message, method, generated_path) }
       end
 
+      # Lean prints one header per position, so a tactic that fails on several
+      # goals repeats the same message at the same position. Fold those into one
+      # diagnostic with one goal block per offending goal.
+      private def merge_duplicates(messages : Array(LeanMessage)) : Array(LeanMessage)
+        groups = [] of Array(LeanMessage)
+        messages.each do |message|
+          group = groups.find(&.first.same_header?(message))
+          group ? group << message : groups << [message]
+        end
+        groups.map do |group|
+          first = group.first
+          goals = group.compact_map(&.goal)
+          goals.uniq!
+          LeanMessage.new(
+            first.file,
+            first.line,
+            first.column,
+            first.severity,
+            first.message,
+            goals.join("\n\n"),
+          )
+        end
+      end
+
       private def from_lean(message : LeanMessage, method : IR::Method, generated_path : String) : Diagnostic
         file, line, column = mapped_location(message, method, generated_path)
-        trace = message.severity == "error" ? Tracer.trace(method.body) : [] of String
+        trace = message.goal ? Tracer.trace(method.body) : [] of String
         Diagnostic.new(message.code, message.severity, message.message, file, line, column, message.goal, trace)
       end
 
