@@ -28,6 +28,21 @@ the exhaustive spec, which is the point: the vocabulary cannot drift.
 A cutoff event carries the reason code, the symbol, an optional source position and a human detail string. The detail
 is prose for a human; the reason code is what tooling reads.
 
+### Cutoffs are per method, never fatal
+
+A frontend must not abandon a file because one construct is unsupported. Today `Unsupported` propagates out of the file
+translation, so a file that holds one method with an untyped parameter produces no methods at all and no coverage. That
+is incompatible with a denominator over every `def`.
+
+Therefore a cutoff is an event attached to one method, it names that method, and the method counts as exactly one cutoff
+with exactly one reason. Only a parse failure is fatal for the file, because without a syntax tree there is nothing to
+count.
+
+The six reasons classify causes, not symptoms. A construct that the language would dispatch dynamically is reported as
+`cutoff.dynamic_dispatch` even though from the adapter's point of view it is only an unsupported node, and a construct
+that only exists at compile time is reported as `cutoff.metaprogramming`. If a site cannot be assigned to one of the six
+without inventing a reason, that is a signal that the taxonomy is wrong, not that the site needs a seventh string.
+
 ### Coverage is part of the verify report
 
 `tartan verify --format json` gains a deterministic `coverage` object under report schema version 2:
