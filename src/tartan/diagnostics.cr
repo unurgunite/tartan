@@ -1,0 +1,13 @@
+require "./ir"
+require "./diagnostics/diagnostic"
+require "./diagnostics/lean_output"
+require "./diagnostics/lean_runner"
+require "./diagnostics/tracer"
+require "./diagnostics/reporter"
+require "./diagnostics/report"
+
+module Tartan
+  # Verification diagnostics shared by the CLI and the future runner.
+  module Diagnostics
+  end
+end
