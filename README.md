@@ -210,7 +210,7 @@ tartan cache
 {"version":1,"diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}]}
 ```
 
-Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Codes, each with the exit code it produces:
+Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
 
 | Code | Meaning |
 | --- | --- |
