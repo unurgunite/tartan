@@ -1,6 +1,7 @@
 require "./ir"
 require "./diagnostics"
 require "./coverage"
+require "./corpus"
 require "./backends/lean4/emitter"
 require "./frontends/crystal"
 
@@ -17,6 +18,7 @@ module Tartan
         verify   Verify type obligations and print diagnostics
         ir       Translate a Crystal file into canonical IR JSON
         coverage Report how much of a Crystal file is covered
+        corpus   Prove the soundness corpus and compare with expectations
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
         cache    Manage the proof cache (not implemented)
@@ -97,6 +99,21 @@ module Tartan
       exit 2.
       TEXT
 
+    DEFAULT_CORPUS_DIR = "corpus/crystal"
+
+    CORPUS_USAGE = <<-TEXT
+      Usage: tartan corpus [directory]
+
+      Translates every `.cr` file in the directory, proves each method through
+      Lean, and compares the result with the `# expect: <verdict>` line at the
+      top of the file.  Verdicts are proven, unproven, cutoff and error.
+
+      Options:
+        -h, --help        Show this help
+
+      Exits 0 when every file matches its expectation and 1 when one does not.
+      TEXT
+
     # Parsed options for the `coverage` command.
     class CoverageOptions
       property input : String?
@@ -132,6 +149,7 @@ module Tartan
       when "verify"          then verify(argv[1..], output, error)
       when "ir"              then ir(argv[1..], output, error)
       when "coverage"        then coverage(argv[1..], output, error)
+      when "corpus"          then corpus(argv[1..], output, error)
       when "server", "cache" then not_implemented(argv.first, error)
       else                        unknown_command(argv.first, error)
       end
@@ -201,6 +219,25 @@ module Tartan
       (cutoffs + file_cutoffs).each do |cutoff|
         error.puts "tartan ir: #{cutoff.reason.to_token}: #{cutoff.symbol}: #{cutoff.message}"
       end
+    end
+
+    private def self.corpus(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("--help") || args.includes?("-h")
+        output.print CORPUS_USAGE
+        return EXIT_OK
+      end
+      dir = args.first? || DEFAULT_CORPUS_DIR
+      outcomes = Corpus.run(dir)
+      return corpus_error(error, "no corpus files in #{dir}") if outcomes.empty?
+      outcomes.each { |outcome| output.puts outcome }
+      failed = outcomes.count { |outcome| !outcome.ok? }
+      output.puts "#{outcomes.size - failed}/#{outcomes.size} corpus files match"
+      failed.zero? ? EXIT_OK : EXIT_REFUTED
+    end
+
+    private def self.corpus_error(error : IO, message : String) : Int32
+      error.puts "tartan corpus: #{message}"
+      EXIT_ERROR
     end
 
     private def self.ir_error(error : IO, message : String) : Int32

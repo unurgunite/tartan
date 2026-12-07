@@ -5,6 +5,7 @@ require "./diagnostics/lean_runner"
 require "./diagnostics/tracer"
 require "./diagnostics/reporter"
 require "./diagnostics/report"
+require "./diagnostics/verifier"
 
 module Tartan
   # Verification diagnostics shared by the CLI and the future runner.
