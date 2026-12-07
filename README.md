@@ -11,8 +11,7 @@
 
 TARTAN is a Lean-backed type verification engine for Ruby and Crystal. It translates source code into a canonical
 A-Normal Form IR and compiles verification obligations into Lean 4 theorems checked by Lean's kernel. TARTAN is a
-developer preview; source frontends and the `verify` command are planned. See GitHub Releases for the current scope and
-release notes.
+developer preview; source frontends are planned. See GitHub Releases for the current scope and release notes.
 
 * [TARTAN](#tartan)
     * [Architecture](#architecture)
@@ -21,6 +20,7 @@ release notes.
     * [Build](#build)
     * [Commands](#commands)
     * [Exit codes](#exit-codes)
+    * [Diagnostics](#diagnostics)
     * [Status](#status)
     * [Development](#development)
     * [CI and releases](#ci-and-releases)
@@ -28,16 +28,17 @@ release notes.
 
 ## Architecture
 
-TARTAN turns a method into a canonical IR value, emits a Lean theorem for the return type, and lets Lean check the proof. The diagram marks implemented pieces with solid lines and planned frontends and runtime pieces with dashed lines.
+TARTAN turns a method into a canonical IR value, emits a Lean theorem for the return type, and lets Lean check the proof. `tartan verify` reports the Lean diagnostics back on the method source span. The diagram marks implemented pieces with solid lines and planned frontends and runtime pieces with dashed lines.
 
 ```mermaid
 flowchart TB
     subgraph CLI["CLI layer (Crystal)"]
         Main["src/tartan/main.cr<br/>binary entry point"]
-        Cli["Tartan::CLI<br/>--version · doctor · lean"]
+        Cli["Tartan::CLI<br/>--version · doctor · lean · verify"]
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
-        Stubs["verify · ir · server · cache<br/>(stubs, exit 2)"]
+        Verify["verify<br/>method JSON → diagnostics"]
+        Stubs["ir · server · cache<br/>(stubs, exit 2)"]
     end
 
     subgraph IR["Canonical IR (Crystal)"]
@@ -53,6 +54,13 @@ flowchart TB
         Emitter["Tartan::Backends::Lean4::Emitter<br/>def + theorem"]
         Proof["Proof selection<br/>refl · top · bot · union_sup<br/>inter_elim · nominal · tuple · proc<br/>union_elim · inter_intro"]
         Lake["lake env lean<br/>(--check)"]
+    end
+
+    subgraph Diag["Diagnostics (Crystal)"]
+        LeanOutput["LeanOutput<br/>parse errors · warnings · goals"]
+        Reporter["Reporter<br/>map Lean positions to IR spans"]
+        Tracer["Tracer<br/>branch trace · types"]
+        Report["Report<br/>schema 1 · JSON · text"]
     end
 
     subgraph Lean["Lean 4 kernel"]
@@ -77,6 +85,15 @@ flowchart TB
     Cli --> Doctor
     Cli --> LeanCmd
     Cli --> Stubs
+    Cli --> Verify
+    Verify --> Serializer
+    Verify --> Lake
+    Lake --> LeanOutput
+    LeanOutput --> Reporter
+    Reporter --> Tracer
+    Tracer --> Expr
+    Reporter --> Report
+    Verify --> Report
     LeanCmd --> Serializer
     Serializer --> Method
     Method --> Type
@@ -88,7 +105,6 @@ flowchart TB
     Emitter --> Proof
     Emitter --> Types
     Proof --> Subtyping
-    LeanCmd --> Lake
     Lake --> Types
     Types --> Subtyping
     Subtyping --> Normalization
@@ -147,11 +163,11 @@ Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mm
 ## Requirements
 
 - Crystal 1.22.3 or newer
-- Lean 4.36.0 via elan, for `tartan doctor` and later verification work
+- Lean 4.36.0 via elan, required by `tartan doctor` and `tartan verify --format` compilation steps
 - `lake` on `PATH`
 
-The release binary does not bundle Lean. It only reports toolchain status and returns exit code `2` for commands that are
-not implemented yet.
+The release binary does not bundle Lean. `tartan doctor` reports `missing` and `tartan verify` reports a
+`tartan.toolchain_error` diagnostic with exit code `2` when Lean or Lake is absent.
 
 ## Build
 
@@ -167,7 +183,8 @@ shards build
 ```shell
 tartan --version
 tartan doctor
-tartan verify
+tartan verify method.json
+tartan verify method.json --format json
 tartan ir
 tartan lean method.json
 tartan lean method.json --check
@@ -175,7 +192,9 @@ tartan server
 tartan cache
 ```
 
-`tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file. `verify`, `ir`, `server`, and `cache` are placeholders and return exit code `2`.
+`tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
+
+`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin. `ir`, `server`, and `cache` are placeholders and return exit code `2`.
 
 ## Exit codes
 
@@ -183,13 +202,45 @@ tartan cache
 - `1`: type soundness violation
 - `2`: execution, parse, or toolchain error
 
+## Diagnostics
+
+`tartan verify` writes a report to stdout and usage errors to stderr. The JSON report is versioned and deterministic:
+
+```json
+{"version":1,"diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}]}
+```
+
+Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
+
+| Code | Meaning |
+| --- | --- |
+| `lean.unsolved_goals` | Lean left unsolved goals. |
+| `lean.tactic_error` | A tactic failed. |
+| `lean.type_mismatch` | A term has the wrong type. |
+| `lean.timeout` | Lean ran out of heartbeats. |
+| `lean.error` | Any other Lean error. |
+| `lean.warning` | A Lean warning; it never changes the exit code. |
+| `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. |
+| `tartan.parse_error` | The method payload is not valid canonical IR JSON. |
+| `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. |
+| `tartan.io_error` | The input could not be read. |
+| `tartan.internal_error` | Anything else. |
+
+A warning next to an error is reported as its own diagnostic:
+
+```json
+{"version":1,"diagnostics":[{"code":"lean.warning","severity":"warning","message":"Variable name `x` is not explicitly referenced.","file":"src/example.cr","line":10,"column":2,"goal":null,"trace":[]}]}
+```
+
+The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
+
 ## Status
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
-metatheory, normalization soundness, and pointwise normalization idempotence are in place. This release adds the
-`tartan_solve` and `tartan_narrow` tactics, a positive and negative Lean test corpus, and the tactic limits in
-`lean/TACTICS.md`. Source frontends and the `verify` command are not implemented yet. Release notes live on GitHub
-Releases.
+metatheory, normalization soundness, pointwise normalization idempotence, and the `tartan_solve` and `tartan_narrow`
+tactics are in place. `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source
+span, and reports a versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
+error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
 
 ## Development
 

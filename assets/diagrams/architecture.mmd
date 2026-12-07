@@ -1,12 +1,13 @@
 %% TARTAN architecture. Render: bash assets/diagrams/render.sh
-%% Solid edges are implemented in v0.0.5. Dashed nodes and edges are planned.
+%% Solid edges are implemented in v0.0.7. Dashed nodes and edges are planned.
 flowchart TB
     subgraph CLI["CLI layer (Crystal)"]
         Main["src/tartan/main.cr<br/>binary entry point"]
-        Cli["Tartan::CLI<br/>--version · doctor · lean"]
+        Cli["Tartan::CLI<br/>--version · doctor · lean · verify"]
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
-        Stubs["verify · ir · server · cache<br/>(stubs, exit 2)"]
+        Verify["verify<br/>method JSON → diagnostics"]
+        Stubs["ir · server · cache<br/>(stubs, exit 2)"]
     end
 
     subgraph IR["Canonical IR (Crystal)"]
@@ -22,6 +23,13 @@ flowchart TB
         Emitter["Tartan::Backends::Lean4::Emitter<br/>def + theorem"]
         Proof["Proof selection<br/>refl · top · bot · union_sup<br/>inter_elim · nominal · tuple · proc<br/>union_elim · inter_intro"]
         Lake["lake env lean<br/>(--check)"]
+    end
+
+    subgraph Diag["Diagnostics (Crystal)"]
+        LeanOutput["LeanOutput<br/>parse errors · warnings · goals"]
+        Reporter["Reporter<br/>map Lean positions to IR spans"]
+        Tracer["Tracer<br/>branch trace · types"]
+        Report["Report<br/>schema 1 · JSON · text"]
     end
 
     subgraph Lean["Lean 4 kernel"]
@@ -46,6 +54,15 @@ flowchart TB
     Cli --> Doctor
     Cli --> LeanCmd
     Cli --> Stubs
+    Cli --> Verify
+    Verify --> Serializer
+    Verify --> Lake
+    Lake --> LeanOutput
+    LeanOutput --> Reporter
+    Reporter --> Tracer
+    Tracer --> Expr
+    Reporter --> Report
+    Verify --> Report
     LeanCmd --> Serializer
     Serializer --> Method
     Method --> Type
@@ -57,7 +74,6 @@ flowchart TB
     Emitter --> Proof
     Emitter --> Types
     Proof --> Subtyping
-    LeanCmd --> Lake
     Lake --> Types
     Types --> Subtyping
     Subtyping --> Normalization

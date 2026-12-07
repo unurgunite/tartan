@@ -1,0 +1,247 @@
+require "../spec_helper"
+
+private def verify_method_payload(
+  return_type : Tartan::IR::Type,
+  body : Tartan::IR::Expr,
+  span : Tartan::IR::SourceSpan? = nil,
+) : String
+  method = Tartan::IR::Method.new(
+    "verify_me",
+    [] of Tartan::IR::Parameter,
+    return_type,
+    body,
+    nil,
+    span,
+  )
+  Tartan::IR::Serializer.dump_method(method)
+end
+
+private def with_fake_lake(script : String, &)
+  dir = File.join(Dir.tempdir, "tartan-verify-#{Process.pid}-#{Random.rand(1_000_000)}")
+  lake = File.join(dir, "lake")
+  original = ENV["PATH"]?
+  Dir.mkdir(dir)
+  File.write(lake, script)
+  File.chmod(lake, 0o755)
+  ENV["PATH"] = "#{dir}:#{original}"
+  yield
+ensure
+  if original
+    ENV["PATH"] = original
+  else
+    ENV.delete("PATH")
+  end
+  if path = lake
+    File.delete(path) if File.exists?(path)
+  end
+  if path = dir
+    Dir.delete(path) if Dir.exists?(path)
+  end
+end
+
+private def with_tartan_path(path : String, &)
+  original = ENV["PATH"]?
+  ENV["PATH"] = path
+  yield
+ensure
+  if original
+    ENV["PATH"] = original
+  else
+    ENV.delete("PATH")
+  end
+end
+
+private def run_verify_cli(payload : String, format : String = "json") : {Int32, String, String}
+  output = IO::Memory.new
+  error = IO::Memory.new
+  File.tempfile("tartan-verify", ".json") do |file|
+    file.print payload
+    file.flush
+    code = Tartan::CLI.run(["verify", file.path, "--format", format], output, error)
+    return {code, output.to_s, error.to_s}
+  end
+  {2, "", ""}
+end
+
+describe Tartan::CLI do
+  it "prints verify help" do
+    output = IO::Memory.new
+    code = Tartan::CLI.run(["verify", "--help"], output, output)
+
+    code.should eq(0)
+    output.to_s.should contain("Usage: tartan verify")
+  end
+
+  it "requires an input path" do
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["verify"], IO::Memory.new, error)
+
+    code.should eq(2)
+    error.to_s.should contain("missing input path")
+  end
+
+  it "rejects an unknown format" do
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["verify", "method.json", "--format", "yaml"], IO::Memory.new, error)
+
+    code.should eq(2)
+    error.to_s.should contain("unknown format yaml")
+  end
+
+  it "rejects an unknown option" do
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["verify", "--bogus"], IO::Memory.new, error)
+
+    code.should eq(2)
+    error.to_s.should contain("unknown option --bogus")
+  end
+
+  it "rejects a second input path" do
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["verify", "a.json", "b.json"], IO::Memory.new, error)
+
+    code.should eq(2)
+    error.to_s.should contain("expected one input path")
+  end
+
+  it "reports invalid method JSON" do
+    code, output, _error = run_verify_cli("{")
+
+    code.should eq(2)
+    output.should contain(%("code":"tartan.parse_error"))
+  end
+
+  it "reports unsupported subtyping" do
+    payload = verify_method_payload(Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+    code, output, _error = run_verify_cli(payload)
+
+    code.should eq(2)
+    output.should contain(%("code":"tartan.unsupported_subtyping"))
+  end
+
+  it "reports a missing Lean toolchain" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    code = 0
+    output = IO::Memory.new
+    with_tartan_path("") do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+
+    code.should eq(2)
+    output.to_s.should contain(%("code":"tartan.toolchain_error"))
+  end
+
+  it "returns success when Lean accepts the module" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    code = 0
+    output = IO::Memory.new
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+
+    code.should eq(0)
+    output.to_s.should eq(%({"version":1,"diagnostics":[]}\n))
+  end
+
+  it "returns exit code 1 for a refuted goal and maps the source span" do
+    span = Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8)
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1), span)
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:3:0: error: unsolved goals' 'x : Tartan.Ty' '⊢ Tartan.Subtype x Tartan.Ty.stringTy'\nexit 1\n"
+    code = 0
+    output = IO::Memory.new
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+
+    code.should eq(1)
+    output.to_s.should contain(%("code":"lean.unsolved_goals"))
+    output.to_s.should contain(%("file":"src/example.cr"))
+    output.to_s.should contain(%("line":10))
+  end
+
+  it "renders text diagnostics" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:3:0: error: unsolved goals' '⊢ False'\nexit 1\n"
+    code = 0
+    output = IO::Memory.new
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "text"], output, IO::Memory.new)
+      end
+    end
+
+    code.should eq(1)
+    output.to_s.should contain("error [lean.unsolved_goals] unsolved goals")
+  end
+  it "folds one repeated header into a single diagnostic and keeps warnings apart" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:4:18: error: Tactic `apply` failed' '  case left' '⊢ A' 'generated.lean:4:18: error: Tactic `apply` failed' '  case right' '⊢ B' 'generated.lean:2:0: warning: Variable name `x` is not explicitly referenced.'\nexit 1\n"
+    output = IO::Memory.new
+    code = 0
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+    report = output.to_s
+
+    code.should eq(1)
+    report.scan(%("code":"lean.tactic_error")).size.should eq(1)
+    report.scan(%("code":"lean.warning")).size.should eq(1)
+    report.should contain("case left")
+    report.should contain("case right")
+  end
+
+  it "keeps different messages at one generated position" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:4:18: error: Type mismatch' 'generated.lean:4:18: error: Tactic `apply` failed'\nexit 1\n"
+    output = IO::Memory.new
+    code = 0
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+    report = output.to_s
+
+    code.should eq(1)
+    report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
+    report.scan(%("code":"lean.tactic_error")).size.should eq(1)
+  end
+
+  it "folds repeated errors that map onto one method span" do
+    span = Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8)
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1), span)
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:5:2: error: Type mismatch' '  Nat' 'generated.lean:6:2: error: Type mismatch' '  String'\nexit 1\n"
+    output = IO::Memory.new
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+    report = output.to_s
+
+    report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
+    report.should contain(%("file":"src/example.cr"))
+  end
+end

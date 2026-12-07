@@ -1,4 +1,5 @@
 require "./ir"
+require "./diagnostics"
 require "./backends/lean4/emitter"
 
 module Tartan
@@ -11,7 +12,7 @@ module Tartan
       Usage: tartan <command> [options]
 
       Commands:
-        verify   Verify type obligations (not implemented)
+        verify   Verify type obligations and print diagnostics
         ir       Print the normalized IR (not implemented)
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
@@ -24,6 +25,19 @@ module Tartan
         0  Success
         1  Type soundness violation
         2  Execution, parse, or toolchain error
+      TEXT
+
+    VERIFY_USAGE = <<-TEXT
+      Usage: tartan verify <method.json> [options]
+
+      Emit a Lean theorem for a canonical IR method, compile it with
+      `lake env lean`, and report diagnostics.
+
+      Options:
+        --format FORMAT   text or json (default: text)
+        -h, --help        Show this help
+
+      Use `-` as the input path to read the payload from stdin.
       TEXT
 
     LEAN_USAGE = <<-TEXT
@@ -39,6 +53,12 @@ module Tartan
       Use `-` as the input path to read the payload from stdin.
       TEXT
 
+    # Parsed options for the `verify` command.
+    class VerifyOptions
+      property input : String?
+      property format : String = "text"
+    end
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -49,8 +69,7 @@ module Tartan
     def self.run(argv : Array(String), output : IO = STDOUT, error : IO = STDERR) : Int32
       case argv.first?
       when nil
-        error.print USAGE
-        EXIT_ERROR
+        usage_error(error)
       when "--help", "-h", "help"
         output.print USAGE
         EXIT_OK
@@ -61,11 +80,111 @@ module Tartan
         doctor(output)
       when "lean"
         lean(argv[1..], output, error)
-      when "verify", "ir", "server", "cache"
+      when "verify"
+        verify(argv[1..], output, error)
+      when "ir", "server", "cache"
         not_implemented(argv.first, error)
       else
         unknown_command(argv.first, error)
       end
+    end
+
+    private def self.verify(args : Array(String), output : IO, error : IO) : Int32
+      options = VerifyOptions.new
+      index = 0
+      while index < args.size
+        case args[index]
+        when "--help", "-h"
+          output.print VERIFY_USAGE
+          return EXIT_OK
+        when "--format"
+          index += 1
+          return verify_error(error, "--format requires a value") if index >= args.size
+          options.format = args[index]
+        else
+          code = parse_verify_positional(args[index], options, error)
+          return code if code
+        end
+        index += 1
+      end
+      run_verify(options, output, error)
+    end
+
+    private def self.parse_verify_positional(arg : String, options : VerifyOptions, error : IO) : Int32?
+      return verify_error(error, "unknown option #{arg}") if arg.starts_with?('-') && arg != "-"
+      return verify_error(error, "expected one input path") if options.input
+      options.input = arg
+      nil
+    end
+
+    private def self.run_verify(options : VerifyOptions, output : IO, error : IO) : Int32
+      format = options.format
+      input = options.input
+      return verify_error(error, "missing input path") unless input
+      return verify_error(error, "unknown format #{format}") unless format == "text" || format == "json"
+      verify_payload(input, format, output)
+    rescue ex
+      verify_failure(ex, options.format, output)
+    end
+
+    private def self.verify_payload(input : String, format : String, output : IO) : Int32
+      payload = input == "-" ? STDIN.gets_to_end : File.read(input)
+      method = IR::Serializer.load_method(payload)
+      lean = Backends::Lean4::Emitter.new.emit(method)
+      check_verify(method, lean, format, output)
+    end
+
+    private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
+      case ex
+      when Backends::Lean4::Emitter::UnsupportedSubtyping
+        emit_report("tartan.unsupported_subtyping", ex.message || "unsupported subtyping", format, output)
+      when JSON::ParseException, ArgumentError
+        emit_report("tartan.parse_error", ex.message || "invalid method payload", format, output)
+      when IO::Error
+        emit_report("tartan.io_error", ex.message || "input/output error", format, output)
+      else
+        emit_report("tartan.internal_error", ex.message || ex.class.name, format, output)
+      end
+    end
+
+    private def self.check_verify(method : IR::Method, lean : String, format : String, output : IO) : Int32
+      lake = Process.find_executable("lake")
+      return emit_report("tartan.toolchain_error", "lake not found on PATH", format, output) unless lake
+      status = EXIT_ERROR
+      File.tempfile("tartan-verify", ".lean") do |file|
+        file.print lean
+        file.flush
+        result = Diagnostics::LeanRunner.run(lake, file.path, lean_project_dir)
+        diagnostics = result.success? ? [] of Diagnostics::Diagnostic : Diagnostics::Reporter.diagnostics_for(result, method, file.path)
+        report = Diagnostics::Report.new(diagnostics)
+        print_report(report, format, output)
+        status = report.exit_code
+      end
+      status
+    end
+
+    private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32
+      report = Diagnostics::Report.new([Diagnostics::Diagnostic.new(code, "error", message)])
+      print_report(report, format, output)
+      report.exit_code
+    end
+
+    private def self.print_report(report : Diagnostics::Report, format : String, output : IO) : Nil
+      if format == "json"
+        output.puts report.to_json
+      else
+        output.print report.to_text
+      end
+    end
+
+    private def self.verify_error(error : IO, message : String) : Int32
+      error.puts "tartan verify: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.usage_error(error : IO) : Int32
+      error.print USAGE
+      EXIT_ERROR
     end
 
     private def self.lean(args : Array(String), output : IO, error : IO) : Int32

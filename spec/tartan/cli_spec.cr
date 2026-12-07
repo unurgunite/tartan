@@ -45,7 +45,7 @@ describe Tartan::CLI do
 
   it "returns an error for a stub command" do
     error = IO::Memory.new
-    code = Tartan::CLI.run(["verify"], STDOUT, error)
+    code = Tartan::CLI.run(["ir"], STDOUT, error)
 
     code.should eq(2)
     error.to_s.should contain("not implemented")
@@ -77,7 +77,7 @@ describe Tartan::CLI do
   end
 
   it "reports every stub command as unimplemented" do
-    ["verify", "ir", "server", "cache"].each do |command|
+    ["ir", "server", "cache"].each do |command|
       error = IO::Memory.new
       code = Tartan::CLI.run([command], STDOUT, error)
 
