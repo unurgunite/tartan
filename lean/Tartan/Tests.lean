@@ -7,6 +7,7 @@
 -/
 import Tartan
 import Tartan.Tests.Generated
+import Tartan.Tactics
 
 open Tartan
 
@@ -110,3 +111,58 @@ example : Subtype (Ty.proc [Ty.union [Ty.intTy, Ty.stringTy]] Ty.intTy)
     (Ty.proc [Ty.intTy] Ty.intTy) :=
   Subtype.proc (SubtypeList.cons (Subtype.union_sup (by simp)) SubtypeList.nil)
     (Subtype.refl Ty.intTy)
+
+/-! ## Tactics -/
+
+example : Subtype Ty.intTy Ty.intTy := by
+  tartan_solve
+
+example : Subtype Ty.bot Ty.intTy := by
+  tartan_solve
+
+example : Subtype Ty.intTy Ty.top := by
+  tartan_solve
+
+example : Subtype Ty.intTy (Ty.union [Ty.intTy, Ty.stringTy]) := by
+  tartan_solve
+
+example : Subtype (Ty.inter [Ty.intTy, Ty.stringTy]) Ty.intTy := by
+  tartan_solve
+
+example : Subtype (Ty.union [Ty.intTy, Ty.stringTy])
+    (Ty.union [Ty.intTy, Ty.stringTy, Ty.floatTy]) := by
+  tartan_solve
+
+example : Subtype (Ty.inter [Ty.intTy, Ty.stringTy, Ty.floatTy])
+    (Ty.inter [Ty.intTy, Ty.stringTy]) := by
+  tartan_solve
+
+example : Subtype (Ty.nominal "Array" [Ty.intTy])
+    (Ty.nominal "Array" [Ty.union [Ty.intTy, Ty.stringTy]]) := by
+  tartan_solve
+
+example : Subtype (Ty.tuple [Ty.intTy])
+    (Ty.tuple [Ty.union [Ty.intTy, Ty.stringTy]]) := by
+  tartan_solve
+
+example : Subtype (Ty.proc [Ty.union [Ty.intTy, Ty.stringTy]] Ty.intTy)
+    (Ty.proc [Ty.intTy] Ty.intTy) := by
+  tartan_solve
+
+example {a b c : Ty} (h1 : Subtype a b) (h2 : Subtype b c) : Subtype a c := by
+  tartan_solve
+
+example (h : Subtype Ty.intTy (Ty.union [Ty.intTy, Ty.stringTy])) :
+    Subtype Ty.intTy (Ty.inter [Ty.union [Ty.intTy, Ty.stringTy], Ty.top]) := by
+  tartan_narrow h Ty.top as narrowed
+  exact narrowed
+
+#guard_msgs (check error, substring := true) in
+example : Subtype Ty.intTy Ty.stringTy := by
+  tartan_solve
+
+#guard_msgs (check error, substring := true) in
+example (h : Subtype Ty.intTy Ty.intTy) :
+    Subtype Ty.intTy (Ty.inter [Ty.intTy, Ty.stringTy]) := by
+  tartan_narrow h Ty.stringTy as narrowed
+  exact narrowed
