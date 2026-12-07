@@ -279,9 +279,10 @@ metatheory, normalization soundness, pointwise normalization idempotence, and th
 tactics are in place. The emitter chains rules, so an intersection below a union no longer stops at an execution limit.
 `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source span, and reports a
 versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
-error and never folds warnings. The Crystal frontend translates a documented subset of Crystal into the canonical IR and
+error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
+
+The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
 reports the rest as cutoffs, and `tartan ir` exposes it from the command line. Ruby frontends are not implemented yet.
-Release notes live on GitHub Releases.
 
 ## Development
 
