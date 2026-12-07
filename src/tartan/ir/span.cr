@@ -25,6 +25,11 @@ module Tartan
           raise ArgumentError.new("span end precedes span start")
         end
       end
+
+      # Renders as `file:line:column`, matching how diagnostics are printed.
+      def to_s(io : IO) : Nil
+        io << @file << ':' << @start_line << ':' << @start_column
+      end
     end
   end
 end

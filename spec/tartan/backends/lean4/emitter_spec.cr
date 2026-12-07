@@ -18,7 +18,7 @@ describe Tartan::Backends::Lean4::Emitter do
     emitter = Tartan::Backends::Lean4::Emitter.new
     lean = emitter.emit(identity_method("identity", int_type))
 
-    lean.should contain("def identity (x : Tartan.Ty) : Tartan.Ty :=")
+    lean.should contain("def identity (_x : Tartan.Ty) : Tartan.Ty :=")
     lean.should contain("Tartan.Ty.intTy")
     lean.should contain("theorem identity_sound (x : Tartan.Ty) :")
     lean.should contain("Tartan.Subtype (identity x) (Tartan.Ty.intTy)")

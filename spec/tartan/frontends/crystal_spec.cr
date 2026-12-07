@@ -1,0 +1,92 @@
+require "../../spec_helper"
+
+private def translate_source(source : String, file : String = "sample.cr")
+  Tartan::Frontends::Crystal::Frontend.translate(source, file)
+end
+
+private def single_method(source : String) : Tartan::IR::Method
+  result = translate_source(source)
+  result.methods.size.should eq(1)
+  result.methods.first
+end
+
+private def int_type
+  Tartan::IR::Type::IntTy.new
+end
+
+private def string_type
+  Tartan::IR::Type::StringTy.new
+end
+
+describe Tartan::Frontends::Crystal::Frontend do
+  it "translates a declared method with parameters" do
+    method = single_method("def bump(value : Int32) : Int32\n  value + 1\nend")
+    method.name.should eq("bump")
+    method.params.first.name.should eq("value")
+    method.params.first.type.should eq(int_type)
+    method.return_type.should eq(int_type)
+    method.body.should be_a(Tartan::IR::Call)
+  end
+
+  it "infers the return type from the body when it is not declared" do
+    single_method("def bump(value : Int32)\n  value + 1\nend").return_type.should eq(int_type)
+    single_method("def same(a : Int32, b : Int32)\n  a == b\nend")
+      .return_type.should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
+  it "maps string operations onto the IR type algebra" do
+    result = translate_source("def shout(text : String) : String\n  text.upcase\nend")
+    result.cutoffs.should be_empty
+    result.methods.first.return_type.should eq(string_type)
+  end
+
+  it "records a cutoff when a call result is unknown" do
+    result = translate_source("def odd(x : String) : String\n  x.frobnicate\nend")
+    result.cutoffs.size.should eq(1)
+    result.cutoffs.first.message.should contain("frobnicate")
+    result.methods.first.body.as(Tartan::IR::Call).return_type.should eq(Tartan::IR::Type::Top.new)
+  end
+
+  it "narrows a nilable local inside a nil? branch" do
+    source = "def label(value : String?) : String\n  if value.nil?\n    \"none\"\n  else\n    value\n  end\nend"
+    method = single_method(source)
+    branch = method.body.as(Tartan::IR::Branch)
+    branch.predicate.should eq(Tartan::IR::Predicate::IsNil)
+    branch.test_type.should eq(Tartan::IR::Type::NilTy.new)
+    branch.else_branch.as(Tartan::IR::Var).static_type.should eq(string_type)
+  end
+
+  it "resolves a call to a method declared in the same file" do
+    source = "def helper(y : Int32) : Int32\n  y\nend\ndef caller(x : Int32) : Int32\n  helper(x)\nend"
+    result = translate_source(source)
+    call = result.methods.last.body.as(Tartan::IR::Call)
+    call.callee.should eq("helper")
+    call.return_type.should eq(int_type)
+    result.cutoffs.should be_empty
+  end
+
+  it "attaches source spans from the compiler locations" do
+    method = single_method("def bump(value : Int32) : Int32\n  value + 1\nend")
+    span = method.span.as(Tartan::IR::SourceSpan)
+    span.file.should eq("sample.cr")
+    span.start_line.should eq(1)
+  end
+
+  it "rejects constructs outside the supported subset" do
+    expect_raises(Tartan::Frontends::Crystal::Unsupported, /default parameter/) do
+      translate_source("def f(x : Int32 = 1) : Int32\n  x\nend")
+    end
+    expect_raises(Tartan::Frontends::Crystal::Unsupported, /blocks/) do
+      translate_source("def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend")
+    end
+    expect_raises(Tartan::Frontends::Crystal::Unsupported, /condition/) do
+      translate_source("def f(flag : Bool) : Int32\n  if flag\n    1\n  else\n    2\n  end\nend")
+    end
+  end
+
+  it "reports a parse error instead of crashing" do
+    expect_raises(Tartan::Frontends::Crystal::ParseError) do
+      translate_source("def f(")
+    end
+  end
+end

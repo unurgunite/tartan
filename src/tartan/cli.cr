@@ -1,6 +1,7 @@
 require "./ir"
 require "./diagnostics"
 require "./backends/lean4/emitter"
+require "./frontends/crystal"
 
 module Tartan
   module CLI
@@ -13,7 +14,7 @@ module Tartan
 
       Commands:
         verify   Verify type obligations and print diagnostics
-        ir       Print the normalized IR (not implemented)
+        ir       Translate a Crystal file into canonical IR JSON
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
         cache    Manage the proof cache (not implemented)
@@ -59,6 +60,27 @@ module Tartan
       property format : String = "text"
     end
 
+    IR_USAGE = <<-TEXT
+      Usage: tartan ir <file.cr> [options]
+
+      Translate a Crystal source file into canonical IR method payloads and
+      print them as a JSON array.
+
+      Options:
+        -o PATH, --output PATH   Write the JSON to PATH instead of stdout
+        -h, --help               Show this help
+
+      Constructs outside the supported subset are reported on stderr as
+      cutoffs and make the command exit 2, so partial translations cannot be
+      mistaken for complete ones.
+      TEXT
+
+    # Parsed options for the `ir` command.
+    class IrOptions
+      property input : String?
+      property output : String?
+    end
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -76,17 +98,83 @@ module Tartan
       when "--version", "-v"
         output.puts "tartan #{Tartan::VERSION}"
         EXIT_OK
-      when "doctor"
-        doctor(output)
-      when "lean"
-        lean(argv[1..], output, error)
-      when "verify"
-        verify(argv[1..], output, error)
-      when "ir", "server", "cache"
-        not_implemented(argv.first, error)
       else
-        unknown_command(argv.first, error)
+        dispatch(argv, output, error)
       end
+    end
+
+    private def self.dispatch(argv : Array(String), output : IO, error : IO) : Int32
+      case argv.first
+      when "doctor"          then doctor(output)
+      when "lean"            then lean(argv[1..], output, error)
+      when "verify"          then verify(argv[1..], output, error)
+      when "ir"              then ir(argv[1..], output, error)
+      when "server", "cache" then not_implemented(argv.first, error)
+      else                        unknown_command(argv.first, error)
+      end
+    end
+
+    private def self.ir(args : Array(String), output : IO, error : IO) : Int32
+      options = IrOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        case arg
+        when "--help", "-h"
+          output.print IR_USAGE
+          return EXIT_OK
+        when "--output", "-o"
+          index += 1
+          return ir_error(error, "--output requires a value") if index >= args.size
+          options.output = args[index]
+        else
+          return ir_error(error, "unknown option #{arg}") if arg.starts_with?('-')
+          return ir_error(error, "expected one input path") if options.input
+          options.input = arg
+        end
+        index += 1
+      end
+      run_ir(options, output, error)
+    end
+
+    private def self.run_ir(options : IrOptions, output : IO, error : IO) : Int32
+      input = options.input
+      return ir_error(error, "missing input path") unless input
+      result = Frontends::Crystal::Frontend.translate_file(input)
+      report_cutoffs(result.cutoffs, error)
+      write_ir(result, options.output, output)
+      result.cutoffs.empty? ? EXIT_OK : EXIT_ERROR
+    rescue ex : Frontends::Crystal::Unsupported
+      ir_error(error, ex.message || "unsupported construct")
+    rescue ex : Frontends::Crystal::ParseError
+      ir_error(error, ex.message || "parse error")
+    end
+
+    private def self.write_ir(result : Frontends::Crystal::Result, path : String?, output : IO) : Nil
+      json = String.build do |io|
+        io << '['
+        result.methods.each_with_index do |method, index|
+          io << ',' if index > 0
+          io << method.canonical_json
+        end
+        io << ']'
+      end
+      if path
+        File.write(path, json + "\n")
+      else
+        output.puts json
+      end
+    end
+
+    private def self.report_cutoffs(cutoffs : Array(Frontends::Crystal::Cutoff), error : IO) : Nil
+      cutoffs.each do |cutoff|
+        error.puts "tartan ir: cutoff: #{cutoff.message}#{cutoff.span ? " at #{cutoff.span}" : ""}"
+      end
+    end
+
+    private def self.ir_error(error : IO, message : String) : Int32
+      error.puts "tartan ir: #{message}"
+      EXIT_ERROR
     end
 
     private def self.verify(args : Array(String), output : IO, error : IO) : Int32

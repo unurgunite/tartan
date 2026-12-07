@@ -144,6 +144,8 @@ module Tartan
           [expr.subject, expr.then_branch, expr.else_branch]
         when Call
           expr.args
+        when Seq
+          expr.exprs
         when Phi
           expr.incoming
         when Rescue
