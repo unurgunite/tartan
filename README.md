@@ -238,9 +238,9 @@ The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
 metatheory, normalization soundness, pointwise normalization idempotence, and the `tartan_solve` and `tartan_narrow`
-tactics are in place. This release adds `tartan verify`: it compiles the emitted module, parses Lean failures, maps them
-to the method source span, and reports a versioned JSON or text diagnostic with the IR branch trace. Source frontends
-are not implemented yet. Release notes live on GitHub Releases.
+tactics are in place. `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source
+span, and reports a versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
+error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
 
 ## Development
 
