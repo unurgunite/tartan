@@ -11,7 +11,8 @@
 
 TARTAN is a Lean-backed type verification engine for Ruby and Crystal. It translates source code into a canonical
 A-Normal Form IR and compiles verification obligations into Lean 4 theorems checked by Lean's kernel. TARTAN is a
-developer preview; source frontends are planned. See GitHub Releases for the current scope and release notes.
+developer preview; the Crystal frontend is available and the Ruby frontends are planned. See GitHub Releases for the
+current scope and release notes.
 
 * [TARTAN](#tartan)
     * [Architecture](#architecture)
@@ -21,6 +22,7 @@ developer preview; source frontends are planned. See GitHub Releases for the cur
     * [Commands](#commands)
     * [Exit codes](#exit-codes)
     * [Diagnostics](#diagnostics)
+    * [Crystal frontend](#crystal-frontend)
     * [Status](#status)
     * [Development](#development)
     * [CI and releases](#ci-and-releases)
@@ -34,11 +36,12 @@ TARTAN turns a method into a canonical IR value, emits a Lean theorem for the re
 flowchart TB
     subgraph CLI["CLI layer (Crystal)"]
         Main["src/tartan/main.cr<br/>binary entry point"]
-        Cli["Tartan::CLI<br/>--version · doctor · lean · verify"]
+        Cli["Tartan::CLI<br/>--version · doctor · ir · lean · verify"]
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
         Verify["verify<br/>method JSON → diagnostics"]
-        Stubs["ir · server · cache<br/>(stubs, exit 2)"]
+        IrCmd["ir<br/>Crystal source → IR JSON"]
+        Stubs["server · cache<br/>(stubs, exit 2)"]
     end
 
     subgraph IR["Canonical IR (Crystal)"]
@@ -48,6 +51,12 @@ flowchart TB
         Type["Type algebra<br/>Bot · Top · primitives<br/>nominal · union · inter · tuple · proc"]
         Validator["Validator<br/>bindings · reachability · cycles"]
         Normalize["Type#normalize<br/>flatten · strip · sort · dedup"]
+    end
+
+    subgraph FE["Crystal frontend (Crystal)"]
+        Adapter["Adapter<br/>Crystal::Parser → neutral tree<br/>(only file naming the compiler API)"]
+        Symbols["SymbolTable<br/>declared signatures"]
+        Translator["Translator<br/>locals · branch narrowing · cutoffs"]
     end
 
     subgraph Backend["Lean 4 backend (Crystal)"]
@@ -73,7 +82,6 @@ flowchart TB
     end
 
     subgraph Planned["Planned frontends and runtime"]
-        CrystalFE["Crystal frontend<br/>Crystal::Parser → IR"]
         RubyFE["Ruby frontend<br/>libprism + RBS/Sorbet"]
         CFE["CRuby C frontend<br/>libclang"]
         YJIT["YJIT HIR frontend"]
@@ -85,6 +93,11 @@ flowchart TB
     Cli --> Doctor
     Cli --> LeanCmd
     Cli --> Stubs
+    Cli --> IrCmd
+    IrCmd --> Adapter
+    Adapter --> Symbols
+    Symbols --> Translator
+    Translator --> Method
     Cli --> Verify
     Verify --> Serializer
     Verify --> Lake
@@ -114,7 +127,6 @@ flowchart TB
     Tests --> Subtyping
     Tests --> Canonical
 
-    CrystalFE -.-> Method
     RubyFE -.-> Method
     CFE -.-> Method
     YJIT -.-> Method
@@ -123,7 +135,7 @@ flowchart TB
     Server -.-> Serializer
 
     classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
-    class CrystalFE,RubyFE,CFE,YJIT,Runner,Server planned
+    class RubyFE,CFE,YJIT,Runner,Server planned
 ```
 
 Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly; `bash assets/diagrams/render.sh` produces SVG files for viewers without Mermaid support.
@@ -185,16 +197,22 @@ tartan --version
 tartan doctor
 tartan verify method.json
 tartan verify method.json --format json
-tartan ir
+tartan ir source.cr
+tartan ir source.cr --output methods.json
 tartan lean method.json
 tartan lean method.json --check
 tartan server
 tartan cache
 ```
 
+`tartan ir` parses a Crystal file, translates every fully typed method into the canonical IR, and prints a JSON array
+of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. Constructs outside the
+supported subset are reported as cutoffs on stderr and make the command exit `2`, because an unchecked obligation is
+not a refutation.
+
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
-`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin. `ir`, `server`, and `cache` are placeholders and return exit code `2`.
+`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin. `server` and `cache` are placeholders and return exit code `2`.
 
 ## Exit codes
 
@@ -234,6 +252,26 @@ A warning next to an error is reported as its own diagnostic:
 
 The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
 
+## Crystal frontend
+
+`tartan ir` runs Crystal's own parser through a thin adapter, so the compiler API is named in exactly one file. The
+adapter lowers the AST into a neutral node tree, a symbol table records the declared signatures, and the translator
+builds canonical IR with source spans on every node.
+
+The supported subset is deliberately small:
+
+- Modules, classes, and structs, walked for method definitions.
+- Methods whose parameters and return type are fully declared.
+- Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
+- Local variables, assignment, `return`, literals, and sequential bodies.
+- `if` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
+- Calls whose result type is known: builtin arithmetic, comparison, and collection methods, plus methods already
+  declared in the same file.
+
+Anything else is a cutoff. An unknown receiver method yields a `Top`-typed opaque call, which is sound because the
+emitter proves it with `subtype_top`; a construct with no sound IR shape raises an `Unsupported` cutoff carrying the
+source span and the node class. The CLI prints every cutoff and exits `2` without claiming a proof.
+
 ## Status
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
@@ -242,6 +280,9 @@ tactics are in place. The emitter chains rules, so an intersection below a union
 `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source span, and reports a
 versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
 error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
+
+The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
+reports the rest as cutoffs, and `tartan ir` exposes it from the command line. Ruby frontends are not implemented yet.
 
 ## Development
 

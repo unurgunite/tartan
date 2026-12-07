@@ -181,6 +181,25 @@ module Tartan
       end
     end
 
+    # Expressions evaluated in order.  The value is the last expression, so
+    # both the static type and the purity come from it.
+    class Seq < Expr
+      getter exprs : Array(Expr)
+
+      def initialize(exprs : Array(T)) forall T
+        @exprs = exprs.map { |expr| expr.as(Expr) }
+        raise ArgumentError.new("seq requires at least one expression") if @exprs.empty?
+      end
+
+      def static_type : Type
+        @exprs.last.static_type
+      end
+
+      def purity : Purity
+        @exprs.map(&.purity).max_by?(&.rank) || Purity::Pure
+      end
+    end
+
     # An SSA merge point.  Every incoming value must be an expression with a
     # static type; the phi's type is the union of those types.
     class Phi < Expr

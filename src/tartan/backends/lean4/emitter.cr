@@ -64,7 +64,7 @@ module Tartan
           if method.params.empty?
             io << "def #{name} : Tartan.Ty :=\n"
           else
-            io << "def #{name} #{binders(method)} : Tartan.Ty :=\n"
+            io << "def #{name} #{unused_binders(method)} : Tartan.Ty :=\n"
           end
           io << "  " << inferred.to_lean << "\n\n"
         end
@@ -87,6 +87,18 @@ module Tartan
 
         private def binders(method : IR::Method) : String
           method.params.map { |param| "(#{lean_ident(param.name)} : Tartan.Ty)" }.join(" ")
+        end
+
+        # The definition body is the static type, so its binders are never used.
+        # Prefixing them with `_` keeps Lean's unused-variable linter quiet while
+        # the theorem below still binds and passes the real names.
+        private def unused_binders(method : IR::Method) : String
+          method.params.map { |param| "(#{unused_name(param.name)} : Tartan.Ty)" }.join(" ")
+        end
+
+        private def unused_name(name : String) : String
+          ident = lean_ident(name)
+          ident.starts_with?('_') ? ident : "_#{ident}"
         end
 
         private def arguments(method : IR::Method) : String
