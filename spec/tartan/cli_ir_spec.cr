@@ -70,7 +70,7 @@ describe "tartan ir" do
       code, output, error = run_ir_cli([path])
 
       code.should eq(2)
-      error.should contain("cutoff")
+      error.should contain("cutoff.missing_contract")
       output.should contain(%("name":"odd"))
     end
   end

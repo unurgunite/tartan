@@ -15,16 +15,33 @@ module Tartan
     # names the compiler API.
     module Crystal
       # The outcome of translating one file.
+      #
+      # A cutoff belongs to one method, so a single unsupported construct costs
+      # that method rather than the file.  Constructs outside any method (an
+      # `include`, a `lib` block) are reported in `file_cutoffs`.
       struct Result
         getter methods : Array(IR::Method)
-        getter cutoffs : Array(Cutoff)
+        getter cutoffs : Array(IR::CutoffEvent)
+        getter file_cutoffs : Array(IR::CutoffEvent)
+        getter contracted_methods : Int32
+        # Every def in scope, whether it became a method or a cutoff.
+        getter defs : Int32
 
-        def initialize(@methods : Array(IR::Method), @cutoffs : Array(Cutoff))
+        def initialize(
+          @methods : Array(IR::Method),
+          @cutoffs : Array(IR::CutoffEvent),
+          @file_cutoffs : Array(IR::CutoffEvent),
+          @contracted_methods : Int32,
+          @defs : Int32,
+        )
         end
       end
 
       module Frontend
         extend self
+
+        # Symbol reported for a cutoff outside any method.
+        FILE_SYMBOL = "<file>"
 
         def translate_file(path : String) : Result
           translate(File.read(path), path)
@@ -34,27 +51,44 @@ module Tartan
           tree = Adapter.parse(source, file)
           table = SymbolTable.build(tree)
           defs = [] of DefNode
-          each_def(tree, defs)
+          file_cutoffs = [] of IR::CutoffEvent
+          each_def(tree, defs, file_cutoffs)
           methods = [] of IR::Method
-          cutoffs = [] of Cutoff
-          defs.each do |node|
-            translator = Translator.new(table, file)
-            methods << translator.translate(node)
-            cutoffs.concat(translator.cutoffs)
-          end
-          Result.new(methods, cutoffs)
+          cutoffs = [] of IR::CutoffEvent
+          defs.each { |node| translate_def(node, table, file, methods, cutoffs) }
+          Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size)
         end
 
-        private def each_def(node : Node?, collected : Array(DefNode)) : Nil
+        private def translate_def(
+          node : DefNode,
+          table : SymbolTable,
+          file : String,
+          methods : Array(IR::Method),
+          cutoffs : Array(IR::CutoffEvent),
+        ) : Nil
+          translator = Translator.new(table, file)
+          methods << translator.translate(node)
+          cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
+        rescue ex : Unsupported
+          cutoffs << IR::CutoffEvent.new(ex.reason, node.name, ex.detail, ex.span || node.span)
+        end
+
+        private def contracted(defs : Array(DefNode)) : Int32
+          defs.count { |node| !node.return_type.nil? }
+        end
+
+        private def each_def(node : Node?, collected : Array(DefNode), cutoffs : Array(IR::CutoffEvent)) : Nil
           case node
           when Nil
             nil
           when ModuleNode, ClassNode
-            each_def(node.body, collected)
+            each_def(node.body, collected, cutoffs)
           when SeqNode
-            node.nodes.each { |child| each_def(child, collected) }
+            node.nodes.each { |child| each_def(child, collected, cutoffs) }
           when DefNode
             collected << node
+          when UnsupportedNode
+            cutoffs << IR::CutoffEvent.new(node.reason, FILE_SYMBOL, node.detail, node.span)
           end
         end
       end
