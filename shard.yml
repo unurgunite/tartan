@@ -1,5 +1,5 @@
 name: tartan
-version: 0.0.8
+version: 0.0.9
 crystal: ">= 1.22.3"
 
 authors:
