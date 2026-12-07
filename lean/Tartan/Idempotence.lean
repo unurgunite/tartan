@@ -2,9 +2,8 @@
   TARTAN — Canonicalization idempotence infrastructure.
 
   This module collects the list-level facts used to prove
-  `Ty.normalize (Ty.normalize t) = Ty.normalize t`.  The final pointwise
-  theorem needs a recursive canonical-form invariant and is tracked as a
-  follow-up; the lemmas here are already useful on their own.
+  `Ty.normalize (Ty.normalize t) = Ty.normalize t`.  The pointwise theorem and
+  the recursive canonical-form invariant live in `Tartan.Canonical`.
 -/
 import Tartan.Normalization
 open Tartan

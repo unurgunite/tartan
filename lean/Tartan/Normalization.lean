@@ -375,8 +375,7 @@ mutual
             ⟨SubtypeList.cons hx.1 hxs.1, SubtypeList.cons hx.2 hxs.2⟩)
 end
 
-/- `normalize_idempotent` needs a canonical-form invariant for the flattened
-union/intersection lists.  It is tracked as a separate follow-up, as the
-acceptance criteria allow. -/
+/- `normalize_idempotent` and the canonical-form invariant it needs live in
+`Tartan.Canonical`. -/
 
 end Tartan

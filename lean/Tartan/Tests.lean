@@ -61,6 +61,15 @@ open Tartan
 #guard Ty.key (Ty.proc [Ty.intTy] Ty.stringTy) == "c[4]->6"
 #guard Ty.key (Ty.nominal "Array" [Ty.intTy]) == "85:Array(4)"
 
+/-! ## Normalization idempotence -/
+
+example (t : Ty) : Ty.normalize (Ty.normalize t) = Ty.normalize t :=
+  normalize_idempotent t
+
+example (xs : List Ty) :
+    Ty.normalizeList (Ty.normalizeList xs) = Ty.normalizeList xs :=
+  normalizeList_idempotent xs
+
 /-! ## Subtyping -/
 
 example : Subtype Ty.intTy Ty.intTy := Subtype.refl Ty.intTy
