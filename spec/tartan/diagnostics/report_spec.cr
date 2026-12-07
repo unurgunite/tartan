@@ -99,4 +99,50 @@ describe Tartan::Diagnostics::Report do
     report.diagnostics.map(&.code).should eq(["lean.warning", "lean.tactic_error", "lean.warning"])
     report.exit_code.should eq(1)
   end
+
+  it "keeps different messages at one generated position" do
+    text = <<-TEXT
+      generated.lean:5:2: error: Type mismatch
+        Nat
+      generated.lean:5:2: error: Tactic `apply` failed
+        could not unify
+      TEXT
+    method = Tartan::IR::Method.new("same", [] of Tartan::IR::Parameter, Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    result = Tartan::Diagnostics::LeanResult.new(text, "", false, 1)
+    report = Tartan::Diagnostics::Report.new(
+      Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "generated.lean"),
+    )
+    diagnostics = report.diagnostics
+
+    diagnostics.map(&.message).should eq(["Type mismatch", "Tactic `apply` failed"])
+    diagnostics.map(&.line).should eq([5, 5])
+    diagnostics.map(&.column).should eq([2, 2])
+  end
+
+  it "folds repeated error texts when every message maps to one source span" do
+    text = <<-TEXT
+      generated.lean:5:2: error: Type mismatch
+        Nat
+      generated.lean:6:2: error: Type mismatch
+        String
+      generated.lean:4:9: warning: Variable name `x` is not explicitly referenced.
+      TEXT
+    method = Tartan::IR::Method.new(
+      "same",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Literal.new(1),
+      nil,
+      Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8),
+    )
+    result = Tartan::Diagnostics::LeanResult.new(text, "", false, 1)
+    report = Tartan::Diagnostics::Report.new(
+      Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "generated.lean"),
+    )
+
+    report.diagnostics.size.should eq(2)
+    report.diagnostics.map(&.message).should eq(["Type mismatch", "Variable name `x` is not explicitly referenced."])
+    report.diagnostics.map(&.file).to_set.should eq(Set{"src/example.cr"})
+    report.exit_code.should eq(1)
+  end
 end
