@@ -66,8 +66,10 @@ tartan cache
 ## Status
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
-metatheory, and normalization soundness are in place. Source frontends and the `verify` command are not implemented yet.
-Release notes live on GitHub Releases.
+metatheory, and normalization soundness are in place. This release adds a Lean test suite, broader Crystal specs,
+golden emitted-Lean modules compiled by Lean, and the `tartan lean` command. Source frontends and the `verify`
+command are not implemented yet. Pointwise normalization idempotence remains deferred. Release notes live on GitHub
+Releases.
 
 ## Development
 
