@@ -145,4 +145,51 @@ describe Tartan::Diagnostics::Report do
     report.diagnostics.map(&.file).to_set.should eq(Set{"src/example.cr"})
     report.exit_code.should eq(1)
   end
+  it "keeps the goal of every folded error" do
+    text = <<-TEXT
+      generated.lean:4:8: error: unsolved goals
+      ⊢ Subtype intTy stringTy
+      generated.lean:7:8: error: unsolved goals
+      ⊢ Subtype intTy floatTy
+      TEXT
+    method = Tartan::IR::Method.new(
+      "fold",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Literal.new(1),
+      nil,
+      Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8),
+    )
+    result = Tartan::Diagnostics::LeanResult.new(text, "", false, 1)
+    report = Tartan::Diagnostics::Report.new(
+      Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "generated.lean"),
+    )
+    diagnostics = report.diagnostics
+
+    diagnostics.size.should eq(1)
+    diagnostics.first.goal.to_s.should contain("⊢ Subtype intTy stringTy")
+    diagnostics.first.goal.to_s.should contain("⊢ Subtype intTy floatTy")
+  end
+
+  it "does not fold warnings that share their text" do
+    text = <<-TEXT
+      generated.lean:2:9: warning: Variable name `x` is not explicitly referenced.
+      generated.lean:5:9: warning: Variable name `x` is not explicitly referenced.
+      TEXT
+    method = Tartan::IR::Method.new(
+      "warn",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Literal.new(1),
+      nil,
+      Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8),
+    )
+    result = Tartan::Diagnostics::LeanResult.new(text, "", true, 0)
+    report = Tartan::Diagnostics::Report.new(
+      Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "generated.lean"),
+    )
+
+    report.diagnostics.size.should eq(2)
+    report.exit_code.should eq(0)
+  end
 end

@@ -35,9 +35,14 @@ module Tartan
         @detail
       end
 
+      # Two messages belong to the same Lean position and carry the same text.
       def same_header?(other : LeanMessage) : Bool
-        @file == other.file && @line == other.line && @column == other.column &&
-          @severity == other.severity && @message == other.message
+        @file == other.file && @line == other.line && @column == other.column && same_text?(other)
+      end
+
+      # Two messages of the same severity say the same thing, wherever Lean put them.
+      def same_text?(other : LeanMessage) : Bool
+        @severity == other.severity && @message == other.message
       end
     end
 

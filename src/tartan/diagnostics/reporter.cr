@@ -20,17 +20,15 @@ module Tartan
 
       # Without a source map every generated position lands on the same span, so
       # two errors of the same kind read as one message repeated. Fold one error
-      # per distinct message text and leave the warnings alone.
+      # per distinct message text, keep every goal block, and leave the warnings
+      # alone.
       private def collapse_to_span(messages : Array(LeanMessage), method : IR::Method, generated_path : String) : Array(Diagnostic)
-        seen = Set(String).new
-        diagnostics = [] of Diagnostic
+        folds = [] of Array(LeanMessage)
         messages.each do |message|
-          if message.severity == "error"
-            next unless seen.add?("#{message.code}\u0000#{message.message}")
-          end
-          diagnostics << from_lean(message, method, generated_path)
+          fold = message.severity == "error" ? folds.find(&.first.same_text?(message)) : nil
+          fold ? fold << message : folds << [message]
         end
-        diagnostics
+        folds.map { |fold| from_lean(fold_messages(fold), method, generated_path) }
       end
 
       # Lean prints one header per position, so a tactic that fails on several
@@ -42,19 +40,23 @@ module Tartan
           group = groups.find(&.first.same_header?(message))
           group ? group << message : groups << [message]
         end
-        groups.map do |group|
-          first = group.first
-          goals = group.compact_map(&.goal)
-          goals.uniq!
-          LeanMessage.new(
-            first.file,
-            first.line,
-            first.column,
-            first.severity,
-            first.message,
-            goals.join("\n\n"),
-          )
-        end
+        groups.map { |group| fold_messages(group) }
+      end
+
+      # One message carrying the goal block of every folded message. Warnings keep
+      # their own text, so a fold of warnings would invent a shared goal.
+      private def fold_messages(group : Array(LeanMessage)) : LeanMessage
+        first = group.first
+        goals = group.compact_map(&.goal)
+        goals.uniq!
+        LeanMessage.new(
+          first.file,
+          first.line,
+          first.column,
+          first.severity,
+          first.message,
+          goals.join("\n\n"),
+        )
       end
 
       private def from_lean(message : LeanMessage, method : IR::Method, generated_path : String) : Diagnostic
