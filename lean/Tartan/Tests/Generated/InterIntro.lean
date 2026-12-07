@@ -20,8 +20,12 @@ theorem inter_intro_sound : Tartan.Subtype (inter_intro) (Tartan.Ty.inter [Tarta
   intro m hm
   simp at hm
   rcases hm with rfl | rfl
-  · exact Tartan.Subtype.inter_elim (by simp)
-  · exact Tartan.Subtype.inter_elim (by simp)
+  · exact (by
+  change Tartan.Subtype (Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) (Tartan.Ty.intTy)
+  exact Tartan.Subtype.inter_elim (by simp))
+  · exact (by
+  change Tartan.Subtype (Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) (Tartan.Ty.stringTy)
+  exact Tartan.Subtype.inter_elim (by simp))
 )
 
 end Tartan.Tests.Generated.InterIntro

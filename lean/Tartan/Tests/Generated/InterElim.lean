@@ -15,6 +15,8 @@ def inter_elim : Tartan.Ty :=
   Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]
 
 theorem inter_elim_sound : Tartan.Subtype (inter_elim) (Tartan.Ty.intTy) := by
-  exact Tartan.Subtype.inter_elim (by simp)
+  exact (by
+  change Tartan.Subtype (Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]) (Tartan.Ty.intTy)
+  exact Tartan.Subtype.inter_elim (by simp))
 
 end Tartan.Tests.Generated.InterElim
