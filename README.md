@@ -273,8 +273,14 @@ The supported subset is deliberately small:
 - Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
 - Local variables, assignment, `return`, literals, and sequential bodies.
 - `if` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
-- Calls whose result type is known: builtin arithmetic, comparison, and collection methods, plus methods already
-  declared in the same file.
+- Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
+  an array accessor, plus methods already declared in the same file.
+
+The contract set is versioned JSON. Each entry names a receiver, a method, an arity, the parameter types, the result
+type, the purity and the trust level, and the loader indexes it by receiver, method and arity. The digest of the
+canonically sorted entries is what the certificate manifest records as `contracts_sha256`, so editing the table changes
+the certificate identity. Set `TARTAN_CONTRACTS` to point the binary at a different manifest; release archives ship the
+`contracts` directory next to the binary.
 
 Anything else is a cutoff, and a cutoff costs one method rather than the file: the other methods still translate. Each
 cutoff carries one reason from a closed set: `missing_contract`, `dynamic_dispatch`, `metaprogramming`,
@@ -293,7 +299,9 @@ versioned JSON or text diagnostic with the IR branch trace. Folding keeps one go
 error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
 
 The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
-reports the rest as per-method cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. Ruby frontends are not implemented yet.
+reports the rest as per-method cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
+stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
+tables in code, so the trusted path keeps no hardcoded heuristics. Ruby frontends are not implemented yet.
 
 ## Development
 
