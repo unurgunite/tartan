@@ -207,4 +207,41 @@ describe Tartan::CLI do
     report.should contain("case left")
     report.should contain("case right")
   end
+
+  it "keeps different messages at one generated position" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:4:18: error: Type mismatch' 'generated.lean:4:18: error: Tactic `apply` failed'\nexit 1\n"
+    output = IO::Memory.new
+    code = 0
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        code = Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+    report = output.to_s
+
+    code.should eq(1)
+    report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
+    report.scan(%("code":"lean.tactic_error")).size.should eq(1)
+  end
+
+  it "folds repeated errors that map onto one method span" do
+    span = Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8)
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1), span)
+    script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:5:2: error: Type mismatch' '  Nat' 'generated.lean:6:2: error: Type mismatch' '  String'\nexit 1\n"
+    output = IO::Memory.new
+    with_fake_lake(script) do
+      File.tempfile("tartan-verify", ".json") do |file|
+        file.print payload
+        file.flush
+        Tartan::CLI.run(["verify", file.path, "--format", "json"], output, IO::Memory.new)
+      end
+    end
+    report = output.to_s
+
+    report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
+    report.should contain(%("file":"src/example.cr"))
+  end
 end

@@ -14,7 +14,23 @@ module Tartan
       def diagnostics_for(result : LeanResult, method : IR::Method, generated_path : String) : Array(Diagnostic)
         messages = merge_duplicates(LeanOutput.parse(result.combined))
         return [generic(result, method, generated_path)] if messages.empty?
-        messages.map { |message| from_lean(message, method, generated_path) }
+        return messages.map { |message| from_lean(message, method, generated_path) } unless method.span
+        collapse_to_span(messages, method, generated_path)
+      end
+
+      # Without a source map every generated position lands on the same span, so
+      # two errors of the same kind read as one message repeated. Fold one error
+      # per distinct message text and leave the warnings alone.
+      private def collapse_to_span(messages : Array(LeanMessage), method : IR::Method, generated_path : String) : Array(Diagnostic)
+        seen = Set(String).new
+        diagnostics = [] of Diagnostic
+        messages.each do |message|
+          if message.severity == "error"
+            next unless seen.add?("#{message.code}\u0000#{message.message}")
+          end
+          diagnostics << from_lean(message, method, generated_path)
+        end
+        diagnostics
       end
 
       # Lean prints one header per position, so a tactic that fails on several
