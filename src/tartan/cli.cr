@@ -1,5 +1,6 @@
 require "./ir"
 require "./diagnostics"
+require "./coverage"
 require "./backends/lean4/emitter"
 require "./frontends/crystal"
 
@@ -15,6 +16,7 @@ module Tartan
       Commands:
         verify   Verify type obligations and print diagnostics
         ir       Translate a Crystal file into canonical IR JSON
+        coverage Report how much of a Crystal file is covered
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
         cache    Manage the proof cache (not implemented)
@@ -81,6 +83,26 @@ module Tartan
       property output : String?
     end
 
+    COVERAGE_USAGE = <<-TEXT
+      Usage: tartan coverage <file.cr> [options]
+
+      Translate a Crystal source file and report how many methods are proven,
+      conditional, refuted or cut off, grouped by cutoff reason.
+
+      Options:
+        --format FORMAT   text or json (default: text)
+        -h, --help        Show this help
+
+      The report exits 0 when it was produced.  Parse, IO and internal errors
+      exit 2.
+      TEXT
+
+    # Parsed options for the `coverage` command.
+    class CoverageOptions
+      property input : String?
+      property format : String = "text"
+    end
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -109,6 +131,7 @@ module Tartan
       when "lean"            then lean(argv[1..], output, error)
       when "verify"          then verify(argv[1..], output, error)
       when "ir"              then ir(argv[1..], output, error)
+      when "coverage"        then coverage(argv[1..], output, error)
       when "server", "cache" then not_implemented(argv.first, error)
       else                        unknown_command(argv.first, error)
       end
@@ -141,13 +164,17 @@ module Tartan
       input = options.input
       return ir_error(error, "missing input path") unless input
       result = Frontends::Crystal::Frontend.translate_file(input)
-      report_cutoffs(result.cutoffs, error)
+      report_cutoffs(result.cutoffs, result.file_cutoffs, error)
       write_ir(result, options.output, output)
-      result.cutoffs.empty? ? EXIT_OK : EXIT_ERROR
+      result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
     rescue ex : Frontends::Crystal::Unsupported
       ir_error(error, ex.message || "unsupported construct")
     rescue ex : Frontends::Crystal::ParseError
       ir_error(error, ex.message || "parse error")
+    rescue ex : Frontends::Crystal::InternalError
+      ir_error(error, ex.message || "internal error")
+    rescue ex : IO::Error
+      ir_error(error, ex.message || "io error")
     end
 
     private def self.write_ir(result : Frontends::Crystal::Result, path : String?, output : IO) : Nil
@@ -166,14 +193,62 @@ module Tartan
       end
     end
 
-    private def self.report_cutoffs(cutoffs : Array(Frontends::Crystal::Cutoff), error : IO) : Nil
-      cutoffs.each do |cutoff|
-        error.puts "tartan ir: cutoff: #{cutoff.message}#{cutoff.span ? " at #{cutoff.span}" : ""}"
+    private def self.report_cutoffs(
+      cutoffs : Array(IR::CutoffEvent),
+      file_cutoffs : Array(IR::CutoffEvent),
+      error : IO,
+    ) : Nil
+      (cutoffs + file_cutoffs).each do |cutoff|
+        error.puts "tartan ir: #{cutoff.reason.to_token}: #{cutoff.symbol}: #{cutoff.message}"
       end
     end
 
     private def self.ir_error(error : IO, message : String) : Int32
       error.puts "tartan ir: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.coverage(args : Array(String), output : IO, error : IO) : Int32
+      options = CoverageOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        case arg
+        when "--help", "-h"
+          output.print COVERAGE_USAGE
+          return EXIT_OK
+        when "--format"
+          index += 1
+          return coverage_error(error, "--format requires a value") if index >= args.size
+          options.format = args[index]
+        else
+          return coverage_error(error, "unknown option #{arg}") if arg.starts_with?('-')
+          return coverage_error(error, "expected one input path") if options.input
+          options.input = arg
+        end
+        index += 1
+      end
+      run_coverage(options, output, error)
+    end
+
+    private def self.run_coverage(options : CoverageOptions, output : IO, error : IO) : Int32
+      input = options.input
+      return coverage_error(error, "missing input path") unless input
+      format = options.format
+      return coverage_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+      report = Coverage::Report.for(Frontends::Crystal::Frontend.translate_file(input))
+      output.puts(format == "json" ? report.to_json : report.to_text(input))
+      EXIT_OK
+    rescue ex : Frontends::Crystal::ParseError
+      coverage_error(error, ex.message || "parse error")
+    rescue ex : Frontends::Crystal::InternalError
+      coverage_error(error, ex.message || "internal error")
+    rescue ex : IO::Error
+      coverage_error(error, ex.message || "io error")
+    end
+
+    private def self.coverage_error(error : IO, message : String) : Int32
+      error.puts "tartan coverage: #{message}"
       EXIT_ERROR
     end
 

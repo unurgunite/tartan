@@ -7,53 +7,62 @@ require "./unsupported"
 module Tartan
   module Frontends
     module Crystal
-      # A place where the frontend translated conservatively.
-      #
-      # The IR stays sound: an unknown call result is `Top`, so no theorem can
-      # be proved from it.  The CLI reports every cutoff so the user knows the
-      # obligation was not checked.
-      struct Cutoff
-        getter span : IR::SourceSpan?
-        getter message : String
-
-        def initialize(@message : String, @span : IR::SourceSpan? = nil)
-        end
-      end
-
       # Turns a neutral method node into IR.
       #
       # The translator tracks the type of every local, because the IR has no
-      # inference of its own.  A local without a known type is a cutoff.
+      # inference of its own.  A local without a known type is a frontend bug.
       class Translator
         ARITHMETIC = %w[+ - * / // % **]
         COMPARISON = %w[< <= > >= == !=]
 
         def initialize(@table : SymbolTable, @file : String)
           @locals = Hash(String, IR::Type).new
-          @cutoffs = [] of Cutoff
+          @cutoffs = [] of IR::CutoffEvent
           @parameters = [] of IR::Parameter
+          @symbol = ""
         end
 
-        getter cutoffs : Array(Cutoff)
+        getter cutoffs : Array(IR::CutoffEvent)
 
         def translate(node : DefNode) : IR::Method
-          bind_params(node)
+          @symbol = node.name
+          problem = node.problem
+          raise_problem(problem) if problem
           body = node.body
-          raise Unsupported.new("method #{node.name} has no body", node.span) unless body
+          raise abstract_method(node) unless body
+          bind_params(node)
           expr = translate_expr(body)
           declared = node.return_type || expr.static_type.normalize
           IR::Method.new(node.name, @parameters, declared, expr, nil, node.span)
         end
 
+        private def abstract_method(node : DefNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "abstract method without body: #{node.name}",
+            node.span,
+          )
+        end
+
+        private def raise_problem(node : UnsupportedNode) : Nil
+          raise Unsupported.new(node.reason, node.detail, node.span)
+        end
+
         private def bind_params(node : DefNode) : Nil
           node.params.each do |param|
             type = param.type
-            unless type
-              raise Unsupported.new("parameter #{param.name} needs a declared type", param.span)
-            end
+            raise missing_contract(param) unless type
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
           end
+        end
+
+        private def missing_contract(param : ParamNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::MissingContract,
+            "parameter #{param.name} needs a declared type",
+            param.span,
+          )
         end
 
         private def translate_expr(node : Node) : IR::Expr
@@ -69,12 +78,21 @@ module Tartan
 
         private def translate_leaf(node : Node) : IR::Expr
           case node
-          when VarNode    then translate_var(node)
-          when LitNode    then IR::Literal.new(node.value).with_span(node.span)
-          when ReturnNode then IR::Return.new(translate_expr(node.value)).with_span(node.span)
-          when NopNode    then IR::Literal.new(nil).with_span(node.span)
-          else                 raise Unsupported.new("unsupported expression: #{node.class}", node.span)
+          when VarNode         then translate_var(node)
+          when LitNode         then IR::Literal.new(node.value).with_span(node.span)
+          when ReturnNode      then IR::Return.new(translate_expr(node.value)).with_span(node.span)
+          when NopNode         then IR::Literal.new(nil).with_span(node.span)
+          when UnsupportedNode then raise_problem(node)
+          else                      raise unsupported_expression(node)
           end
+        end
+
+        private def unsupported_expression(node : Node) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "unsupported expression: #{node.class}",
+            node.span,
+          )
         end
 
         private def translate_seq(node : SeqNode) : IR::Expr
@@ -84,9 +102,7 @@ module Tartan
 
         private def translate_if(node : IfNode) : IR::Expr
           condition = node.cond
-          unless condition.is_a?(IsANode)
-            raise Unsupported.new("only is_a? and nil? conditions are supported", node.span)
-          end
+          raise non_test_condition(node) unless condition.is_a?(IsANode)
           subject = translate_expr(condition.subject)
           saved = @locals.dup
           narrow(condition, negated: false)
@@ -103,6 +119,14 @@ module Tartan
             else_branch,
             condition.type,
           ).with_span(node.span)
+        end
+
+        private def non_test_condition(node : IfNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "only is_a? and nil? conditions are supported",
+            node.span,
+          )
         end
 
         # Refines the type of the tested local inside a branch.  The runtime
@@ -146,8 +170,14 @@ module Tartan
 
         private def translate_var(node : VarNode) : IR::Expr
           type = @locals[node.name]?
-          raise Unsupported.new("unknown local variable: #{node.name}", node.span) unless type
+          raise unknown_local(node) unless type
           IR::Var.new(node.name, type.normalize).with_span(node.span)
+        end
+
+        # An unknown local means the translator lost track of a binding it was
+        # supposed to record.  That is a frontend bug, not a cutoff.
+        private def unknown_local(node : VarNode) : InternalError
+          InternalError.new("unknown local variable: #{node.name}", node.span)
         end
 
         private def translate_call(node : CallNode) : IR::Expr
@@ -174,18 +204,25 @@ module Tartan
             signature = @table.lookup(node.name, node.args.size)
             return signature.return_type if signature
           end
-          cutoff(node, "cannot determine the return type of #{node.name}")
+          cutoff(node, receiver)
           IR::Type::Top.new
+        end
+
+        # A receiver of type `Top` means the call target was never resolved, so
+        # the cause is dynamic dispatch.  Otherwise the contract is missing.
+        private def cutoff(node : CallNode, receiver : IR::Expr?) : Nil
+          reason = if receiver && receiver.static_type.normalize.is_a?(IR::Type::Top)
+                     IR::CutoffReason::DynamicDispatch
+                   else
+                     IR::CutoffReason::MissingContract
+                   end
+          @cutoffs << IR::CutoffEvent.new(reason, @symbol, "cannot determine the return type of #{node.name}", node.span)
         end
 
         private def purity(node : CallNode, receiver : IR::Expr?) : IR::Purity
           return IR::Purity::Pure if receiver && builtin_return(receiver.static_type.normalize, node.name)
           return IR::Purity::Stateful unless receiver
           IR::Purity::Opaque
-        end
-
-        private def cutoff(node : CallNode, message : String) : Nil
-          @cutoffs << Cutoff.new(message, node.span)
         end
 
         private def label(type : IR::Type) : String
