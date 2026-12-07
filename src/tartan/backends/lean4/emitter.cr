@@ -36,7 +36,7 @@ module Tartan
           String.build do |io|
             write_header(io, method, inferred, declared)
             write_definition(io, name, method, inferred)
-            write_theorem(io, name, method, declared, proof_for(inferred, declared))
+            write_theorem(io, name, method, declared, proof_for(inferred, declared, name))
             io << "end #{@namespace}\n"
           end
         end
@@ -87,11 +87,11 @@ module Tartan
           method.params.map { |param| lean_ident(param.name) }.join(" ")
         end
 
-        private def proof_for(inferred : IR::Type, declared : IR::Type) : String
+        private def proof_for(inferred : IR::Type, declared : IR::Type, subject : String? = nil) : String
           inf = inferred.normalize
           dec = declared.normalize
           proof = basic_proof(inf, dec) ||
-                  union_sup_proof(inf, dec) ||
+                  union_sup_proof(inf, dec, subject) ||
                   inter_elim_proof(inf, dec) ||
                   nominal_proof(inf, dec) ||
                   tuple_proof(inf, dec) ||
@@ -111,9 +111,10 @@ module Tartan
           nil
         end
 
-        private def union_sup_proof(inf : IR::Type, dec : IR::Type) : String?
+        private def union_sup_proof(inf : IR::Type, dec : IR::Type, subject : String?) : String?
           return unless dec.is_a?(IR::Type::Union)
           return unless dec.members.includes?(inf)
+          return "Tartan.Subtype.union_sup (by simp [#{subject}])" if subject
           "Tartan.Subtype.union_sup (by simp)"
         end
 

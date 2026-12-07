@@ -2,6 +2,7 @@ Globs:
   - "src/**/*.cr"
   - "spec/**/*.cr"
   - "bin/*.cr"
+  - "scripts/**/*.cr"
 
 Metrics/MethodLength:
   Enabled: true

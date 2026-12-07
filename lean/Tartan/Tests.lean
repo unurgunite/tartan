@@ -6,6 +6,7 @@
   fails `lake build` without introducing test-only declarations or axioms.
 -/
 import Tartan
+import Tartan.Tests.Generated
 
 open Tartan
 
