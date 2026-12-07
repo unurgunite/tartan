@@ -3,7 +3,8 @@
 /bin/*
 !/bin/*.cr
 /lib/
-/docs/
+/docs/*
+!/docs/adr/
 *.dwarf
 .cache/
 
