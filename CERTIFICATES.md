@@ -38,6 +38,12 @@ bundle      /Users/you/.cache/tartan/certs/bf79e742bb5e31882505696c862ff68c1862f
 A refuted obligation is written too. A refutation is a reproducible counterexample and belongs in the corpus, so
 throwing it away would discard the only machine-checkable record that the bug is real.
 
+A refutation is only claimed when the obligation is known to be false: the inferred and the declared type are two
+different primitive types, which no `Tartan.Subtype` rule relates. The bundle then stores a module whose proof is a
+deliberate attempt (`exact Tartan.subtype_refl _`) that Lean rejects, and the rejection is the counterexample. Any
+other pair the emitter cannot prove stays an execution limit with exit code `2`, because an incomplete proof search is
+not evidence that the obligation fails.
+
 ## Re-checking a bundle
 
 ```shell

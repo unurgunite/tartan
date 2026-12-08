@@ -21,7 +21,7 @@ order the frontend recorded them.
 | --- | --- | --- |
 | `proven` | Every obligation holds and nothing was assumed. | 0 |
 | `conditional` | The obligations hold under the listed premises. | 0, or 3 under a strict flag |
-| `refuted` | Lean rejected an emitted proof. | 1 |
+| `refuted` | The obligation is false: Lean rejected an emitted proof, or the inferred and declared types are different primitives. | 1 |
 | `cutoff` | TARTAN could not run the check: parse, toolchain, IO, internal, or an emitter limitation. | 2 |
 
 A method with at least one open premise is `conditional`. The premise is a `Prop` parameter of the generated theorem
@@ -94,6 +94,7 @@ branch produced this obligation" when Lean only names a line of generated code.
 | `lean.error` | Any other Lean error. | 1 |
 | `lean.warning` | A Lean warning. | unchanged |
 | `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. | 2 |
+| `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. | 1 |
 | `tartan.parse_error` | The payload is not canonical IR JSON, or its id does not match. | 2 |
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. | 2 |
 | `tartan.io_error` | The input path could not be read. | 2 |
@@ -102,7 +103,7 @@ branch produced this obligation" when Lean only names a line of generated code.
 ## Exit codes
 
 - `0`: `proven`, or `conditional` without a strict flag.
-- `1`: Lean rejected the emitted proof, so the obligation is refuted.
+- `1`: the obligation is refuted, by a rejected proof or by two different primitive types.
 - `2`: TARTAN could not run the check at all: parse, toolchain, IO, internal, or emitter limitation.
 - `3`: premises were left open and a strict flag asked for a failure.
 
@@ -111,6 +112,10 @@ than `N` premises stay open, so a project can ratchet the number down as contrac
 
 `tartan.unsupported_subtyping` is exit code `2`, not `1`. The emitter cannot build a proof for that pair of types, which
 says nothing about whether the obligation holds, so it is an execution limit rather than a refutation.
+
+`tartan.refuted_obligation` is exit code `1`. It is raised when the inferred and the declared type are different
+primitives: no `Tartan.Subtype` rule relates two distinct primitives, so the obligation is false and the run does not
+need Lean to say so.
 
 ## Determinism
 

@@ -81,7 +81,7 @@ module Tartan
       # module no longer matches the emitter is stale, even if it compiles.
       private def verify_reproduction(stored : StoredManifest) : IR::Method?
         method = IR::Serializer.load_method(stored.inputs.ir_payload.to_json)
-        emitted = Backends::Lean4::Emitter.new.emit(method)
+        emitted = emit_for(stored.verdict, method)
         stored_lean = File.read(File.join(@dir, stored.proof.lean_file))
         @problems << "emitter no longer reproduces the stored module" unless emitted == stored_lean
         statement = Backends::Lean4::Emitter.new.statement(method)
@@ -92,6 +92,16 @@ module Tartan
         nil
       end
 
+      # A refuted bundle stores a module that is supposed to be rejected, so
+      # reproduction has to use the same emitter mode that produced it.
+      private def emit_for(verdict : String, method : IR::Method) : String
+        emitter = Backends::Lean4::Emitter.new
+        verdict == "refuted" ? emitter.emit_refutation(method) : emitter.emit(method)
+      rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
+        @problems << "emitter cannot reproduce the stored module: #{ex.message}"
+        ""
+      end
+
       private def verify_compiles(stored : StoredManifest) : Nil
         lake = @lake
         unless lake
@@ -100,7 +110,11 @@ module Tartan
         end
         path = File.expand_path(File.join(@dir, Bundle::MODULE_FILE))
         result = Diagnostics::LeanRunner.run(lake, path, Diagnostics::Verifier.project_dir)
-        @problems << "Lean rejected the module: #{result.combined}" unless result.success?
+        # A refuted bundle is supposed to be rejected: the rejected module is
+        # the counterexample, so a failure there is the expected outcome.
+        unless result.success? || stored.verdict == "refuted"
+          @problems << "Lean rejected the module: #{result.combined}"
+        end
         verify_verdict(stored.verdict, result.success?)
       end
 

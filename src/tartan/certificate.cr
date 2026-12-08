@@ -56,6 +56,22 @@ module Tartan
       names.reject(&.empty?)
     end
 
+    # Two different primitive types are disjoint in `Tartan.Subtype`: no rule
+    # relates them, so a subtyping obligation between them is false rather than
+    # merely unproved. Only this case is treated as a refutation; any other
+    # pair the emitter cannot prove stays an execution limit.
+    def self.refutable?(inferred : IR::Type, declared : IR::Type) : Bool
+      inf = inferred.normalize
+      dec = declared.normalize
+      primitive?(inf) && primitive?(dec) && inf.to_lean != dec.to_lean
+    end
+
+    private def self.primitive?(type : IR::Type) : Bool
+      type.is_a?(IR::Type::NilTy) || type.is_a?(IR::Type::BoolTy) ||
+        type.is_a?(IR::Type::IntTy) || type.is_a?(IR::Type::FloatTy) ||
+        type.is_a?(IR::Type::StringTy) || type.is_a?(IR::Type::SymbolTy)
+    end
+
     # Verifies a method and returns the report together with the bundle that
     # backs it. A refuted obligation still produces a bundle: a counterexample
     # is evidence and stays reproducible.
@@ -65,13 +81,17 @@ module Tartan
       root : String = ".",
       workspace : String = Diagnostics::Verifier.project_dir,
       lean : String? = nil,
+      refute : Bool = false,
     ) : Tuple(Diagnostics::Report, Bundle)
       emitter = Backends::Lean4::Emitter.new
-      lean ||= emitter.emit(method)
+      lean ||= refute ? emitter.emit_refutation(method) : emitter.emit(method)
       probe = "\n#print axioms #{emitter.theorem_name(method)}\n"
       outcome = Diagnostics::Verifier.verify_detailed(method, lake, workspace, lean, probe)
       tcb = Tcb.current(root, "crystal", lean_version(lake, workspace))
-      bundle = build(method, outcome.report, lean, axioms(outcome.result.combined), tcb)
+      # A refuted module never reaches the axiom probe, so it records no axioms
+      # instead of the "unknown" marker.
+      proofs = refute ? [] of String : axioms(outcome.result.combined)
+      bundle = build(method, outcome.report, lean, proofs, tcb)
       {outcome.report, bundle}
     end
 
