@@ -29,6 +29,9 @@ inductive GoodTy : Ty → Prop where
       (∀ t ∈ members, t ≠ .bot) → (∃ a b rest, members = a :: b :: rest) → GoodTy (.inter members)
   | tuple {elems} : (∀ t ∈ elems, GoodTy t) → GoodTy (.tuple elems)
   | proc {params ret} : (∀ t ∈ params, GoodTy t) → GoodTy ret → GoodTy (.proc params ret)
+  | record {fields} : (∀ f ∈ fields, GoodTy f.2) →
+      (∀ f ∈ fields, Ty.normalize f.2 = f.2) →
+      fields.Pairwise (fun a b => Ty.fieldCmp a b != .gt) → GoodTy (.record fields)
 
 /-- A canonical type is unchanged by `Ty.normalize`. -/
 theorem GoodTy.normalize_eq_self : ∀ (t : Ty), GoodTy t → Ty.normalize t = t
@@ -64,6 +67,12 @@ theorem GoodTy.normalize_eq_self : ∀ (t : Ty), GoodTy t → Ty.normalize t = t
     have hinter : Ty.canonicalInter (a :: b :: rest) = .inter (a :: b :: rest) :=
       canonicalInter_eq_inter hcanon hnoBot a b rest rfl
     simp [Ty.normalize, Ty.normalizeInter, hnormList, hflat, hinter]
+| .record fields, .record hall hnormal hsorted => by
+    have hnorm : Ty.normalizeFields fields = fields :=
+      Ty.normalizeFields_eq_self hnormal
+    have hsort : Ty.sortFields fields = fields :=
+      Ty.sortFields_eq_self hsorted
+    simp [Ty.normalize, hnorm, hsort]
 | .tuple elems, .tuple hall => by
     have heles : Ty.normalizeList elems = elems :=
       normalizeList_eq_self (fun t ht =>
@@ -117,6 +126,7 @@ theorem GoodTy.flattenUnionOne_good {u : Ty} (h : GoodTy u) :
   | stringTy => exact GoodTy.flattenUnionOne_good_of_not_union .stringTy (by rintro ⟨inner, hEq⟩; simp at hEq)
   | symbolTy => exact GoodTy.flattenUnionOne_good_of_not_union .symbolTy (by rintro ⟨inner, hEq⟩; simp at hEq)
   | nominal hall => exact GoodTy.flattenUnionOne_good_of_not_union (.nominal hall) (by rintro ⟨inner, hEq⟩; simp at hEq)
+  | record hall hnormal hsorted => exact GoodTy.flattenUnionOne_good_of_not_union (.record hall hnormal hsorted) (by rintro ⟨inner, hEq⟩; simp at hEq)
   | inter hall hcanon hnoBot hshape => exact GoodTy.flattenUnionOne_good_of_not_union (.inter hall hcanon hnoBot hshape) (by rintro ⟨inner, hEq⟩; simp at hEq)
   | tuple hall => exact GoodTy.flattenUnionOne_good_of_not_union (.tuple hall) (by rintro ⟨inner, hEq⟩; simp at hEq)
   | proc hall hret => exact GoodTy.flattenUnionOne_good_of_not_union (.proc hall hret) (by rintro ⟨inner, hEq⟩; simp at hEq)
@@ -155,6 +165,7 @@ theorem GoodTy.flattenInterOne_good {u : Ty} (h : GoodTy u) :
   | stringTy => exact GoodTy.flattenInterOne_good_of_not_inter .stringTy (by rintro ⟨inner, hEq⟩; simp at hEq)
   | symbolTy => exact GoodTy.flattenInterOne_good_of_not_inter .symbolTy (by rintro ⟨inner, hEq⟩; simp at hEq)
   | nominal hall => exact GoodTy.flattenInterOne_good_of_not_inter (.nominal hall) (by rintro ⟨inner, hEq⟩; simp at hEq)
+  | record hall hnormal hsorted => exact GoodTy.flattenInterOne_good_of_not_inter (.record hall hnormal hsorted) (by rintro ⟨inner, hEq⟩; simp at hEq)
   | union hall hcanon hnoTop hshape => exact GoodTy.flattenInterOne_good_of_not_inter (.union hall hcanon hnoTop hshape) (by rintro ⟨inner, hEq⟩; simp at hEq)
   | tuple hall => exact GoodTy.flattenInterOne_good_of_not_inter (.tuple hall) (by rintro ⟨inner, hEq⟩; simp at hEq)
   | proc hall hret => exact GoodTy.flattenInterOne_good_of_not_inter (.proc hall hret) (by rintro ⟨inner, hEq⟩; simp at hEq)
@@ -275,8 +286,9 @@ theorem GoodTy_canonicalInter {xs : List Ty}
           exact hnoBot t ((mem_filterTops.1 (mem_sortDedup.1 ht')).1)
         · exact ⟨u, v, rest, rfl⟩
 
-/-- Normalizing any type produces a canonical type. -/
-theorem GoodTy.normalize : ∀ (t : Ty), GoodTy (Ty.normalize t)
+/- Normalizing any type produces a canonical type. -/
+mutual
+  theorem GoodTy.normalize : ∀ (t : Ty), GoodTy (Ty.normalize t)
 | .bot => by simp [Ty.normalize]; exact .bot
 | .top => by simp [Ty.normalize]; exact .top
 | .nilTy => by simp [Ty.normalize]; exact .nilTy
@@ -322,11 +334,49 @@ theorem GoodTy.normalize : ∀ (t : Ty), GoodTy (Ty.normalize t)
     rcases mem_normalizeList ht with ⟨u, hu, rfl⟩
     have hmem : sizeOf u < sizeOf params := List.sizeOf_lt_of_mem hu
     exact GoodTy.normalize u
-termination_by t => sizeOf t
-decreasing_by
-  all_goals
-    simp_wf
-    omega
+| .record fields => by
+    simp [Ty.normalize]
+    have h := GoodTy.normalizeFields fields
+    have hperm : (Ty.sortFields (Ty.normalizeFields fields)).Perm
+        (Ty.normalizeFields fields) := by
+      unfold Ty.sortFields
+      exact List.mergeSort_perm _ _
+    refine .record ?_ ?_ (Ty.sortFields_sorted _)
+    · intro f hf
+      exact h.1 f (hperm.mem_iff.mp hf)
+    · intro f hf
+      exact h.2 f (hperm.mem_iff.mp hf)
+  termination_by t => sizeOf t
+  decreasing_by
+    all_goals
+      simp_wf <;> omega
+
+  /-- Normalizing a record field list keeps every field type canonical and leaves the list canonical. -/
+  theorem GoodTy.normalizeFields : ∀ fs : List (String × Ty),
+      (∀ f ∈ Ty.normalizeFields fs, GoodTy f.2) ∧
+      (∀ f ∈ Ty.normalizeFields fs, Ty.normalize f.2 = f.2)
+    | [] => by
+        exact ⟨by simp [Ty.normalizeFields], by simp [Ty.normalizeFields]⟩
+    | (name, t) :: rest => by
+        have ht := GoodTy.normalize t
+        have hr := GoodTy.normalizeFields rest
+        constructor
+        · intro f hf
+          simp only [Ty.normalizeFields, List.mem_cons] at hf
+          rcases hf with hf | hf
+          · rw [hf]; exact ht
+          · exact hr.1 f hf
+        · intro f hf
+          simp only [Ty.normalizeFields, List.mem_cons] at hf
+          rcases hf with hf | hf
+          · rw [hf]
+            exact @GoodTy.normalize_eq_self (Ty.normalize t) ht
+          · exact hr.2 f hf
+  termination_by fs => sizeOf fs
+  decreasing_by
+    all_goals
+      simp_wf <;> omega
+end
 
 /-- `Ty.normalize` is pointwise idempotent. -/
 theorem normalize_idempotent (t : Ty) : Ty.normalize (Ty.normalize t) = Ty.normalize t :=
