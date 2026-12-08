@@ -45,6 +45,8 @@ module Tartan
         # method still exists, so it stays in the tree and becomes one cutoff
         # instead of discarding the file.
         getter problem : UnsupportedNode?
+        # True for `def self.foo`.
+        getter? class_method : Bool
 
         def initialize(
           @name : String,
@@ -53,6 +55,7 @@ module Tartan
           @body : Node?,
           span : IR::SourceSpan? = nil,
           @problem : UnsupportedNode? = nil,
+          @class_method : Bool = false,
         )
           super(span)
         end
