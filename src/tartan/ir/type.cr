@@ -21,6 +21,23 @@ module Tartan
         to_lean.hash(hasher)
       end
 
+      # True when the two types are different primitives.
+      #
+      # Distinct primitives are disjoint in `Tartan.Subtype`: no rule relates
+      # them, so an obligation between them has no proof and its failure is a
+      # counterexample rather than a limitation of the prover.
+      def self.refutable?(inferred : Type, declared : Type) : Bool
+        inf = inferred.normalize
+        dec = declared.normalize
+        primitive?(inf) && primitive?(dec) && inf.to_lean != dec.to_lean
+      end
+
+      private def self.primitive?(type : Type) : Bool
+        type.is_a?(NilTy) || type.is_a?(BoolTy) ||
+          type.is_a?(IntTy) || type.is_a?(FloatTy) ||
+          type.is_a?(StringTy) || type.is_a?(SymbolTy)
+      end
+
       # Escape one character for use inside a Lean string literal.
       def self.lean_escape(char : Char) : String
         case char

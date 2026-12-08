@@ -74,7 +74,9 @@ module Tartan
           return refusal(name, expected, method, ex)
         end
         case report.exit_code
-        when 2 then return Outcome.new(name, expected, "error", report.to_text)
+        # Exit 2 is a limit, not a judgement: the verifier only reports a
+        # rejection as a refutation when the obligation is provably false.
+        when 2 then return Outcome.new(name, expected, "refused", report.to_text)
         when 1 then refuted << method.name
         else        proven += 1
         end

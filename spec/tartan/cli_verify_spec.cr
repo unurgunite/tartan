@@ -184,7 +184,7 @@ describe Tartan::CLI do
     output.to_s.should eq(%({"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}\n))
   end
 
-  it "returns exit code 1 for a refuted goal and maps the source span" do
+  it "reports a rejected module as a limit and maps the source span" do
     span = Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8)
     payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1), span)
     script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:3:0: error: unsolved goals' 'x : Tartan.Ty' '⊢ Tartan.Subtype x Tartan.Ty.stringTy'\nexit 1\n"
@@ -198,7 +198,8 @@ describe Tartan::CLI do
       end
     end
 
-    code.should eq(1)
+    code.should eq(2)
+    output.to_s.should contain(%("code":"tartan.search_limit_exceeded"))
     output.to_s.should contain(%("code":"lean.unsolved_goals"))
     output.to_s.should contain(%("file":"src/example.cr"))
     output.to_s.should contain(%("line":10))
@@ -217,7 +218,8 @@ describe Tartan::CLI do
       end
     end
 
-    code.should eq(1)
+    code.should eq(2)
+    output.to_s.should contain("error [tartan.search_limit_exceeded]")
     output.to_s.should contain("error [lean.unsolved_goals] unsolved goals")
   end
   it "folds one repeated header into a single diagnostic and keeps warnings apart" do
@@ -234,7 +236,7 @@ describe Tartan::CLI do
     end
     report = output.to_s
 
-    code.should eq(1)
+    code.should eq(2)
     report.scan(%("code":"lean.tactic_error")).size.should eq(1)
     report.scan(%("code":"lean.warning")).size.should eq(1)
     report.should contain("case left")
@@ -255,7 +257,7 @@ describe Tartan::CLI do
     end
     report = output.to_s
 
-    code.should eq(1)
+    code.should eq(2)
     report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
     report.scan(%("code":"lean.tactic_error")).size.should eq(1)
   end
