@@ -1,0 +1,24 @@
+name: macOS
+
+# macOS runners are slow and the job is not a gate, so it lives on its own:
+# nothing here can hold up a pull request. Run it by hand, or let a release tag
+# run it once after the merge.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  crystal-macos:
+    name: Crystal 1.22.3 on macos-latest
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Crystal checks
+        uses: ./.github/actions/crystal-check

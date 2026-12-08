@@ -373,10 +373,10 @@ GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies
 the Lean project. The `ci` job is the required status check on release branches.
 On `master`, both `check` and `ci` are required.
 
-macOS runs as a separate job for release branches (`vX.Y.Z`), `master` and
-`system/*`. It is not part of `ci` and it is allowed to fail, so a slow or red
-macOS run is reported but never blocks a merge. `workflow_dispatch` takes a
-`macos` input to force it on any ref.
+macOS has its own workflow, `macos.yml`. Nothing there can block a pull request:
+it runs by hand through `workflow_dispatch`, and once on a release tag after the
+merge. The Crystal steps are shared through `.github/actions/crystal-check`, so
+the two workflows cannot drift.
 
 Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
