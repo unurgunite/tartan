@@ -18,7 +18,7 @@ describe Tartan::Coverage::Report do
              "def missing(x) : Int32\n  x\nend\ndef dyn(x : Foo) : Int32\n  x.bar\nend"
     report = coverage_report(source)
     report.total_methods.should eq(4)
-    report.cutoff.should eq(2)
+    report.cutoff.should eq(1)
     report.proven.should eq(0)
     report.cutoffs_by_reason.values.sum.should eq(report.cutoff)
   end

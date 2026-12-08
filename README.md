@@ -226,23 +226,26 @@ the current cases live in [CORPUS.md](CORPUS.md).
 
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
-`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin. `server` and `cache` are placeholders and return exit code `2`.
+`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin.
+
+The report carries a four-valued verdict. `proven` means every obligation holds with nothing assumed, `conditional` means it holds under the listed premises, `refuted` means Lean rejected a proof, and `cutoff` means the check could not run. A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop` parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are placeholders and return exit code `2`.
 
 ## Exit codes
 
-- `0`: success
+- `0`: success, including a conditional verdict without a strict flag
 - `1`: type soundness violation
 - `2`: execution, parse, or toolchain error
+- `3`: undischarged premises under `--strict`, `--deny-assumptions` or `--max-hypotheses`
 
 ## Diagnostics
 
 `tartan verify` writes a report to stdout and usage errors to stderr. The JSON report is versioned and deterministic:
 
 ```json
-{"version":1,"diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}]}
+{"version":2,"verdict":"refuted","diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}],"hypotheses":[]}
 ```
 
-Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
+Fields are always present in that order. `hypotheses` lists the open premises with their stable `hyp:sha256:...` ids, so two runs over the same source produce identical ids. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
 
 | Code | Meaning |
 | --- | --- |
@@ -307,7 +310,9 @@ error and never folds warnings. Source frontends are not implemented yet. Releas
 The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
 reports the rest as per-method cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
 stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
-tables in code, so the trusted path keeps no hardcoded heuristics. Ruby frontends are not implemented yet.
+tables in code, so the trusted path keeps no hardcoded heuristics. A call the contract set cannot resolve becomes a
+premise instead of a silent `Top`, so the method is reported as `conditional` rather than `proven`. Ruby frontends are
+not implemented yet.
 
 ## Development
 

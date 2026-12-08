@@ -56,6 +56,36 @@ describe Tartan::Backends::Lean4::Emitter do
     lean.should contain("rcases hm with rfl | rfl")
   end
 
+  it "lifts premises into theorem parameters" do
+    hypothesis = Tartan::IR::Hypothesis.new(
+      "crystal",
+      "String#frobnicate",
+      "String#frobnicate -> Tartan.Ty.top",
+      %(Tartan.CallTyping "String#frobnicate" Tartan.Ty.top),
+    )
+    method = Tartan::IR::Method.new(
+      "guarded",
+      [] of Tartan::IR::Parameter,
+      int_type,
+      Tartan::IR::Literal.new(1),
+      nil,
+      nil,
+      [hypothesis],
+    )
+    lean = Tartan::Backends::Lean4::Emitter.new.emit(method)
+
+    lean.should contain("import Tartan.Hypotheses")
+    lean.should contain(%(theorem guarded_sound (_h1 : Tartan.CallTyping "String#frobnicate" Tartan.Ty.top) :))
+    lean.should contain("Tartan.Subtype (guarded) (Tartan.Ty.intTy)")
+  end
+
+  it "omits the hypotheses import when there are no premises" do
+    lean = Tartan::Backends::Lean4::Emitter.new.emit(identity_method("plain", int_type))
+
+    lean.should_not contain("import Tartan.Hypotheses")
+    lean.should_not contain("_h1")
+  end
+
   it "rejects return types it cannot prove" do
     method = Tartan::IR::Method.new(
       "mismatch",

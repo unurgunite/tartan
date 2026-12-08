@@ -55,7 +55,9 @@ module Tartan
           io << "  Declared return type: #{declared.to_lean}\n"
           io << "-/\n\n"
           io << "import Tartan.Types\n"
-          io << "import Tartan.Subtyping\n\n"
+          io << "import Tartan.Subtyping\n"
+          io << "import Tartan.Hypotheses\n" unless method.hypotheses.empty?
+          io << "\n"
           io << "namespace #{@namespace}\n\n"
         end
 
@@ -75,17 +77,31 @@ module Tartan
           declared : IR::Type,
           proof : String,
         )
-          if method.params.empty?
-            io << "theorem #{name}_sound : Tartan.Subtype (#{name}) (#{declared.to_lean}) := by\n"
-          else
-            io << "theorem #{name}_sound #{binders(method)} : "
-            io << "Tartan.Subtype (#{name} #{arguments(method)}) (#{declared.to_lean}) := by\n"
-          end
+          io << "theorem #{name}_sound#{binders(method)} : "
+          io << "Tartan.Subtype (#{application(name, method)}) (#{declared.to_lean}) := by\n"
           io << "  exact " << proof << "\n\n"
         end
 
+        # Parameters and premise binders share one list, so a method with no
+        # parameters but open premises still gets a well-formed statement.
         private def binders(method : IR::Method) : String
-          method.params.map { |param| "(#{lean_ident(param.name)} : Tartan.Ty)" }.join(" ")
+          parts = method.params.map { |param| "(#{lean_ident(param.name)} : Tartan.Ty)" }
+          parts.concat(premise_binders(method))
+          parts.empty? ? "" : " " + parts.join(" ")
+        end
+
+        # Every premise is a `Prop` parameter, so the theorem states the
+        # assumption instead of hiding it.  The name is underscore-prefixed
+        # because the type-level proof does not consume the premise yet.
+        private def premise_binders(method : IR::Method) : Array(String)
+          method.hypotheses.map_with_index do |hypothesis, index|
+            "(_h#{index + 1} : #{hypothesis.lean_prop})"
+          end
+        end
+
+        private def application(name : String, method : IR::Method) : String
+          args = method.params.map { |param| lean_ident(param.name) }
+          args.empty? ? name : "#{name} #{args.join(" ")}"
         end
 
         # The definition body is the static type, so its binders are never used.
@@ -98,10 +114,6 @@ module Tartan
         private def unused_name(name : String) : String
           ident = lean_ident(name)
           ident.starts_with?('_') ? ident : "_#{ident}"
-        end
-
-        private def arguments(method : IR::Method) : String
-          method.params.map { |param| lean_ident(param.name) }.join(" ")
         end
 
         # Search for a proof of `inferred <: declared`.

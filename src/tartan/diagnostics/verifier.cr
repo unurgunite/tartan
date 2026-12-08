@@ -21,8 +21,9 @@ module Tartan
           file.print lean
           file.flush
           result = LeanRunner.run(lake, file.path, workspace)
-          return Report.new([] of Diagnostic) if result.success?
-          return Report.new(Reporter.diagnostics_for(result, method, file.path))
+          hypotheses = method.hypotheses
+          return Report.new([] of Diagnostic, hypotheses) if result.success?
+          return Report.new(Reporter.diagnostics_for(result, method, file.path), hypotheses)
         end
         Report.new([] of Diagnostic)
       end

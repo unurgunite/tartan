@@ -42,13 +42,13 @@ end
 
 describe Tartan::Diagnostics::Report do
   it "serializes the versioned JSON schema deterministically" do
-    expected = %q({"version":1,"diagnostics":[{"code":"lean.unsolved_goals","severity":"error","message":"unsolved goals","file":"src/example.cr","line":10,"column":2,"goal":"x : Ty\n⊢ P x","trace":["branch IsA"]}]})
+    expected = %q({"version":2,"verdict":"refuted","diagnostics":[{"code":"lean.unsolved_goals","severity":"error","message":"unsolved goals","file":"src/example.cr","line":10,"column":2,"goal":"x : Ty\n⊢ P x","trace":["branch IsA"]}],"hypotheses":[]})
 
     diagnostic_report.to_json.should eq(expected)
   end
 
   it "serializes an empty report" do
-    Tartan::Diagnostics::Report.new.to_json.should eq(%q({"version":1,"diagnostics":[]}))
+    Tartan::Diagnostics::Report.new.to_json.should eq(%q({"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}))
   end
 
   it "renders text diagnostics" do
@@ -169,6 +169,41 @@ describe Tartan::Diagnostics::Report do
     diagnostics.size.should eq(1)
     diagnostics.first.goal.to_s.should contain("⊢ Subtype intTy stringTy")
     diagnostics.first.goal.to_s.should contain("⊢ Subtype intTy floatTy")
+  end
+
+  it "reports a conditional verdict when premises stay open" do
+    hypothesis = Tartan::IR::Hypothesis.new(
+      "crystal",
+      "String#frobnicate",
+      "String#frobnicate -> Tartan.Ty.top",
+      %(Tartan.CallTyping "String#frobnicate" Tartan.Ty.top),
+    )
+    report = Tartan::Diagnostics::Report.new([] of Tartan::Diagnostics::Diagnostic, [hypothesis])
+
+    report.verdict.to_token.should eq("conditional")
+    report.exit_code.should eq(0)
+    report.to_json.should contain(%("verdict":"conditional"))
+    report.to_json.should contain(hypothesis.id)
+    report.to_text.should contain("Verdict: conditional (1 open premise)")
+    report.to_text.should contain("assumes String#frobnicate")
+  end
+
+  it "reports a cutoff verdict for an execution limit" do
+    report = Tartan::Diagnostics::Report.new(
+      [Tartan::Diagnostics::Diagnostic.new("tartan.unsupported_subtyping", "error", "no rule")],
+    )
+
+    report.verdict.to_token.should eq("cutoff")
+    report.exit_code.should eq(2)
+  end
+
+  it "reports a refuted verdict for a rejected goal" do
+    report = Tartan::Diagnostics::Report.new(
+      [Tartan::Diagnostics::Diagnostic.new("lean.type_mismatch", "error", "Type mismatch")],
+    )
+
+    report.verdict.to_token.should eq("refuted")
+    report.exit_code.should eq(1)
   end
 
   it "does not fold warnings that share their text" do
