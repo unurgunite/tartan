@@ -27,6 +27,21 @@ runs:
       shell: bash
       run: shards install
 
+    - name: Cache libprism
+      uses: actions/cache@v4
+      with:
+        path: .cache/prism
+        key: ${{ runner.os }}-libprism-2.2.0
+
+    - name: Build libprism
+      shell: bash
+      run: ./scripts/build_prism.sh
+
+    - name: Point Crystal at libprism
+      shell: bash
+      # Appended to Crystal's own default, which a bare value would replace.
+      run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
     - name: Check formatting
       shell: bash
       run: crystal tool format --check src spec bin scripts
