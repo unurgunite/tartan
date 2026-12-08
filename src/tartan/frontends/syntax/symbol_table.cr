@@ -2,7 +2,7 @@ require "./nodes"
 
 module Tartan
   module Frontends
-    module Crystal
+    module Syntax
       # Declared method signatures, keyed by name and arity.
       #
       # Only fully declared signatures are recorded.  A call to a method whose

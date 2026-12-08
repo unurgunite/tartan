@@ -2,7 +2,7 @@ require "../../ir"
 
 module Tartan
   module Frontends
-    module Crystal
+    module Syntax
       # Raised when the frontend meets a construct it cannot translate soundly.
       #
       # A cutoff is not a refutation: the CLI reports it and exits with the

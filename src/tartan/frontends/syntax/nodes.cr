@@ -2,7 +2,7 @@ require "../../ir"
 
 module Tartan
   module Frontends
-    module Crystal
+    module Syntax
       # A node of the neutral syntax tree.
       #
       # The tree exists so that only the adapter names the Crystal compiler

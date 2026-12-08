@@ -254,16 +254,16 @@ module Tartan
     # stays out of the command bodies.
     private def self.frontend_failure(ex : Exception) : String
       case ex
-      when Frontends::Crystal::Unsupported   then ex.message || "unsupported construct"
-      when Frontends::Crystal::ParseError    then ex.message || "parse error"
-      when Frontends::Crystal::InternalError then ex.message || "internal error"
+      when Frontends::Syntax::Unsupported   then ex.message || "unsupported construct"
+      when Frontends::Syntax::ParseError    then ex.message || "parse error"
+      when Frontends::Syntax::InternalError then ex.message || "internal error"
       when Contracts::Error                  then ex.message || "contract manifest error"
       when IO::Error                         then ex.message || "io error"
       else                                        ex.message || "error"
       end
     end
 
-    private def self.write_ir(result : Frontends::Crystal::Result, path : String?, output : IO) : Nil
+    private def self.write_ir(result : Frontends::Syntax::Result, path : String?, output : IO) : Nil
       json = String.build do |io|
         io << '['
         result.methods.each_with_index do |method, index|

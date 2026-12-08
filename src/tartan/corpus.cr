@@ -57,7 +57,7 @@ module Tartan
       generate(name, expected, result.methods)
     end
 
-    private def cutoff(name : String, expected : String, result : Frontends::Crystal::Result) : Outcome
+    private def cutoff(name : String, expected : String, result : Frontends::Syntax::Result) : Outcome
       reasons = (result.cutoffs + result.file_cutoffs).map(&.reason.to_token)
       Outcome.new(name, expected, "cutoff", reasons.join(", "))
     end
