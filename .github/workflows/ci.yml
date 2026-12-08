@@ -129,6 +129,45 @@ jobs:
           JSON
           /tmp/nanoda_lib/target/release/nanoda_bin /tmp/nanoda-config.json
 
+  corpus:
+    name: Crystal corpus
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Set up Lean
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: true
+          test: false
+          lint: false
+          axiom-audit: false
+          use-github-cache: true
+
+      - name: Build tartan
+        run: shards build tartan
+
+      - name: Run the soundness corpus
+        run: ./bin/tartan corpus
+
   versions:
     name: Versions
     runs-on: ubuntu-latest
@@ -167,6 +206,7 @@ jobs:
     needs:
       - crystal
       - lean
+      - corpus
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -174,4 +214,5 @@ jobs:
         run: |
           test "${{ needs.crystal.result }}" = "success"
           test "${{ needs.lean.result }}" = "success"
+          test "${{ needs.corpus.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"

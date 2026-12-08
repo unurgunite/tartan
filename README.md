@@ -201,6 +201,7 @@ tartan ir source.cr
 tartan ir source.cr --output methods.json
 tartan coverage source.cr
 tartan coverage source.cr --format json
+tartan corpus
 tartan lean method.json
 tartan lean method.json --check
 tartan server
@@ -217,6 +218,11 @@ cut off, with the cutoffs grouped by reason. Every method in the file is counted
 between runs and a coverage regression fails CI the same way a proof regression does. The report schema lives in
 [COVERAGE.md](COVERAGE.md). Today the frontend fills only the
 cutoff bucket because `tartan verify` proves one method at a time.
+
+`tartan corpus` translates every file under `corpus/crystal`, proves each method through Lean, and compares the result
+with the `# expect: <verdict>` line at the top of the file. It exits `0` when every file matches and `1` when one does
+not, and it is the regression gate that keeps a violated contract from being reported as proven. The corpus format and
+the current cases live in [CORPUS.md](CORPUS.md).
 
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
