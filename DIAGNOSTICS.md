@@ -181,3 +181,9 @@ Exit code `3` is added for conditional results under `--strict` or `--deny-assum
 The cutoff vocabulary is closed to six reasons (`cutoff.missing_contract`, `cutoff.dynamic_dispatch`,
 `cutoff.metaprogramming`, `cutoff.unsupported_syntax`, `cutoff.external_dependency`, `cutoff.search_limit_exceeded`).
 Adding a reason requires changing `docs/adr/0003-cutoff-taxonomy-and-coverage.md`, this document and the specs.
+
+## Certificates
+
+A diagnostics report answers "did this obligation hold in this run". A certificate bundle answers "can someone else
+check that it held without trusting the run": the manifest pins the toolchain, the contract set, the premises and the
+axioms under a `cert_id` hashed from semantic inputs only. See [CERTIFICATES.md](CERTIFICATES.md).

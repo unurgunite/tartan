@@ -3,6 +3,7 @@ require "./contracts"
 require "./diagnostics"
 require "./coverage"
 require "./corpus"
+require "./certificate"
 require "./backends/lean4/emitter"
 require "./frontends/crystal"
 
@@ -22,6 +23,7 @@ module Tartan
         ir       Translate a Crystal file into canonical IR JSON
         coverage Report how much of a Crystal file is covered
         corpus   Prove the soundness corpus and compare with expectations
+        cert     Write or re-check a certificate bundle
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
         cache    Manage the proof cache (not implemented)
@@ -131,6 +133,36 @@ module Tartan
       property format : String = "text"
     end
 
+    CERT_USAGE = <<-TEXT
+      Usage: tartan cert <method.json> [options]
+             tartan cert --check <bundle|cert-id>
+
+      Verify a canonical IR method and write a certificate bundle, or re-check
+      an existing bundle without trusting the tool that produced it.
+
+      A bundle is three files under <store>/<cert_id>: manifest.json, ir.json
+      and Module.lean.  The id hashes semantic inputs only, so a patch release
+      or a moved file does not change it.
+
+      Options:
+        --cert-dir DIR  Write the bundle under DIR instead of the XDG cache
+        --check      Re-check a bundle: recompute the id, re-emit the module
+                     from the stored IR and compile it again
+        -h, --help   Show this help
+
+      Use `-` as the input path to read the payload from stdin.
+
+      Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
+      check out, 2 execution limit.
+      TEXT
+
+    # Parsed options for the `cert` command.
+    class CertOptions
+      property input : String?
+      property output : String?
+      property? check = false
+    end
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -161,6 +193,7 @@ module Tartan
       when "ir"              then ir(argv[1..], output, error)
       when "coverage"        then coverage(argv[1..], output, error)
       when "corpus"          then corpus(argv[1..], output, error)
+      when "cert"            then cert(argv[1..], output, error)
       when "server", "cache" then not_implemented(argv.first, error)
       else                        unknown_command(argv.first, error)
       end
@@ -251,6 +284,103 @@ module Tartan
       failed = outcomes.count { |outcome| !outcome.ok? }
       output.puts "#{outcomes.size - failed}/#{outcomes.size} corpus files match"
       failed.zero? ? EXIT_OK : EXIT_REFUTED
+    end
+
+    private def self.cert(args : Array(String), output : IO, error : IO) : Int32
+      options = CertOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        value = arg == "--cert-dir" ? args[index + 1]? : nil
+        code = parse_cert_option(arg, value, options, output, error)
+        return code if code
+        index += value ? 2 : 1
+      end
+      run_cert(options, output, error)
+    end
+
+    private def self.parse_cert_option(
+      arg : String,
+      value : String?,
+      options : CertOptions,
+      output : IO,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--help", "-h"
+        output.print CERT_USAGE
+        return EXIT_OK
+      when "--check"
+        options.check = true
+      when "--cert-dir"
+        return cert_out_option(value, options, error)
+      else
+        return cert_error(error, "unknown option #{arg}") if arg.starts_with?('-') && arg != "-"
+        return cert_error(error, "expected one input path") if options.input
+        options.input = arg
+      end
+      nil
+    end
+
+    private def self.cert_out_option(value : String?, options : CertOptions, error : IO) : Int32?
+      return cert_error(error, "--cert-dir requires a directory") unless value
+      options.output = value
+      nil
+    end
+
+    private def self.run_cert(options : CertOptions, output : IO, error : IO) : Int32
+      input = options.input
+      return cert_error(error, "missing input path") unless input
+      return check_cert(input, output, error) if options.check?
+      write_cert(input, options, output, error)
+    rescue ex
+      cert_error(error, ex.message || ex.class.name)
+    end
+
+    private def self.write_cert(input : String, options : CertOptions, output : IO, error : IO) : Int32
+      payload = input == "-" ? STDIN.gets_to_end : File.read(input)
+      method = IR::Serializer.load_method(payload)
+      # Emission runs first so an emitter limit is reported on machines that do
+      # not have Lean installed.
+      lean = Backends::Lean4::Emitter.new.emit(method)
+      lake = Process.find_executable("lake")
+      return cert_error(error, "lake not found on PATH") unless lake
+      report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean)
+      dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
+      print_certificate(report, bundle, dir, output)
+      report.exit_code
+    end
+
+    private def self.print_certificate(
+      report : Diagnostics::Report,
+      bundle : Certificate::Bundle,
+      dir : String,
+      output : IO,
+    ) : Nil
+      open = report.hypotheses.size
+      output.puts "certificate #{bundle.cert_id}"
+      output.puts "verdict     #{report.verdict.to_token} (#{open} open premise#{open == 1 ? "" : "s"})"
+      bundle.manifest.axioms.each { |axiom| output.puts "axiom       #{axiom}" }
+      output.puts "bundle      #{dir}"
+    end
+
+    private def self.check_cert(input : String, output : IO, error : IO) : Int32
+      dir = File.directory?(input) ? input : File.join(Certificate::Store.default_root, input)
+      return cert_error(error, "no bundle at #{dir}") unless File.directory?(dir)
+      checker = Certificate::Checker.new(dir, Process.find_executable("lake"))
+      return cert_ok(dir, output) if checker.check
+      checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+      EXIT_REFUTED
+    end
+
+    private def self.cert_ok(dir : String, output : IO) : Int32
+      output.puts "certificate #{File.basename(dir)} checks out"
+      EXIT_OK
+    end
+
+    private def self.cert_error(error : IO, message : String) : Int32
+      error.puts "tartan cert: #{message}"
+      EXIT_ERROR
     end
 
     private def self.corpus_error(error : IO, message : String) : Int32
