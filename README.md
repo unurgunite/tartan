@@ -321,7 +321,7 @@ crystal tool format --check src spec bin scripts
 crystal spec
 ./bin/ameba
 ./bin/catalyst --ci src spec bin scripts
-cd lean && lake build && lake lint && lake env leanchecker Tartan.Tests
+cd lean && lake build && lake lint
 ```
 
 ## CI and releases
