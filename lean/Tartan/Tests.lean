@@ -166,3 +166,44 @@ example (h : Subtype Ty.intTy Ty.intTy) :
     Subtype Ty.intTy (Ty.inter [Ty.intTy, Ty.stringTy]) := by
   tartan_narrow h Ty.stringTy as narrowed
   exact narrowed
+
+/-!
+## Layered semantics
+
+The low level algebra refines the source level one. A runtime guard that narrows the machine
+representation therefore never breaks the contract above it.
+-/
+
+section LowTypes
+
+/-- Every low type refines the top contract. -/
+example (l : LowTy) : Refines l .top := refines_top l
+
+/-- A union of both boolean tags refines `Bool`. -/
+example : Refines (.lowUnion [.qTrue, .qFalse]) .boolTy := refines_bool_union
+
+/-- A fixnum or the nil tag refines a nilable integer. -/
+example : Refines (.lowUnion [.fixnum, .qNil]) (.union [.intTy, .nilTy]) := refines_nilable_int
+
+/-- A shape is below its class, so it refines the nominal contract. -/
+example : LowSubtype (.heapShape "Foo" 3) (.heapBasic "Foo") := .shape_to_basic "Foo" 3
+
+/-- Narrowing the machine representation keeps the source contract. -/
+example : Refines (.heapShape "Foo" 3) (.nominal "Foo" []) :=
+  refines_low_weaken (.shape_to_basic "Foo" 3) (.heap_basic "Foo")
+
+/-- A low union is below any type above all its members. -/
+example : LowSubtype (.lowUnion [.fixnum, .qNil]) .unknown :=
+  .union_left (by intro m _; exact .unknown m)
+
+/-- Structural equality on low types is reflexive. -/
+example : LowTy.beq (.lowUnion [.fixnum, .qNil]) (.lowUnion [.fixnum, .qNil]) = true := rfl
+
+/-- Structural equality on low types decides equality. -/
+example (h : LowTy.beq (.heapShape "Foo" 3) (.heapShape "Foo" 3) = true) :
+    (.heapShape "Foo" 3 : LowTy) = .heapShape "Foo" 3 := LowTy.eq_of_beq h
+
+/-- Different shapes of one class are different low types. -/
+example : LowTy.beq (.heapShape "Foo" 3) (.heapShape "Foo" 4) = false := rfl
+
+end LowTypes

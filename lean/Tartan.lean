@@ -5,3 +5,5 @@ import Tartan.Idempotence
 import Tartan.Canonical
 import Tartan.Normalization
 import Tartan.Hypotheses
+import Tartan.LowTypes
+import Tartan.Refinement

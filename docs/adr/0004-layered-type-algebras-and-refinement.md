@@ -37,7 +37,8 @@ certificate, and checked by the same `lake env leanchecker` as everything else.
 
 ### The Lean below is a design sketch
 
-The following is the intended shape, not compiled code. Two constraints are known in advance:
+The following is the intended shape. It has since been implemented, with the divergences listed after the
+sketch. Two constraints were known in advance:
 
 1. `LowTy` has a recursive `List LowTy` field, so `deriving DecidableEq` will fail for the same reason it fails on `Ty`.
    It needs the treatment `Ty` already has: a transparent `beq` with hand proved reflexivity and `LawfulBEq`.
@@ -94,6 +95,19 @@ Two worked examples that the module must eventually prove, stated so the shape i
 
 - `Refines (.lowUnion [.qTrue, .qFalse]) .boolTy`, the JIT boolean representation refines `Bool`;
 - `Refines (.lowUnion [.fixnum, .qNil]) (.union [.intTy, .nilTy])`, a Ruby nilable integer refines `Int | Nil`.
+
+### Divergences from the sketch
+
+- The algebra is split across two modules: `lean/Tartan/LowTypes.lean` holds `LowTy` and `LowSubtype`,
+  `lean/Tartan/Refinement.lean` holds `Refines` and its lemmas. The split keeps the machine algebra free of
+  `Tartan.Ty` and mirrors the layer boundary the ADR argues for.
+- `LowSubtype.unknown` is part of the implemented relation, as sketched. Without it the lattice has no top and
+  the example `LowSubtype (.lowUnion [.fixnum, .qNil]) .unknown` has no derivation.
+- `LowTy` carries a transparent `beq`, a hand proved `beq_refl`, `eq_of_beq`, and a `LawfulBEq` instance, because
+  `deriving DecidableEq` does not apply to the nested `List LowTy` field.
+- The weakening lemma `refines_low_weaken` is backed by a `Refines.low_subtype` constructor rather than by a
+  standalone case analysis, so a derivation can use the bridge without replaying a constructor grid.
+- `Refines` gained no rule for records or generics: those wait for the `Ty` extension that adds the constructors.
 
 ## Consequences
 
