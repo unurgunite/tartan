@@ -201,12 +201,20 @@ The release binary does not bundle Lean. `tartan doctor` reports `missing` and `
 
 ## Build
 
+TARTAN links [prism](https://github.com/ruby/prism) statically to read Ruby
+source. The library is pinned and built from source by a script, so a compiler
+is all you need:
+
 ```shell
-shards install
-shards build
+./scripts/build_prism.sh   # once per version, builds .cache/prism/2.2.0
+./scripts/with_prism.sh shards build
+./scripts/with_prism.sh crystal spec
 ./bin/tartan --version
 ./bin/tartan doctor
 ```
+
+`with_prism.sh` sets `CRYSTAL_LIBRARY_PATH` and runs the command. The released
+binaries already carry the parser, so nothing is installed at run time.
 
 ## Commands
 
