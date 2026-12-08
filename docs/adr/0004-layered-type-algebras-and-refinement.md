@@ -33,7 +33,7 @@ they are the same object.
 
 Each layer keeps its own operational semantics (`Semantics.Crystal`, `Semantics.Ruby`, `Semantics.CRuby`,
 `Semantics.JIT`). Cross layer claims are refinement theorems between them, tagged `judgment: "refinement"` in the
-certificate, and checked by the same `lake env leanchecker` as everything else.
+certificate, and checked the same way as everything else: `lake build`, the axiom audit and nanoda over the core.
 
 ### The Lean below is a design sketch
 

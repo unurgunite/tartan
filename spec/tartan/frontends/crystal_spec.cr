@@ -99,7 +99,7 @@ describe Tartan::Frontends::Crystal::Frontend do
   end
 
   it "reports a parse error instead of crashing" do
-    expect_raises(Tartan::Frontends::Crystal::ParseError) do
+    expect_raises(Tartan::Frontends::Syntax::ParseError) do
       translate_source("def f(")
     end
   end

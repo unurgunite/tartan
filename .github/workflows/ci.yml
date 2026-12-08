@@ -157,6 +157,19 @@ jobs:
       - name: Install dependencies
         run: shards install
 
+      - name: Cache libprism
+        uses: actions/cache@v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
       - name: Set up Lean
         uses: leanprover/lean-action@v1
         with:
@@ -171,7 +184,7 @@ jobs:
         run: shards build tartan
 
       - name: Run the soundness corpus
-        run: ./bin/tartan corpus
+        run: ./bin/tartan corpus corpus/crystal && ./bin/tartan corpus corpus/ruby
 
       - name: Certificate round trip
         run: |
@@ -202,6 +215,19 @@ jobs:
 
       - name: Install dependencies
         run: shards install
+
+      - name: Cache libprism
+        uses: actions/cache@v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
       - name: Set up Lean
         uses: leanprover/lean-action@v1

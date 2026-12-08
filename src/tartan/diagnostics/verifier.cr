@@ -64,7 +64,24 @@ module Tartan
         hypotheses : Array(IR::Hypothesis),
       ) : Report
         return Report.new([] of Diagnostic, hypotheses) if result.success?
-        Report.new(Reporter.diagnostics_for(result, method, path), hypotheses)
+        diagnostics = Reporter.diagnostics_for(result, method, path)
+        return Report.new(diagnostics, hypotheses) if IR::Type.refutable?(method.body.static_type, method.return_type)
+        # A module TARTAN believed correct was rejected: the emitter, a premise
+        # or the toolchain fell short, which is a limit and not a counterexample.
+        Report.new([limitation(diagnostics)] + diagnostics, hypotheses)
+      end
+
+      # The verdict for a rejection of a module that was supposed to hold.
+      private def limitation(diagnostics : Array(Diagnostic)) : Diagnostic
+        first = diagnostics.first?
+        Diagnostic.new(
+          "tartan.search_limit_exceeded",
+          "error",
+          first ? "Lean rejected a module TARTAN expected to hold: #{first.message}" : "Lean rejected a module TARTAN expected to hold",
+          first.try(&.file),
+          first.try(&.line),
+          first.try(&.column),
+        )
       end
 
       # The directory holding the Lean workspace, so `lake env lean` resolves

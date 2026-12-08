@@ -4,10 +4,13 @@ Describe the change and why it is needed.
 
 ## Verification
 
-- [ ] `crystal tool format --check src spec bin`
-- [ ] `crystal spec`
+- [ ] `./scripts/build_prism.sh` ran once for this checkout
+- [ ] `./scripts/with_prism.sh crystal spec`
 - [ ] `./bin/ameba`
-- [ ] `./bin/catalyst --ci src spec bin`
+- [ ] `./scripts/with_prism.sh crystal tool format --check src spec bin scripts`
+- [ ] `./bin/catalyst --ci src spec bin scripts`
+- [ ] `./bin/tartan corpus corpus/crystal` and `./bin/tartan corpus corpus/ruby`
+- [ ] `./bin/tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json`
 - [ ] `cd lean && lake build`
 - [ ] `cd lean && lake lint`
 - [ ] No `sorry`, `admit`, or custom `axiom`

@@ -97,6 +97,13 @@ jobs:
       - name: Install dependencies
         run: shards install
 
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
       - name: Build tartan
         run: shards build tartan --release
 
@@ -111,6 +118,8 @@ jobs:
           cp bin/tartan "dist/$name/"
           cp LICENSE README.md "dist/$name/"
           cp -r contracts "dist/$name/"
+          # prism is linked statically, so its licence ships with the binary.
+          cp .cache/prism/2.2.0/LICENSE.md "dist/$name/LICENSE-prism.md"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum "dist/$name.tar.gz" > "dist/$name.tar.gz.sha256"

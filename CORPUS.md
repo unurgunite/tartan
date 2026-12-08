@@ -1,16 +1,18 @@
-# Crystal soundness corpus
+# Soundness corpus
 
-The corpus is a set of real Crystal files whose expected verification outcome is declared in the file itself. It
-answers one question for every file: did the pipeline prove the contract, refuse it, or cut the method off? A file that
-violates its contract must never be reported as proven.
+The corpus is a set of real Crystal and Ruby files whose expected verification outcome is declared in the file itself.
+It answers one question for every file: did the pipeline prove the contract, refuse it, or cut the method off? A file
+that violates its contract must never be reported as proven.
 
 ## Running it
 
 ```shell
 ./bin/tartan corpus
+./bin/tartan corpus corpus/ruby
 ```
 
-The command exits `0` when every file matches its declaration and `1` when one does not. A missing Lean toolchain is an
+The directory argument defaults to `corpus/crystal`, and the runner picks the frontend from the file extension. The
+command exits `0` when every file matches its declaration and `1` when one does not. A missing Lean toolchain is an
 error (`2`), not a mismatch, because nothing was checked.
 
 ## Declaring an expectation
@@ -30,9 +32,9 @@ end
 | `unproven` | No method may be proven. A Lean refutation and an emitter refusal both satisfy this. |
 | `cutoff` | The frontend cannot translate the method, so one or more cutoffs appear. |
 
-The observed verdict is one of `proven`, `refuted` (the obligation is false), `refused` (the emitter has no proof rule
-for the type pair), `cutoff` (the frontend recorded a cutoff) or `error` (toolchain or execution failure). `unproven`
-accepts `refuted` and `refused`, because both mean the obligation is not proven.
+The observed verdict is one of `proven`, `refuted` (the obligation is false), `refused` (the run could not finish it),
+`cutoff` (the frontend recorded a cutoff) or `error` (toolchain or execution failure). `unproven` accepts `refuted` and
+`refused`, because both mean the obligation is not proven.
 
 ## Refuted and refused
 
@@ -40,10 +42,12 @@ When the body yields `Int` and the signature promises `String`, the two types ar
 `Tartan.Subtype` rule relates them, so the obligation is false. TARTAN reports `refuted` and `tartan cert` stores the
 counterexample.
 
-A pair the emitter cannot prove but that is not known to be false stays a refusal with
-`tartan.unsupported_subtyping`. An incomplete proof search is not evidence that the contract is violated, so it is an
-execution limit rather than a refutation. TARTAN never emits a theorem it cannot justify, so the failure mode for an
-unproven contract is a refusal or a counterexample, never a false proof.
+A pair that is not known to be false stays a refusal. The emitter reports `tartan.unsupported_subtyping` when it has no
+proof rule, and a module Lean rejects even though the obligation is not refutable is reported as
+`tartan.search_limit_exceeded`: the proof rule, a premise or the toolchain fell short. An incomplete proof search is not
+evidence that the contract is violated, so both are execution limits rather than refutations, and the corpus records
+them as `refused`. TARTAN never emits a theorem it cannot justify, so the failure mode for an unproven contract is a
+refusal or a counterexample, never a false proof.
 
 ## Current corpus
 
@@ -57,10 +61,18 @@ unproven contract is a refusal or a counterexample, never a false proof.
 | `cutoff_block.cr` | `cutoff` | A block has no IR shape yet. |
 | `cutoff_untyped.cr` | `cutoff` | A parameter without a declared type is a missing contract. |
 
+`corpus/ruby` holds the Ruby cases the Ruby frontend must keep:
+
+| File | Expected | Why |
+| --- | --- | --- |
+| `proven_refl.rb` | `proven` | A Ruby method whose body type is the goal, reached from a class. |
+| `cutoff_block.rb` | `cutoff` | A block is outside the translated subset. |
+
 ## In CI
 
-The `Crystal corpus` job installs Lean, builds the library and the binary, then runs `./bin/tartan corpus`. The Crystal
-job runs the same corpus through `crystal spec`, which skips the Lean stages when `lake` is not on `PATH`.
+The `Crystal corpus` job installs Lean, builds the library and the binary, then runs `./bin/tartan corpus corpus/crystal`
+and `./bin/tartan corpus corpus/ruby`. The Crystal job runs the same corpus through `crystal spec`, which skips the Lean
+stages when `lake` is not on `PATH`.
 
-Adding a corpus file needs no code change: drop the file in `corpus/crystal` with an `# expect:` line. Changing the
-frontend, the emitter or the contract set must keep the corpus green.
+Adding a corpus file needs no code change: drop the file in `corpus/crystal` or `corpus/ruby` with an `# expect:` line.
+Changing the frontend, the emitter or the contract set must keep the corpus green.

@@ -64,6 +64,9 @@ for hand-written obligations and for the regression corpus in
   the middle type. It does not search for a chain.
 - The tactic does not use `tauto`. It does not prove goals that need a
   semantic argument outside the subtyping rules.
+- There is no `record` rule: `Subtype.record` exists in the kernel, but
+  `tartan_solve` cannot pick the field witness for it, so a record goal is
+  left for an explicit proof term.
 - `omega` handles arithmetic side goals. It does not replace a missing
   subtyping step.
 - The module imports Lean. Keep it out of the `Tartan` library root so nanoda

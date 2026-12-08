@@ -9,17 +9,26 @@ so the trusted path holds data rather than heuristics and the digest of that dat
 contracts/
   crystal/
     core.json
+  ruby/
+    core.json
 ```
 
-The loader resolves the manifest in this order:
+The two manifests hold the same entries today, because `Integer#+` describes the primitive and not the language, but
+they are separate files so each set of claims names the runtime it describes. A spec loads both and fails if the entry
+sets drift apart.
+
+The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 
 1. the `TARTAN_CONTRACTS` environment variable,
-2. `contracts/crystal/core.json` relative to the working directory,
-3. `contracts/crystal/core.json` next to the running binary,
+2. `contracts/<language>/core.json` relative to the working directory,
+3. `contracts/<language>/core.json` next to the running binary,
 4. the same path one directory above the binary.
 
-Release archives ship the `contracts` directory next to `tartan`, so the second and third locations both work. A
-missing or malformed manifest is a contract error, which `tartan ir` and `tartan coverage` report and exit `2`.
+`TARTAN_CONTRACTS` is authoritative and language independent: it replaces whichever manifest the frontend would load.
+The Crystal frontend reads `contracts/crystal/core.json` through `Contracts.default`, the Ruby frontend reads
+`contracts/ruby/core.json` through `Contracts.ruby`. Release archives ship the `contracts` directory next to `tartan`,
+so the second and third locations both work. A missing or malformed manifest is a contract error, which `tartan ir` and
+`tartan coverage` report and exit `2`.
 
 ## Schema
 
@@ -63,10 +72,11 @@ The result type is a small language, not a general expression:
 - Primitives: `Int`, `Float`, `String`, `Bool`, `Symbol`, `Nil`.
 - Unions joined with `|`, for example `String | Nil`.
 - Generics written with parentheses, for example `Array(Int)`.
-- Any other bare name becomes a nominal type with that name.
+- Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.
 
-Anything outside this grammar cannot be expressed in a manifest, which keeps a typo a load error rather than a silent
-approximation.
+The grammar has no escaping and no nesting beyond parentheses, so a manifest cannot express anything the IR cannot hold.
+A misspelled primitive is the sharp edge: `Intt` parses as a nominal type named `Intt` rather than failing, so the entry
+has to be read as written.
 
 ## Trust levels
 

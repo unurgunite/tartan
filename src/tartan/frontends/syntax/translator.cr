@@ -7,13 +7,19 @@ require "./unsupported"
 
 module Tartan
   module Frontends
-    module Crystal
+    module Syntax
       # Turns a neutral method node into IR.
       #
       # The translator tracks the type of every local, because the IR has no
       # inference of its own.  A local without a known type is a frontend bug.
       class Translator
-        def initialize(@table : SymbolTable, @file : String, @contracts : Contracts::Registry = Contracts.default)
+        def initialize(
+          @table : SymbolTable,
+          @file : String,
+          @contracts : Contracts::Registry = Contracts.default,
+          @provider : String = "crystal",
+          @untyped_params : Bool = false,
+        )
           @locals = Hash(String, IR::Type).new
           @cutoffs = [] of IR::CutoffEvent
           @hypotheses = [] of IR::Hypothesis
@@ -55,11 +61,18 @@ module Tartan
 
         private def bind_params(node : DefNode) : Nil
           node.params.each do |param|
-            type = param.type
-            raise missing_contract(param) unless type
+            type = param.type || untyped_param(param)
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
           end
+        end
+
+        # A language without annotations (Ruby) cannot declare a parameter
+        # type, so the parameter is `Top`: nothing is assumed about it and any
+        # call on it stays a cutoff.
+        private def untyped_param(param : ParamNode) : IR::Type
+          return IR::Type::Top.new if @untyped_params
+          raise missing_contract(param)
         end
 
         private def missing_contract(param : ParamNode) : Unsupported
@@ -245,7 +258,7 @@ module Tartan
           symbol = callee(node, receiver)
           contract = "#{symbol}(#{entry.params.join(", ")}) -> #{type.normalize.to_lean}"
           proposition = %(Tartan.CallTyping #{symbol.inspect} (#{type.normalize.to_lean}))
-          @hypotheses << IR::Hypothesis.new("crystal", symbol, contract, proposition)
+          @hypotheses << IR::Hypothesis.new(@provider, symbol, contract, proposition)
         end
 
         # Record the call as a `Prop` premise of the generated theorem.  The
@@ -255,7 +268,7 @@ module Tartan
           symbol = callee(node, receiver)
           contract = "#{symbol} -> #{assumed.normalize.to_lean}"
           proposition = %(Tartan.CallTyping #{symbol.inspect} (#{assumed.normalize.to_lean}))
-          @hypotheses << IR::Hypothesis.new("crystal", symbol, contract, proposition)
+          @hypotheses << IR::Hypothesis.new(@provider, symbol, contract, proposition)
         end
 
         # A receiver of type `Top` means the call target was never resolved, so

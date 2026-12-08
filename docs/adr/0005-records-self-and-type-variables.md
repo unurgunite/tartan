@@ -22,8 +22,9 @@ The question for this ADR is which of those enter `Ty`, in what shape, and where
 
 - Canonical order: fields are sorted by `Ty.fieldKey`, which is the length-prefixed field name and the type key. The
   encoding is injective, so two records with the same fields in a different order normalize to the same term.
-- Duplicate field names are rejected by the IR validator on the frontend side. Lean keeps them, because a record that
-  never reaches the emitter cannot break a proof, and a validator rule is cheaper than a partial canonical form.
+- Duplicate field names are a frontend error, not a Lean one: Lean keeps them, because a record that never reaches the
+  emitter cannot break a proof, and a validator rule is cheaper than a partial canonical form. The check belongs to the
+  IR validator and lands with the IR record type; the Lean side is the only part implemented so far.
 - Subtyping is one rule, `RecordSubtype`: every field of the target record must be present in the source record with a
   covariant type. That single rule carries both width (the source may have extra fields) and depth (field types may
   narrow).
