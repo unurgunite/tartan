@@ -1,5 +1,6 @@
 require "./ir"
 require "./diagnostics"
+require "./certificate"
 require "./frontends/crystal"
 
 # Runs the soundness corpus.
@@ -70,7 +71,7 @@ module Tartan
         report = begin
           Diagnostics::Verifier.verify(method, lake)
         rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
-          return Outcome.new(name, expected, "refused", ex.message || "emitter limit")
+          return refusal(name, expected, method, ex)
         end
         case report.exit_code
         when 2 then return Outcome.new(name, expected, "error", report.to_text)
@@ -80,6 +81,14 @@ module Tartan
       end
       return Outcome.new(name, expected, "proven", "#{proven} proven") if refuted.empty?
       Outcome.new(name, expected, "unproven", "refuted: #{refuted.join(", ")}")
+    end
+
+    # A false obligation is a refutation; a pair the emitter cannot prove is a limit.
+    private def refusal(name : String, expected : String, method : IR::Method, ex : Exception) : Outcome
+      if Certificate.refutable?(method.body.static_type, method.return_type)
+        return Outcome.new(name, expected, "refuted", "the inferred type is not below the declared type")
+      end
+      Outcome.new(name, expected, "refused", ex.message || "emitter limit")
     end
 
     private def expected_verdict(source : String) : String
