@@ -167,7 +167,8 @@ jobs:
         run: ./scripts/build_prism.sh
 
       - name: Point Crystal at libprism
-        run: echo "CRYSTAL_LIBRARY_PATH=${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
       - name: Set up Lean
         uses: leanprover/lean-action@v1
@@ -225,7 +226,8 @@ jobs:
         run: ./scripts/build_prism.sh
 
       - name: Point Crystal at libprism
-        run: echo "CRYSTAL_LIBRARY_PATH=${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
       - name: Set up Lean
         uses: leanprover/lean-action@v1

@@ -39,7 +39,8 @@ runs:
 
     - name: Point Crystal at libprism
       shell: bash
-      run: echo "CRYSTAL_LIBRARY_PATH=${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+      # Appended to Crystal's own default, which a bare value would replace.
+      run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
     - name: Check formatting
       shell: bash

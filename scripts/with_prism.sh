@@ -14,7 +14,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VERSION="${PRISM_VERSION:-2.2.0}"
 LIB="$ROOT/.cache/prism/$VERSION/lib"
 
-CRYSTAL_LIBRARY_PATH="$LIB${CRYSTAL_LIBRARY_PATH:+:$CRYSTAL_LIBRARY_PATH}"
+# Crystal treats a bare CRYSTAL_LIBRARY_PATH as the whole search path, so the
+# default is kept and the prism build is appended to it.
+DEFAULT=$(crystal env CRYSTAL_LIBRARY_PATH 2>/dev/null || true)
+CRYSTAL_LIBRARY_PATH="$LIB${DEFAULT:+:$DEFAULT}${CRYSTAL_LIBRARY_PATH:+:$CRYSTAL_LIBRARY_PATH}"
 export CRYSTAL_LIBRARY_PATH
 
 exec "$@"
