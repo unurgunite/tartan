@@ -1,0 +1,100 @@
+require "../spec_helper"
+
+private def batch_proven_method(name : String, owner : String) : Tartan::IR::Method
+  Tartan::IR::Method.new(
+    name,
+    [] of Tartan::IR::Parameter,
+    Tartan::IR::Type::StringTy.new,
+    Tartan::IR::Literal.new("x"),
+    owner: owner,
+  )
+end
+
+private def batch_refuted_method : Tartan::IR::Method
+  Tartan::IR::Method.new(
+    "wrong",
+    [] of Tartan::IR::Parameter,
+    Tartan::IR::Type::StringTy.new,
+    Tartan::IR::Literal.new(1),
+    owner: "Bad",
+  )
+end
+
+private def lean_available? : Bool
+  !Process.find_executable("lake").nil?
+end
+
+describe Tartan::Backends::Lean4::BatchEmitter do
+  it "keeps two same-named methods apart in one module" do
+    batch = Tartan::Backends::Lean4::BatchEmitter.new([
+      batch_proven_method("label", "A"),
+      batch_proven_method("label", "B"),
+    ])
+
+    batch.items.map(&.namespace).should eq(["Tartan.Batch.M0", "Tartan.Batch.M1"])
+    batch.source.lines.count(&.starts_with?("namespace ")).should eq(2)
+    batch.source.lines.count(&.starts_with?("import ")).should eq(2)
+  end
+
+  it "imports Hypotheses once when any method has a premise" do
+    hypothesis = Tartan::IR::Hypothesis.new("crystal", "String#frob", "String", "True")
+    conditional = Tartan::IR::Method.new(
+      "frob",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::StringTy.new,
+      Tartan::IR::Literal.new("x"),
+      hypotheses: [hypothesis],
+    )
+    batch = Tartan::Backends::Lean4::BatchEmitter.new([batch_proven_method("label", "A"), conditional])
+
+    batch.source.lines.count(&.starts_with?("import Tartan.Hypotheses")).should eq(1)
+    batch.source.should contain("(_h1 : True)")
+  end
+
+  it "compiles as one Lean module" do
+    pending!("lake is not on PATH") unless lean_available?
+    batch = Tartan::Backends::Lean4::BatchEmitter.new([
+      batch_proven_method("label", "A"),
+      batch_proven_method("label", "B"),
+    ])
+
+    Tartan::Diagnostics::LeanRunner.run("lake", write_batch(batch.source), tartan_lean_dir).success?.should be_true
+  end
+end
+
+describe Tartan::Coverage::BatchVerifier do
+  it "gives the same verdicts as one run per method after a failed batch" do
+    pending!("lake is not on PATH") unless lean_available?
+    methods = [batch_proven_method("label", "A"), batch_refuted_method]
+    verifier = Tartan::Coverage::BatchVerifier.new("lake")
+
+    entries = verifier.verify("sample.cr", methods, [] of Tartan::IR::CutoffEvent)
+
+    entries.map { |entry| {entry.symbol, entry.verdict} }.should eq([
+      {"A#label", "proven"},
+      {"Bad#wrong", "refuted"},
+    ])
+  end
+
+  it "keeps a cutoff the frontend recorded" do
+    pending!("lake is not on PATH") unless lean_available?
+    cutoff = Tartan::IR::CutoffEvent.new(Tartan::IR::CutoffReason::UnsupportedSyntax, "A#each", "blocks")
+    verifier = Tartan::Coverage::BatchVerifier.new("lake")
+
+    entries = verifier.verify("sample.cr", [] of Tartan::IR::Method, [cutoff])
+
+    entries.size.should eq(1)
+    entries.first.verdict.should eq("cutoff")
+    entries.first.cutoff_reason.should eq("cutoff.unsupported_syntax")
+  end
+end
+
+private def write_batch(source : String) : String
+  path = File.join(Dir.tempdir, "tartan-batch-#{Process.pid}-#{Random.rand(1_000_000)}.lean")
+  File.write(path, source)
+  path
+end
+
+private def tartan_lean_dir : String
+  File.join(Dir.current, "lean")
+end

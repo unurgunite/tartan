@@ -9,9 +9,10 @@ require "./frontends/crystal"
 
 module Tartan
   module CLI
-    EXIT_OK      = 0
-    EXIT_REFUTED = 1
-    EXIT_ERROR   = 2
+    EXIT_OK       = 0
+    EXIT_REFUTED  = 1
+    EXIT_ERROR    = 2
+    EXIT_COVERAGE = 4
     # Undischarged premises under `--strict` or above `--max-hypotheses`.
     EXIT_UNPROVEN_ASSUMPTIONS = 3
 
@@ -99,17 +100,28 @@ module Tartan
     end
 
     COVERAGE_USAGE = <<-TEXT
-      Usage: tartan coverage <file.cr> [options]
+      Usage: tartan coverage <path>... [options]
 
-      Translate a Crystal source file and report how many methods are proven,
-      conditional, refuted or cut off, grouped by cutoff reason.
+      Translate and prove every method under the given files or directories, and
+      report how they split between proven, conditional, refuted and cut off.  A
+      file is proved with one Lean run; if that run fails, its methods are proved
+      one by one so every diagnostic lands on the method it belongs to.
 
       Options:
-        --format FORMAT   text or json (default: text)
-        -h, --help        Show this help
+        --format FORMAT              text or json (default: text)
+        --write-baseline PATH        Store the report as the baseline to compare against
+        --baseline PATH              Fail when the run is worse than the baseline
+        --min-effective-ratio R      Fail when (proven + conditional) / total is below R
+        --max-refuted N              Fail when more than N methods are refuted
+        --timeout SECONDS            Wall-clock cap for one Lean run (default: 120 for a
+                                     file, 60 for a single method)
+        -h, --help                   Show this help
 
-      The report exits 0 when it was produced.  Parse, IO and internal errors
-      exit 2.
+      The report and the baseline are the same JSON document (schema 3), so
+      --write-baseline stores exactly what --format json prints.
+
+      Exits 0 when the run met every gate, 2 on a parse, IO or toolchain error and
+      4 when a coverage gate failed.  A refuted method alone is not a gate.
       TEXT
 
     DEFAULT_CORPUS_DIR = "corpus/crystal"
@@ -129,8 +141,13 @@ module Tartan
 
     # Parsed options for the `coverage` command.
     class CoverageOptions
-      property input : String?
+      property inputs = [] of String
       property format : String = "text"
+      property baseline_path : String?
+      property write_baseline_path : String?
+      property min_effective_ratio : Float64?
+      property max_refuted : Int32?
+      property timeout : Float64?
     end
 
     CERT_USAGE = <<-TEXT
@@ -414,30 +431,142 @@ module Tartan
         when "--help", "-h"
           output.print COVERAGE_USAGE
           return EXIT_OK
-        when "--format"
+        when "--format", "--write-baseline", "--baseline", "--min-effective-ratio", "--max-refuted", "--timeout"
           index += 1
-          return coverage_error(error, "--format requires a value") if index >= args.size
-          options.format = args[index]
+          return coverage_error(error, "#{arg} requires a value") if index >= args.size
+          code = coverage_option(arg, args[index], options, error)
+          return code if code
         else
           return coverage_error(error, "unknown option #{arg}") if arg.starts_with?('-')
-          return coverage_error(error, "expected one input path") if options.input
-          options.input = arg
+          options.inputs << arg
         end
         index += 1
       end
       run_coverage(options, output, error)
     end
 
+    private def self.coverage_option(arg : String, value : String, options : CoverageOptions, error : IO) : Int32?
+      case arg
+      when "--format"
+        options.format = value
+      when "--write-baseline"
+        options.write_baseline_path = value
+      when "--baseline"
+        options.baseline_path = value
+      when "--min-effective-ratio"
+        options.min_effective_ratio = value.to_f? || coverage_number(error, arg, value)
+      when "--max-refuted"
+        options.max_refuted = value.to_i? || coverage_number(error, arg, value)
+      when "--timeout"
+        options.timeout = value.to_f? || coverage_number(error, arg, value)
+      end
+      nil
+    end
+
+    private def self.coverage_number(error : IO, option : String, value : String) : Nil
+      coverage_error(error, "#{option} requires a number, got #{value}")
+    end
+
     private def self.run_coverage(options : CoverageOptions, output : IO, error : IO) : Int32
-      input = options.input
-      return coverage_error(error, "missing input path") unless input
+      return coverage_error(error, "missing input path") if options.inputs.empty?
       format = options.format
       return coverage_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
-      report = Coverage::Report.for(Frontends::Crystal::Frontend.translate_file(input))
-      output.puts(format == "json" ? report.to_json : report.to_text(input))
-      EXIT_OK
+
+      lake = Process.find_executable("lake")
+      return coverage_error(error, "lake not found on PATH") unless lake
+
+      files = expansion(options.inputs)
+      return coverage_error(error, "no .cr files found") if files.empty?
+
+      report = coverage_report(files, lake, Coverage::Timeouts.of(options.timeout))
+
+      if path = options.write_baseline_path
+        write_baseline(path, report, output)
+        return EXIT_OK
+      end
+
+      output.puts(format == "json" ? report.to_json : report.to_text(options.inputs.join(" ")))
+      coverage_gate(options, report, error)
     rescue ex
       coverage_error(error, frontend_failure(ex))
+    end
+
+    # Translates and proves every file, then folds the verdicts into one report.
+    private def self.coverage_report(files : Array(String), lake : String, timeouts : Coverage::Timeouts) : Coverage::Report
+      entries = [] of Coverage::Entry
+      events = [] of IR::CutoffEvent
+      file_events = [] of IR::CutoffEvent
+      verifier = Coverage::BatchVerifier.new(lake)
+      files.each do |file|
+        label = coverage_label(file)
+        result = Frontends::Crystal::Frontend.translate_file(file)
+        entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
+        events.concat(result.cutoffs)
+        file_events.concat(result.file_cutoffs)
+      end
+      Coverage::Report.new(entries, events, file_events)
+    end
+
+    private def self.write_baseline(path : String, report : Coverage::Report, output : IO) : Nil
+      directory = File.dirname(path)
+      Dir.mkdir_p(directory) unless directory.empty? || Dir.exists?(directory)
+      File.write(path, report.to_pretty_json + "\n")
+      output.puts "Wrote coverage baseline to #{path}"
+    end
+
+    # Every input path becomes one label per file: directories expand, files are
+    # kept as given.  Paths are relative to the working directory so a baseline
+    # is portable and diffable.
+    private def self.expansion(inputs : Array(String)) : Array(String)
+      inputs.flat_map do |input|
+        if File.directory?(input)
+          Dir.glob(File.join(input, "**", "*.cr"))
+        elsif File.file?(input)
+          [input]
+        else
+          [] of String
+        end
+      end.sort!
+    end
+
+    private def self.coverage_label(file : String) : String
+      root = Dir.current
+      file.starts_with?(root + "/") ? file[(root.size + 1)..] : file
+    end
+
+    private def self.coverage_gate(options : CoverageOptions, report : Coverage::Report, error : IO) : Int32
+      failed = coverage_thresholds(options, report, error)
+      if path = options.baseline_path
+        return coverage_error(error, "baseline file not found: #{path}") unless File.exists?(path)
+        failed = coverage_baseline(path, report, error) || failed
+      end
+      failed ? EXIT_COVERAGE : EXIT_OK
+    end
+
+    private def self.coverage_thresholds(options : CoverageOptions, report : Coverage::Report, error : IO) : Bool
+      failed = false
+      if max = options.max_refuted
+        if report.refuted > max
+          error.puts "tartan coverage: #{report.refuted} refuted methods exceed --max-refuted #{max}"
+          failed = true
+        end
+      end
+      if min = options.min_effective_ratio
+        if report.effective_proven_ratio + 1e-6 < min
+          error.puts "tartan coverage: effective ratio #{report.effective_proven_ratio} is below --min-effective-ratio #{min}"
+          failed = true
+        end
+      end
+      failed
+    end
+
+    private def self.coverage_baseline(path : String, report : Coverage::Report, error : IO) : Bool
+      diff = Coverage::Differ.compare(Coverage::Report.from_json(File.read(path)), report)
+      diff.notes.each { |note| error.puts "tartan coverage: note: #{note}" }
+      return false if diff.passed?
+      error.puts "tartan coverage: regression against #{path}"
+      diff.regressions.each { |regression| error.puts "  #{regression}" }
+      true
     end
 
     private def self.coverage_error(error : IO, message : String) : Int32

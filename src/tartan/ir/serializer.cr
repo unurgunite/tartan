@@ -19,6 +19,7 @@ module Tartan
           JSON.build(io) do |json|
             json.object do
               json.field "name", method.name
+              write_owner(json, method)
               json.field "id", method_id(method)
               write_method_fields(json, method)
             end
@@ -31,6 +32,7 @@ module Tartan
           JSON.build(io) do |json|
             json.object do
               json.field "name", method.name
+              write_owner(json, method)
               write_method_fields(json, method)
             end
           end
@@ -52,7 +54,9 @@ module Tartan
         purity = object["purity"]?.try { |value| Purity.from_json_token(value.as_s) }
         span = object["span"]?.try { |value| parse_span(value) }
         hypotheses = object["hypotheses"]?.try { |value| parse_hypotheses(value) } || [] of Hypothesis
-        method = Method.new(name, params, return_type, body, purity, span, hypotheses)
+        owner = object["owner"]?.try(&.as_s)
+        class_method = object["class_method"]?.try(&.as_bool) || false
+        method = Method.new(name, params, return_type, body, purity, span, hypotheses, owner, class_method)
 
         if id = object["id"]?
           unless id.as_s == method_id(method)
@@ -83,6 +87,15 @@ module Tartan
           end
         end
         write_span_field(json, method.span)
+      end
+
+      # `class_method` is written whenever `owner` is, so the payload stays
+      # canonical: a method without an owner has neither field.
+      private def write_owner(json : JSON::Builder, method : Method) : Nil
+        owner = method.owner
+        return unless owner
+        json.field "owner", owner
+        json.field "class_method", method.class_method?
       end
 
       private def write_hypothesis(json : JSON::Builder, hypothesis : Hypothesis) : Nil

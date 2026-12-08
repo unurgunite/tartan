@@ -30,8 +30,9 @@ module Tartan
         lake : String,
         workspace : String = project_dir,
         lean : String? = nil,
+        timeout : Time::Span? = nil,
       ) : Report
-        verify_detailed(method, lake, workspace, lean).report
+        verify_detailed(method, lake, workspace, lean, timeout: timeout).report
       end
 
       # The same run, with the compiler output kept.  `probe` is appended after
@@ -42,6 +43,7 @@ module Tartan
         workspace : String = project_dir,
         lean : String? = nil,
         probe : String = "",
+        timeout : Time::Span? = nil,
       ) : Outcome
         lean ||= Backends::Lean4::Emitter.new.emit(method)
         hypotheses = method.hypotheses
@@ -49,7 +51,7 @@ module Tartan
           file.print lean
           file.print probe
           file.flush
-          result = LeanRunner.run(lake, file.path, workspace)
+          result = LeanRunner.run(lake, file.path, workspace, timeout)
           return Outcome.new(report_for(result, method, file.path, hypotheses), result)
         end
         raise IO::Error.new("could not write a temporary Lean module")

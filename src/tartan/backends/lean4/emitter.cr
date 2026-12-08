@@ -60,6 +60,19 @@ module Tartan
           emit_with(method, "Tartan.subtype_refl _", refuted: true)
         end
 
+        # Emits one method inside its own namespace, without a module header and
+        # without imports.  A batch module hoists the imports once and calls
+        # this for every method in the file, so one Lean run checks them all.
+        def emit_namespaced(io : IO, method : IR::Method, namespace : String) : Nil
+          inferred = method.body.static_type.normalize
+          declared = method.return_type.normalize
+          name = lean_ident(method.name)
+          io << "namespace " << namespace << "\n\n"
+          write_definition(io, name, method, inferred)
+          write_theorem(io, method, proof_for(inferred, declared, name))
+          io << "end " << namespace << "\n"
+        end
+
         private def emit_with(method : IR::Method, proof : String?, refuted : Bool) : String
           inferred = method.body.static_type.normalize
           declared = method.return_type.normalize

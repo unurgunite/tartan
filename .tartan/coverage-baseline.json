@@ -1,0 +1,86 @@
+{
+  "schema_version": 3,
+  "summary": {
+    "total_methods": 9,
+    "proven": 5,
+    "conditional": 0,
+    "refuted": 2,
+    "cutoff": 2,
+    "unproven_hypotheses_total": 0,
+    "proven_ratio": 0.5556,
+    "effective_proven_ratio": 0.5556,
+    "cutoffs_by_reason": {
+      "cutoff.dynamic_dispatch": 0,
+      "cutoff.external_dependency": 0,
+      "cutoff.metaprogramming": 0,
+      "cutoff.missing_contract": 1,
+      "cutoff.search_limit_exceeded": 0,
+      "cutoff.unsupported_syntax": 1
+    }
+  },
+  "methods": [
+    {
+      "file": "corpus/crystal/cutoff_block.cr",
+      "symbol": "collect",
+      "verdict": "cutoff",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": "cutoff.unsupported_syntax"
+    },
+    {
+      "file": "corpus/crystal/cutoff_untyped.cr",
+      "symbol": "echo",
+      "verdict": "cutoff",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": "cutoff.missing_contract"
+    },
+    {
+      "file": "corpus/crystal/proven_nil.cr",
+      "symbol": "label",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/crystal/proven_refl.cr",
+      "symbol": "refl",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/crystal/proven_widen.cr",
+      "symbol": "widen",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/crystal/unproven_narrow.cr",
+      "symbol": "narrow",
+      "verdict": "refuted",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/crystal/unproven_return.cr",
+      "symbol": "wrong",
+      "verdict": "refuted",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "samples/crystal/demo.cr",
+      "symbol": "Demo#counter",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "samples/crystal/demo.cr",
+      "symbol": "Demo#label",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    }
+  ]
+}

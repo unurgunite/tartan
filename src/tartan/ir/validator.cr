@@ -20,6 +20,9 @@ module Tartan
       def validate : Array(String)
         reset
         @errors << "method name must not be empty" if @method.name.empty?
+        if owner = @method.owner
+          @errors << "method owner must not be empty" if owner.empty?
+        end
         validate_params
         validate_hypotheses
         collect_bindings(@method.body)

@@ -19,11 +19,27 @@ module Tartan
     module LeanRunner
       extend self
 
-      def run(lake : String, path : String, chdir : String) : LeanResult
+      def run(lake : String, path : String, chdir : String, timeout : Time::Span? = nil) : LeanResult
         output = IO::Memory.new
         error = IO::Memory.new
-        status = Process.run(lake, ["env", "lean", path], output: output, error: error, chdir: chdir)
+        process = Process.new(lake, ["env", "lean", path], output: output, error: error, chdir: chdir)
+        status = wait(process, timeout)
         LeanResult.new(output.to_s, error.to_s, status.success?, status.exit_code)
+      end
+
+      # A hung tactic must not hang the run, so the wait has a deadline and the
+      # process is killed when it passes.
+      private def wait(process : Process, timeout : Time::Span?) : Process::Status
+        return process.wait unless timeout
+        channel = Channel(Process::Status).new(1)
+        spawn { channel.send(process.wait) }
+        select
+        when status = channel.receive
+          status
+        when timeout(timeout)
+          process.signal(Signal::KILL)
+          process.wait
+        end
       end
     end
   end

@@ -55,17 +55,18 @@ module Tartan
         ) : Result
           tree = Adapter.parse(source, file)
           table = SymbolTable.build(tree)
-          defs = [] of DefNode
+          defs = [] of Tuple(DefNode, String?)
           file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
-          defs.each { |node| translate_def(node, table, file, contracts, methods, cutoffs) }
+          defs.each { |node, owner| translate_def(node, owner, table, file, contracts, methods, cutoffs) }
           Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size)
         end
 
         private def translate_def(
           node : DefNode,
+          owner : String?,
           table : SymbolTable,
           file : String,
           contracts : Contracts::Registry,
@@ -73,29 +74,39 @@ module Tartan
           cutoffs : Array(IR::CutoffEvent),
         ) : Nil
           translator = Translator.new(table, file, contracts)
-          methods << translator.translate(node)
+          methods << translator.translate(node, owner)
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
         rescue ex : Unsupported
           cutoffs << IR::CutoffEvent.new(ex.reason, node.name, ex.detail, ex.span || node.span)
         end
 
-        private def contracted(defs : Array(DefNode)) : Int32
-          defs.count { |node| !node.return_type.nil? }
+        private def contracted(defs : Array(Tuple(DefNode, String?))) : Int32
+          defs.count { |node, _owner| !node.return_type.nil? }
         end
 
-        private def each_def(node : Node?, collected : Array(DefNode), cutoffs : Array(IR::CutoffEvent)) : Nil
+        private def each_def(
+          node : Node?,
+          collected : Array(Tuple(DefNode, String?)),
+          cutoffs : Array(IR::CutoffEvent),
+          owner : String? = nil,
+        ) : Nil
           case node
           when Nil
             nil
           when ModuleNode, ClassNode
-            each_def(node.body, collected, cutoffs)
+            each_def(node.body, collected, cutoffs, qualify(owner, node.name))
           when SeqNode
-            node.nodes.each { |child| each_def(child, collected, cutoffs) }
+            node.nodes.each { |child| each_def(child, collected, cutoffs, owner) }
           when DefNode
-            collected << node
+            collected << {node, owner}
           when UnsupportedNode
             cutoffs << IR::CutoffEvent.new(node.reason, FILE_SYMBOL, node.detail, node.span)
           end
+        end
+
+        # `Outer::Inner` for a nested type, the bare name at the top level.
+        private def qualify(owner : String?, name : String) : String
+          owner ? "#{owner}::#{name}" : name
         end
       end
     end
