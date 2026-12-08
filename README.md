@@ -233,11 +233,14 @@ of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reac
 supported subset are reported as cutoffs on stderr and make the command exit `2`, because an unchecked obligation is
 not a refutation.
 
-`tartan coverage` translates a Crystal file and reports how its methods split between proven, conditional, refuted and
-cut off, with the cutoffs grouped by reason. Every method in the file is counted once, so the report diffs cleanly
-between runs and a coverage regression fails CI the same way a proof regression does. The report schema lives in
-[COVERAGE.md](COVERAGE.md). Today the frontend fills only the
-cutoff bucket because `tartan verify` proves one method at a time.
+`tartan coverage path...` translates and proves every method under the given files or directories, and reports how they
+split between proven, conditional, refuted and cut off. A file is proved with one Lean run, every method in its own
+namespace; if that run fails, the file is re-proved method by method so a single broken method cannot hide its
+neighbours' diagnostics. Every method is counted once, so the report diffs cleanly between runs.
+
+`--baseline .tartan/coverage-baseline.json` compares the run with the checked-in baseline and exits `4` on a regression;
+`--write-baseline` refreshes it. The report and the baseline are the same document. The schema lives in
+[COVERAGE.md](COVERAGE.md).
 
 `tartan corpus` translates every file under `corpus/crystal`, proves each method through Lean, and compares the result
 with the `# expect: <verdict>` line at the top of the file. It exits `0` when every file matches and `1` when one does
@@ -261,6 +264,7 @@ The report carries a four-valued verdict. `proven` means every obligation holds 
 - `1`: type soundness violation
 - `2`: execution, parse, or toolchain error
 - `3`: undischarged premises under `--strict`, `--deny-assumptions` or `--max-hypotheses`
+- `4`: a coverage gate failed (see [COVERAGE.md](COVERAGE.md))
 
 ## Diagnostics
 

@@ -43,16 +43,16 @@ The six reasons classify causes, not symptoms. A construct that the language wou
 that only exists at compile time is reported as `cutoff.metaprogramming`. If a site cannot be assigned to one of the six
 without inventing a reason, that is a signal that the taxonomy is wrong, not that the site needs a seventh string.
 
-### Coverage is part of the verify report
+### Coverage is its own versioned document
 
-`tartan verify --format json` gains a deterministic `coverage` object under report schema version 2:
+`tartan coverage` produces one deterministic document, report schema version 3, and the baseline stored in the repo is
+the same document:
 
 ```json
 {
-  "version": 2,
-  "coverage": {
+  "schema_version": 3,
+  "summary": {
     "total_methods": 42,
-    "contracted_methods": 36,
     "proven": 31,
     "conditional": 6,
     "refuted": 1,
@@ -69,9 +69,15 @@ without inventing a reason, that is a signal that the taxonomy is wrong, not tha
       "cutoff.unsupported_syntax": 2
     }
   },
-  "diagnostics": []
+  "methods": [
+    {"file":"src/a.cr","symbol":"A#f","verdict":"proven","unproven_hypotheses":0,"cutoff_reason":null}
+  ]
 }
 ```
+
+The `methods` list is the reason the format earns its keep: a diff shows which method moved from proven to conditional,
+not just that a number changed. `symbol` carries the owner, so two classes that define the same method name cannot
+collapse into one entry.
 
 Two ratios, because they answer different questions:
 
@@ -79,19 +85,29 @@ Two ratios, because they answer different questions:
 - `effective_proven_ratio` is `(proven + conditional) / total_methods`, the share of methods that are verified under
   named assumptions.
 
-`total_methods` counts every `def` in scope, including private methods and methods without any contract, minus whatever
-`--exclude` and `--exclude-file` remove. Counting unannotated methods in the denominator is deliberate: a method with no
-contract shows up as `cutoff.missing_contract`, so the absence of annotations is visible in the ratio instead of
-quietly shrinking the sample. `contracted_methods` is reported for reference only and never replaces the denominator.
+`total_methods` counts every `def` in scope, including private methods and methods without any contract. Counting
+unannotated methods in the denominator is deliberate: a method with no contract shows up as
+`cutoff.missing_contract`, so the absence of annotations is visible in the ratio instead of quietly shrinking the
+sample.
 
-`cutoffs_by_reason` always prints all six keys in alphabetical order, including zeros, so a line-by-line diff between
-two reports shows only real movement.
+`cutoffs_by_reason` always prints all six keys, including zeros, so a line-by-line diff shows only real movement.
 
-### CI treats coverage as a gate
+A file is proved with one Lean run: every method sits in its own namespace inside one module. If that run fails, the
+file is re-run method by method, so a single broken method cannot take its neighbours' diagnostics with it. The verdicts
+are identical either way, which is what makes the fast path optional rather than a second semantics.
 
-Verification runs compare the current report with a baseline and fail on a drop in `proven` or `effective_proven_ratio`
-and on a rise in `unproven_hypotheses_total`. A coverage regression is as serious as a failing proof, because it means
-the tool quietly stopped checking something.
+### CI treats coverage as a gate, over the shared methods
+
+A run compares itself with a checked-in baseline and fails on a confidence drop for an existing method, on a proven
+method that disappeared, on a new refuted method, and on a rise in `unproven_hypotheses_total`.
+
+The ratios are compared **over the methods both runs have**. A project-wide ratio punishes new work: adding a file of
+cutoffs lowers `proven_ratio` even though nothing regressed, and a gate that fails on new code teaches people to stop
+adding code. A new method is held only to the rules a single method can fail on: it may be cut off, it may not be
+refuted.
+
+A coverage-gate failure exits `4`, not `1`. `1` means a refuted obligation; a coverage regression is a different
+statement about a different thing.
 
 ## Consequences
 
@@ -103,7 +119,7 @@ Positive:
 
 Negative:
 
-- report schema version moves from 1 to 2, so consumers of the v1 report need a migration note;
+- report schema version moved from 1 to 2 and then to 3, so consumers of the older reports need a migration note;
 - the denominator includes unannotated and private methods, so early numbers on real codebases will look low until the
   contract manifests and the frontend cover more ground;
 - every cutoff site in the frontend has to name a reason, which is a real edit across the translator;

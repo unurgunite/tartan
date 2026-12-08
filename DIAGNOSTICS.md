@@ -106,6 +106,7 @@ branch produced this obligation" when Lean only names a line of generated code.
 - `1`: the obligation is refuted, by a rejected proof or by two different primitive types.
 - `2`: TARTAN could not run the check at all: parse, toolchain, IO, internal, or emitter limitation.
 - `3`: premises were left open and a strict flag asked for a failure.
+- `4`: a coverage gate failed. `tartan coverage` owns this code; the verdict codes above are unchanged.
 
 `--strict` and `--deny-assumptions` turn any open premise into exit code `3`. `--max-hypotheses N` exits `3` when more
 than `N` premises stay open, so a project can ratchet the number down as contracts are filled in.

@@ -180,6 +180,51 @@ jobs:
           ./bin/tartan cert "$RUNNER_TEMP/method.json" --cert-dir "$RUNNER_TEMP/certs"
           ./bin/tartan cert --check "$RUNNER_TEMP/certs/$(ls "$RUNNER_TEMP/certs")"
 
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Set up Lean
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: true
+          test: false
+          lint: false
+          axiom-audit: false
+          use-github-cache: true
+
+      - name: Build tartan
+        run: shards build tartan
+
+      - name: Check coverage against the baseline
+        run: ./bin/tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json
+
+      # Informational: TARTAN's own source exercises the frontend on real code,
+      # and the number is interesting even when it is low.
+      - name: Report coverage on TARTAN itself
+        continue-on-error: true
+        run: ./bin/tartan coverage src
+
   versions:
     name: Versions
     runs-on: ubuntu-latest
@@ -219,6 +264,7 @@ jobs:
       - crystal
       - lean
       - corpus
+      - coverage
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -227,4 +273,5 @@ jobs:
           test "${{ needs.crystal.result }}" = "success"
           test "${{ needs.lean.result }}" = "success"
           test "${{ needs.corpus.result }}" = "success"
+          test "${{ needs.coverage.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"
