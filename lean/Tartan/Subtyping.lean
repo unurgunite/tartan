@@ -55,6 +55,9 @@ mutual
         SubtypeList params' params →
         Subtype ret ret' →
         Subtype (.proc params ret) (.proc params' ret')
+    | record : ∀ {fields fields'},
+        RecordSubtype fields fields' →
+        Subtype (.record fields) (.record fields')
     | trans : ∀ {a b c}, Subtype a b → Subtype b c → Subtype a c
 
   /-- Pointwise subtyping for type-argument / tuple-element / parameter lists. -/
@@ -64,6 +67,17 @@ mutual
         Subtype head head' →
         SubtypeList tail tail' →
         SubtypeList (head :: tail) (head' :: tail')
+
+  /-- Record subtyping: every field of the target record is present in the source record with a
+  subtype. This is width (the source may carry extra fields) and depth (field types are covariant) in
+  one rule. -/
+  inductive RecordSubtype : List (String × Ty) → List (String × Ty) → Prop where
+    | nil : ∀ fields, RecordSubtype fields []
+    | cons : ∀ {name t t' rest fields},
+        (name, t) ∈ fields →
+        Subtype t t' →
+        RecordSubtype fields rest →
+        RecordSubtype fields ((name, t') :: rest)
 end
 
 namespace Subtype
@@ -84,11 +98,24 @@ mutual
     | .inter _ => .inter_intro (fun _ hm => .inter_elim hm)
     | .tuple elems => .tuple (reflList elems)
     | .proc params ret => .proc (reflList params) (refl ret)
+    | .record fields => .record (reflFields fields)
 
   /-- Pointwise list subtyping is reflexive. -/
   theorem reflList : ∀ xs : List Ty, SubtypeList xs xs
     | [] => .nil
     | x :: xs => .cons (refl x) (reflList xs)
+
+  /-- A record subtype whose fields are all present in the source with reflexive field types. -/
+  theorem reflFieldsAux : ∀ {fs gs : List (String × Ty)}, (∀ f ∈ gs, f ∈ fs) →
+      RecordSubtype fs gs
+    | fs, [], _ => .nil fs
+    | fs, (name, t) :: rest, h =>
+        .cons (h _ (by simp)) (refl t)
+          (reflFieldsAux (fs := fs) (fun f hf => h f (by simp [hf])))
+
+  /-- Record subtyping is reflexive: every field of a record is present in it. -/
+  theorem reflFields (fs : List (String × Ty)) : RecordSubtype fs fs :=
+    reflFieldsAux (fun _ hf => hf)
 
   /-- Pointwise list subtyping is transitive. -/
   theorem transList {xs ys zs : List Ty} :
@@ -123,5 +150,36 @@ theorem subtype_trans {a b c : Ty} (h1 : Subtype a b) (h2 : Subtype b c) :
 theorem subtypeList_trans {xs ys zs : List Ty}
     (h1 : SubtypeList xs ys) (h2 : SubtypeList ys zs) : SubtypeList xs zs :=
   Subtype.transList h1 h2
+
+/-- Subtyping relative to a caller supplied inheritance relation.
+
+The relation is not hardcoded: the rule for nominal types reads whatever `inherits` the caller passes,
+so the frontend can supply the class hierarchy it parsed. Everything structural still comes from
+`Subtype` through `lift`. -/
+inductive SubtypeWith (inherits : String → String → Prop) : Ty → Ty → Prop where
+  /-- Every structural subtype is a subtype for any inheritance relation. -/
+  | lift : ∀ {a b : Ty}, Subtype a b → SubtypeWith inherits a b
+  /-- A declared inheritance edge makes the child's nominal type a subtype of the parent's. -/
+  | inherits : ∀ {name name' args}, inherits name name' →
+      SubtypeWith inherits (.nominal name args) (.nominal name' args)
+  /-- `SubtypeWith` is closed under transitivity. -/
+  | trans : ∀ {a b c : Ty}, SubtypeWith inherits a b → SubtypeWith inherits b c →
+      SubtypeWith inherits a c
+
+/-- Every structural subtype is a subtype for any inheritance relation. -/
+theorem subtypeWith_of_subtype {inherits : String → String → Prop} {a b : Ty}
+    (h : Subtype a b) : SubtypeWith inherits a b :=
+  .lift h
+
+/-- Subtyping relative to an inheritance relation is reflexive. -/
+theorem subtypeWith_refl (inherits : String → String → Prop) (t : Ty) :
+    SubtypeWith inherits t t :=
+  .lift (subtype_refl t)
+
+/-- Subtyping relative to an inheritance relation is transitive. -/
+theorem subtypeWith_trans {inherits : String → String → Prop} {a b c : Ty}
+    (h1 : SubtypeWith inherits a b) (h2 : SubtypeWith inherits b c) :
+    SubtypeWith inherits a c :=
+  .trans h1 h2
 
 end Tartan
