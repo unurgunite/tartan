@@ -11,8 +11,8 @@
 
 TARTAN is a Lean-backed type verification engine for Ruby and Crystal. It translates source code into a canonical
 A-Normal Form IR and compiles verification obligations into Lean 4 theorems checked by Lean's kernel. TARTAN is a
-developer preview; the Crystal frontend is available and the Ruby frontends are planned. See GitHub Releases for the
-current scope and release notes.
+developer preview; the Crystal and Ruby frontends translate a documented subset each and the command line reads
+Crystal. See GitHub Releases for the current scope and release notes.
 
 * [TARTAN](#tartan)
     * [Architecture](#architecture)
@@ -352,6 +352,40 @@ cutoff carries one reason from a closed set: `missing_contract`, `dynamic_dispat
 shape becomes an `Unsupported` cutoff carrying the source span and the node class. `tartan ir` prints every cutoff to
 stderr and exits `2` without claiming a proof; `tartan coverage` counts them by reason instead.
 
+## Ruby frontend
+
+The Ruby frontend parses with prism, the parser that ships inside Ruby 3.4, and reuses the neutral node tree and the
+translator of the Crystal frontend. Only `src/tartan/frontends/ruby/adapter.cr` names prism's node shapes, and prism
+itself is reached through five functions over its serialized tree, so the binding does not follow prism's per-release
+struct layouts.
+
+Ruby has no type annotations, so the frontend makes two different assumptions than the Crystal one:
+
+- A parameter with no contract is `Top`. Nothing is assumed about it, and any call on it stays a cutoff.
+- A method with no declared return type is proved against the type inferred from its body, which is the honest goal for
+  a language where the declaration does not exist.
+
+The supported subset is the same shape as Crystal's, with Ruby spelling:
+
+- Modules and classes, walked for method definitions; `def self.foo` keeps the class-method flag.
+- Methods with required positional parameters only.
+- Integer, float, string, symbol, boolean, and `nil` literals.
+- Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
+- `if` and `unless` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
+- Calls whose receiver type resolves through the primitive contract set.
+
+The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
+extension, and `tartan verify` prints one block per method because a file holds many.
+
+Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or keyword parameters, constant
+references, `and`/`or`, `begin`/`rescue`, and every other node prism can produce. The reason is
+`unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a proof.
+
+Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
+describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
+describe, and a spec fails if the two sets drift apart. Declared types from RBS or Sorbet belong with the contracts
+work, where a type can come from somewhere other than the body.
+
 ## Status
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
@@ -359,15 +393,18 @@ metatheory, normalization soundness, pointwise normalization idempotence, and th
 tactics are in place. `tartan cert` writes and re-checks certificate bundles, and `tartan verify` reports a
 four-valued verdict: a call the frontend cannot resolve becomes a named premise instead of a silent `Top`. The emitter chains rules, so an intersection below a union no longer stops at an execution limit.
 `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source span, and reports a
-versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
-error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
+versioned JSON or text diagnostic with the IR branch trace. A rejection only counts as a refutation when the obligation
+is provably false, that is when the inferred and declared types are different primitives; any other rejection is a limit
+(`tartan.search_limit_exceeded`, exit 2) because the tool, not the code, fell short. Folding keeps one goal block per folded
+error and never folds warnings. Release notes live on GitHub Releases.
 
-The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
-reports the rest as per-method cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
+The Crystal frontend translates a documented subset of Crystal into the canonical IR, reports the rest as per-method
+cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
 stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
 tables in code, so the trusted path keeps no hardcoded heuristics. A call the contract set cannot resolve becomes a
-premise instead of a silent `Top`, so the method is reported as `conditional` rather than `proven`. Ruby frontends are
-not implemented yet.
+premise instead of a silent `Top`, so the method is reported as `conditional` rather than `proven`. The Ruby frontend
+stops at the IR: the command line still reads Crystal, so a Ruby file is translated by the frontend and reaches Lean
+once the command line learns about it.
 
 ## Development
 

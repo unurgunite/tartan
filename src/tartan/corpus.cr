@@ -2,6 +2,7 @@ require "./ir"
 require "./diagnostics"
 require "./certificate"
 require "./frontends/crystal"
+require "./frontends/ruby"
 
 # Runs the soundness corpus.
 #
@@ -41,7 +42,7 @@ module Tartan
 
     # Runs every `.cr` file in `dir`, in name order.
     def run(dir : String) : Array(Outcome)
-      paths = Dir.glob(File.join(dir, "*.cr"))
+      paths = Dir.glob(File.join(dir, "*.{cr,rb}"))
       paths.sort!
       paths.map { |path| run_file(path) }
     end
@@ -51,13 +52,14 @@ module Tartan
       source = File.read(path)
       expected = expected_verdict(source)
       return Outcome.new(name, expected, "error", "no expected verdict declared") if expected.empty?
-      result = Frontends::Crystal::Frontend.translate(source, path)
+      frontend = path.ends_with?(".rb") ? Frontends::Ruby::Frontend : Frontends::Crystal::Frontend
+      result = frontend.translate(source, path)
       return cutoff(name, expected, result) unless result.cutoffs.empty? && result.file_cutoffs.empty?
       return Outcome.new(name, expected, "cutoff", "no methods in scope") if result.methods.empty?
       generate(name, expected, result.methods)
     end
 
-    private def cutoff(name : String, expected : String, result : Frontends::Crystal::Result) : Outcome
+    private def cutoff(name : String, expected : String, result : Frontends::Syntax::Result) : Outcome
       reasons = (result.cutoffs + result.file_cutoffs).map(&.reason.to_token)
       Outcome.new(name, expected, "cutoff", reasons.join(", "))
     end
@@ -74,7 +76,9 @@ module Tartan
           return refusal(name, expected, method, ex)
         end
         case report.exit_code
-        when 2 then return Outcome.new(name, expected, "error", report.to_text)
+        # Exit 2 is a limit, not a judgement: the verifier only reports a
+        # rejection as a refutation when the obligation is provably false.
+        when 2 then return Outcome.new(name, expected, "refused", report.to_text)
         when 1 then refuted << method.name
         else        proven += 1
         end

@@ -60,16 +60,10 @@ module Tartan
     # relates them, so a subtyping obligation between them is false rather than
     # merely unproved. Only this case is treated as a refutation; any other
     # pair the emitter cannot prove stays an execution limit.
+    # The predicate lives on the type algebra so the verifier can use it
+    # without depending on the certificate layer.
     def self.refutable?(inferred : IR::Type, declared : IR::Type) : Bool
-      inf = inferred.normalize
-      dec = declared.normalize
-      primitive?(inf) && primitive?(dec) && inf.to_lean != dec.to_lean
-    end
-
-    private def self.primitive?(type : IR::Type) : Bool
-      type.is_a?(IR::Type::NilTy) || type.is_a?(IR::Type::BoolTy) ||
-        type.is_a?(IR::Type::IntTy) || type.is_a?(IR::Type::FloatTy) ||
-        type.is_a?(IR::Type::StringTy) || type.is_a?(IR::Type::SymbolTy)
+      IR::Type.refutable?(inferred, declared)
     end
 
     # Verifies a method and returns the report together with the bundle that

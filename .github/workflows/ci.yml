@@ -184,7 +184,7 @@ jobs:
         run: shards build tartan
 
       - name: Run the soundness corpus
-        run: ./bin/tartan corpus
+        run: ./bin/tartan corpus corpus/crystal && ./bin/tartan corpus corpus/ruby
 
       - name: Certificate round trip
         run: |

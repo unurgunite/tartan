@@ -126,3 +126,13 @@ describe "declarative contracts in the Crystal frontend" do
     )
   end
 end
+
+describe "language contract manifests" do
+  it "keeps the Ruby manifest in step with the Crystal one" do
+    crystal = Tartan::Contracts::Loader.load("contracts/crystal/core.json")
+    ruby = Tartan::Contracts.ruby
+    ruby.namespace.should eq("ruby")
+    key = ->(entry : Tartan::Contracts::Entry) { "#{entry.receiver}.#{entry.method}/#{entry.arity}" }
+    ruby.entries.map(&key).sort!.should eq(crystal.entries.map(&key).sort!)
+  end
+end

@@ -83,3 +83,27 @@ describe "tartan ir" do
     output.should contain("Usage: tartan ir")
   end
 end
+
+private def with_ir_ruby_source(source : String, &)
+  dir = File.join(Dir.tempdir, "tartan-ir-rb-#{Process.pid}-#{Random.rand(1_000_000)}")
+  path = File.join(dir, "sample.rb")
+  Dir.mkdir(dir)
+  File.write(path, source)
+  yield path
+ensure
+  File.delete(path) if path && File.exists?(path)
+  Dir.delete(dir) if dir && Dir.exists?(dir)
+end
+
+describe "tartan ir on Ruby" do
+  it "translates a Ruby file through the Ruby frontend" do
+    with_ir_ruby_source("class Counter\n  def label\n    1 + 2\n  end\nend") do |path|
+      code, output, error = run_ir_cli([path])
+
+      code.should eq(0)
+      error.should be_empty
+      output.should contain(%("owner":"Counter"))
+      output.should contain(%("return_type":{"kind":"int"}))
+    end
+  end
+end

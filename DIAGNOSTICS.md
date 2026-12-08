@@ -21,8 +21,8 @@ order the frontend recorded them.
 | --- | --- | --- |
 | `proven` | Every obligation holds and nothing was assumed. | 0 |
 | `conditional` | The obligations hold under the listed premises. | 0, or 3 under a strict flag |
-| `refuted` | The obligation is false: Lean rejected an emitted proof, or the inferred and declared types are different primitives. | 1 |
-| `cutoff` | TARTAN could not run the check: parse, toolchain, IO, internal, or an emitter limitation. | 2 |
+| `refuted` | The obligation is false: the inferred and declared types are different primitives, or Lean rejected an emitted proof for such a pair. | 1 |
+| `cutoff` | TARTAN could not run the check: parse, toolchain, IO, internal, an emitter limitation, or a Lean rejection of a module that was expected to hold. | 2 |
 
 A method with at least one open premise is `conditional`. The premise is a `Prop` parameter of the generated theorem
 (`Tartan.CallTyping`), so the assumption is visible in the statement rather than hidden in the trusted base. The
@@ -87,13 +87,14 @@ branch produced this obligation" when Lean only names a line of generated code.
 
 | Code | Meaning | Exit code |
 | --- | --- | --- |
-| `lean.unsolved_goals` | Lean left one or more goals unsolved. | 1 |
+| `lean.unsolved_goals` | Lean left one or more goals unsolved. | 1, or 2 when the obligation is not refutable |
 | `lean.tactic_error` | A tactic failed to apply. | 1 |
 | `lean.type_mismatch` | A term has the wrong type. | 1 |
 | `lean.timeout` | Lean exceeded its heartbeat limit. | 1 |
 | `lean.error` | Any other Lean error. | 1 |
 | `lean.warning` | A Lean warning. | unchanged |
 | `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. | 2 |
+| `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold, so the emitter, a premise or the toolchain fell short. | 2 |
 | `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. | 1 |
 | `tartan.parse_error` | The payload is not canonical IR JSON, or its id does not match. | 2 |
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. | 2 |
@@ -103,8 +104,9 @@ branch produced this obligation" when Lean only names a line of generated code.
 ## Exit codes
 
 - `0`: `proven`, or `conditional` without a strict flag.
-- `1`: the obligation is refuted, by a rejected proof or by two different primitive types.
-- `2`: TARTAN could not run the check at all: parse, toolchain, IO, internal, or emitter limitation.
+- `1`: the obligation is refuted: two different primitive types, which no `Tartan.Subtype` rule relates.
+- `2`: TARTAN could not run the check at all: parse, toolchain, IO, internal, emitter limitation, or a rejected module
+  whose obligation is not refutable.
 - `3`: premises were left open and a strict flag asked for a failure.
 - `4`: a coverage gate failed. `tartan coverage` owns this code; the verdict codes above are unchanged.
 
@@ -117,6 +119,11 @@ says nothing about whether the obligation holds, so it is an execution limit rat
 `tartan.refuted_obligation` is exit code `1`. It is raised when the inferred and the declared type are different
 primitives: no `Tartan.Subtype` rule relates two distinct primitives, so the obligation is false and the run does not
 need Lean to say so.
+
+`tartan.search_limit_exceeded` is exit code `2`, and it is the counterpart of the rule above. When Lean rejects a module
+TARTAN emitted for an obligation that is *not* refutable, the tool was wrong somewhere: the proof rule, a premise, or the
+toolchain. That is a limitation of the run, not a judgement about the code, so the diagnostics carry both this code and
+the Lean messages behind it. `tartan verify`, `tartan corpus` and `tartan coverage` all classify a rejection this way.
 
 ## Determinism
 

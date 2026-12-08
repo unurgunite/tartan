@@ -1,7 +1,7 @@
 require "compiler/crystal/syntax"
 
-require "./unsupported"
-require "./nodes"
+require "../syntax/unsupported"
+require "../syntax/nodes"
 
 module Tartan
   module Frontends

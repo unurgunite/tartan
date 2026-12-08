@@ -184,7 +184,7 @@ describe Tartan::CLI do
     output.to_s.should eq(%({"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}\n))
   end
 
-  it "returns exit code 1 for a refuted goal and maps the source span" do
+  it "reports a rejected module as a limit and maps the source span" do
     span = Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8)
     payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1), span)
     script = "#!/bin/sh\nprintf '%s\\n' 'generated.lean:3:0: error: unsolved goals' 'x : Tartan.Ty' '⊢ Tartan.Subtype x Tartan.Ty.stringTy'\nexit 1\n"
@@ -198,7 +198,8 @@ describe Tartan::CLI do
       end
     end
 
-    code.should eq(1)
+    code.should eq(2)
+    output.to_s.should contain(%("code":"tartan.search_limit_exceeded"))
     output.to_s.should contain(%("code":"lean.unsolved_goals"))
     output.to_s.should contain(%("file":"src/example.cr"))
     output.to_s.should contain(%("line":10))
@@ -217,7 +218,8 @@ describe Tartan::CLI do
       end
     end
 
-    code.should eq(1)
+    code.should eq(2)
+    output.to_s.should contain("error [tartan.search_limit_exceeded]")
     output.to_s.should contain("error [lean.unsolved_goals] unsolved goals")
   end
   it "folds one repeated header into a single diagnostic and keeps warnings apart" do
@@ -234,7 +236,7 @@ describe Tartan::CLI do
     end
     report = output.to_s
 
-    code.should eq(1)
+    code.should eq(2)
     report.scan(%("code":"lean.tactic_error")).size.should eq(1)
     report.scan(%("code":"lean.warning")).size.should eq(1)
     report.should contain("case left")
@@ -255,7 +257,7 @@ describe Tartan::CLI do
     end
     report = output.to_s
 
-    code.should eq(1)
+    code.should eq(2)
     report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
     report.scan(%("code":"lean.tactic_error")).size.should eq(1)
   end
@@ -314,5 +316,51 @@ describe Tartan::CLI do
 
     report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
     report.should contain(%("file":"src/example.cr"))
+  end
+end
+
+private def with_verify_source(name : String, source : String, &)
+  dir = File.join(Dir.tempdir, "tartan-verify-src-#{Process.pid}-#{Random.rand(1_000_000)}")
+  path = File.join(dir, name)
+  Dir.mkdir(dir)
+  File.write(path, source)
+  yield path
+ensure
+  File.delete(path) if path && File.exists?(path)
+  Dir.delete(dir) if dir && Dir.exists?(dir)
+end
+
+private def run_verify_path(path : String, format : String = "json") : {Int32, String, String}
+  output = IO::Memory.new
+  error = IO::Memory.new
+  code = Tartan::CLI.run(["verify", path, "--format", format], output, error)
+  {code, output.to_s, error.to_s}
+end
+
+describe "tartan verify on a source file" do
+  it "verifies every method of a Crystal file" do
+    source = "def one : Int32\n  1 + 2\nend\n\ndef two : Int32\n  3 + 4\nend\n"
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      with_verify_source("sample.cr", source) do |path|
+        code, output, _error = run_verify_path(path, "text")
+
+        code.should eq(0)
+        output.should contain("one:")
+        output.should contain("two:")
+        output.should contain("Verdict: proven.")
+      end
+    end
+  end
+
+  it "translates a Ruby file and reports its cutoffs without a toolchain" do
+    source = "def each_one\n  [1].each { |x| x }\nend\n"
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      with_verify_source("sample.rb", source) do |path|
+        code, output, _error = run_verify_path(path)
+
+        code.should eq(2)
+        output.should contain("cutoff.unsupported_syntax")
+      end
+    end
   end
 end
