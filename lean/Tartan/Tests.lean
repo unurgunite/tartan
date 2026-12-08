@@ -207,3 +207,42 @@ example (h : LowTy.beq (.heapShape "Foo" 3) (.heapShape "Foo" 3) = true) :
 example : LowTy.beq (.heapShape "Foo" 3) (.heapShape "Foo" 4) = false := rfl
 
 end LowTypes
+
+/-!
+## Records
+
+A record is a set of named fields. Subtyping is width (extra fields in the source) and depth
+(covariant field types), and inheritance is driven by a relation the caller passes.
+-/
+
+section Records
+
+/-- A record with an extra field is below the shorter record. -/
+example : Subtype (.record [("x", .intTy), ("y", .stringTy)]) (.record [("x", .intTy)]) :=
+  .record (RecordSubtype.cons (name := "x") (t := .intTy) (t' := .intTy)
+    (by simp) .intTy (.nil _))
+
+/-- Field types are covariant. -/
+example : Subtype (.record [("x", .intTy)]) (.record [("x", .union [.intTy, .nilTy])]) :=
+  .record (RecordSubtype.cons (name := "x") (t := .intTy) (t' := .union [.intTy, .nilTy])
+    (by simp) (.union_sup (by simp)) (.nil _))
+
+/-- A record is below itself. -/
+example : Subtype (.record [("x", .intTy)]) (.record [("x", .intTy)]) :=
+  subtype_refl _
+
+/- Canonical field order does not depend on insertion order. -/
+#guard (Ty.normalize (.record [("b", .intTy), ("a", .stringTy)]) ==
+  Ty.normalize (.record [("a", .stringTy), ("b", .intTy)]))
+
+/-- Normalization is idempotent on records. -/
+example : Ty.normalize (Ty.normalize (.record [("b", .intTy), ("a", .stringTy)])) =
+    Ty.normalize (.record [("b", .intTy), ("a", .stringTy)]) :=
+  normalize_idempotent _
+
+/-- Inheritance comes from the relation the caller passes, not from a hardcoded class table. -/
+example : SubtypeWith (fun a b => a = "Child" ∧ b = "Parent")
+    (.nominal "Child" []) (.nominal "Parent" []) :=
+  .inherits ⟨rfl, rfl⟩
+
+end Records

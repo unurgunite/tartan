@@ -295,6 +295,78 @@ theorem normalizeInter_sound (members : List Ty)
   exact ⟨by simpa [Ty.normalizeInter, flat] using hforward,
     by simpa [Ty.normalizeInter, flat] using hreverse⟩
 
+/-! ### Records -/
+
+/-- A field of the normalized field list comes from a field of the original list. -/
+theorem mem_normalizeFields {fs : List (String × Ty)} {f : String × Ty}
+    (h : f ∈ Ty.normalizeFields fs) : ∃ g ∈ fs, f = (g.1, Ty.normalize g.2) := by
+  induction fs with
+  | nil => simp [Ty.normalizeFields] at h
+  | cons g rest ih =>
+      obtain ⟨name, t⟩ := g
+      simp [Ty.normalizeFields] at h
+      rcases h with h | h
+      · exact ⟨(name, t), by simp, by simp [h]⟩
+      · obtain ⟨g', hg', rfl⟩ := ih h
+        exact ⟨g', by simp [hg'], rfl⟩
+
+/-- Every field of the original list appears, normalized, in the normalized field list. -/
+theorem mem_normalizeFields_of_mem {fs : List (String × Ty)} {name : String} {t : Ty}
+    (h : (name, t) ∈ fs) : (name, Ty.normalize t) ∈ Ty.normalizeFields fs := by
+  induction fs with
+  | nil => simp at h
+  | cons g rest ih =>
+      obtain ⟨name', t'⟩ := g
+      simp at h ⊢
+      rcases h with ⟨rfl, rfl⟩ | h
+      · simp [Ty.normalizeFields]
+      · simp [Ty.normalizeFields, ih h]
+
+/-- Sorting a field list preserves membership. -/
+theorem mem_sortFields_iff {fs : List (String × Ty)} {f : String × Ty} :
+    f ∈ Ty.sortFields fs ↔ f ∈ fs := by
+  unfold Ty.sortFields
+  exact List.mem_mergeSort
+
+/-- A record subtype from a pointwise witness. -/
+theorem recordSubtype_of_forall {fs gs : List (String × Ty)}
+    (h : ∀ name t', (name, t') ∈ gs → ∃ t, (name, t) ∈ fs ∧ Subtype t t') :
+    RecordSubtype fs gs := by
+  induction gs with
+  | nil => exact .nil fs
+  | cons g rest ih =>
+      obtain ⟨name, t'⟩ := g
+      obtain ⟨t, hmem, hsub⟩ := h name t' (by simp)
+      exact .cons hmem hsub (ih (fun n u hu => h n u (by simp [hu])))
+
+/-- Pointwise characterization of record subtyping. -/
+theorem recordSubtype_iff {fs gs : List (String × Ty)} :
+    RecordSubtype fs gs ↔
+      ∀ name t', (name, t') ∈ gs → ∃ t, (name, t) ∈ fs ∧ Subtype t t' := by
+  constructor
+  · intro h
+    revert h
+    induction gs with
+    | nil =>
+        intro h name t' ht'
+        simp at ht'
+    | cons g rest ih =>
+        obtain ⟨name', t'⟩ := g
+        intro h name t ht
+        simp only [List.mem_cons, Prod.mk.injEq] at ht
+        cases h with
+        | cons hmem hsub hrest =>
+            rcases ht with ⟨rfl, rfl⟩ | ht
+            · exact ⟨_, hmem, hsub⟩
+            · exact ih hrest name t ht
+  · intro h
+    induction gs with
+    | nil => exact .nil fs
+    | cons g rest ih =>
+        obtain ⟨name, t'⟩ := g
+        obtain ⟨t, hmem, hsub⟩ := h name t' (by simp)
+        exact .cons hmem hsub (ih (fun n u hu => h n u (by simp [hu])))
+
 /-! ### Normalization is sound -/
 
 /- Every type is equivalent to its canonical normal form. -/
@@ -358,6 +430,66 @@ mutual
             Subtype (.proc (Ty.normalizeList params) (Ty.normalize ret))
               (.proc params ret) from
             ⟨Subtype.proc hp.2 hr.1, Subtype.proc hp.1 hr.2⟩)
+    | .record fields => by
+        have hfields := normalizeFieldsSound fields
+        have hperm : (Ty.sortFields (Ty.normalizeFields fields)).Perm
+            (Ty.normalizeFields fields) := by
+          unfold Ty.sortFields
+          exact List.mergeSort_perm _ _
+        have hfwd_p := (recordSubtype_iff).1 hfields.1
+        have hrev_p := (recordSubtype_iff).1 hfields.2
+        have hfwd : RecordSubtype fields
+            (Ty.sortFields (Ty.normalizeFields fields)) := by
+          rw [recordSubtype_iff]
+          intro name t' ht'
+          exact hfwd_p name t' (hperm.mem_iff.mp ht')
+        have hrev : RecordSubtype (Ty.sortFields (Ty.normalizeFields fields))
+            fields := by
+          rw [recordSubtype_iff]
+          intro name t ht
+          obtain ⟨w, hw, hsub⟩ := hrev_p name t ht
+          exact ⟨w, hperm.mem_iff.mpr hw, hsub⟩
+        simpa [Ty.normalize] using
+          (show Subtype (.record fields)
+              (.record (Ty.sortFields (Ty.normalizeFields fields))) ∧
+            Subtype (.record (Ty.sortFields (Ty.normalizeFields fields)))
+              (.record fields) from
+            ⟨Subtype.record hfwd, Subtype.record hrev⟩)
+
+  termination_by t => sizeOf t
+
+  theorem normalizeFieldsSound : ∀ fs : List (String × Ty),
+      RecordSubtype fs (Ty.normalizeFields fs) ∧
+      RecordSubtype (Ty.normalizeFields fs) fs
+    | [] => by
+        simpa [Ty.normalizeFields] using
+          (show RecordSubtype [] [] ∧ RecordSubtype [] [] from
+            ⟨.nil [], .nil []⟩)
+    | (name, t) :: rest => by
+        have ht := normalize_sound t
+        have hr := normalizeFieldsSound rest
+        have hrp := (recordSubtype_iff).1 hr.1
+        have hrq := (recordSubtype_iff).1 hr.2
+        constructor
+        · rw [recordSubtype_iff]
+          intro n u hu
+          simp only [Ty.normalizeFields, List.mem_cons, Prod.mk.injEq] at hu
+          rcases hu with ⟨rfl, rfl⟩ | hu
+          · exact ⟨t, List.mem_cons_self, ht.1⟩
+          · obtain ⟨w, hw, hsub⟩ := hrp n u hu
+            exact ⟨w, List.mem_cons_of_mem _ hw, hsub⟩
+        · rw [recordSubtype_iff]
+          intro n u hu
+          simp only [List.mem_cons, Prod.mk.injEq] at hu
+          rcases hu with ⟨rfl, rfl⟩ | hu
+          · exact ⟨Ty.normalize u, by unfold Ty.normalizeFields; exact List.mem_cons_self, ht.2⟩
+          · obtain ⟨w, hw, hsub⟩ := hrq n u hu
+            exact ⟨w, by unfold Ty.normalizeFields; exact List.mem_cons_of_mem _ hw, hsub⟩
+  termination_by fs => sizeOf fs
+  decreasing_by
+    all_goals
+      simp_wf
+      omega
 
   theorem normalizeList_sound : ∀ xs : List Ty,
       SubtypeList xs (Ty.normalizeList xs) ∧
@@ -373,6 +505,7 @@ mutual
           (show SubtypeList (x :: xs) (Ty.normalize x :: Ty.normalizeList xs) ∧
             SubtypeList (Ty.normalize x :: Ty.normalizeList xs) (x :: xs) from
             ⟨SubtypeList.cons hx.1 hxs.1, SubtypeList.cons hx.2 hxs.2⟩)
+  termination_by xs => sizeOf xs
 end
 
 /- `normalize_idempotent` and the canonical-form invariant it needs live in

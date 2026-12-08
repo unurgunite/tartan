@@ -342,13 +342,25 @@ module Tartan
       method = IR::Serializer.load_method(payload)
       # Emission runs first so an emitter limit is reported on machines that do
       # not have Lean installed.
-      lean = Backends::Lean4::Emitter.new.emit(method)
+      lean, refute = emit_for_cert(method)
       lake = Process.find_executable("lake")
       return cert_error(error, "lake not found on PATH") unless lake
-      report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean)
+      report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean, refute)
       dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
       print_certificate(report, bundle, dir, output)
       report.exit_code
+    end
+
+    # A pair the emitter cannot prove is either a refutation or an execution
+    # limit. Only a pair of different primitive types is known to be false, so
+    # only that pair is emitted as a counterexample; everything else keeps the
+    # honest "cannot emit a proof" error.
+    private def self.emit_for_cert(method : IR::Method) : Tuple(String, Bool)
+      emitter = Backends::Lean4::Emitter.new
+      {emitter.emit(method), false}
+    rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
+      raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
+      {Backends::Lean4::Emitter.new.emit_refutation(method), true}
     end
 
     private def self.print_certificate(
@@ -512,8 +524,30 @@ module Tartan
       method = IR::Serializer.load_method(payload)
       # Emission runs before the toolchain lookup so an emitter limitation is
       # reported as such even on a machine without Lean.
-      lean = Backends::Lean4::Emitter.new.emit(method)
-      check_verify(method, lean, options, output)
+      begin
+        lean = Backends::Lean4::Emitter.new.emit(method)
+        check_verify(method, lean, options, output)
+      rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
+        raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
+        emit_refuted(method, ex, options.format, output)
+      end
+    end
+
+    # A false obligation needs no toolchain: two different primitive types are
+    # disjoint in `Tartan.Subtype`, so no proof exists and Lean would reject the
+    # module anyway.
+    private def self.emit_refuted(method : IR::Method, ex : Exception, format : String, output : IO) : Int32
+      diagnostic = Diagnostics::Diagnostic.new(
+        "tartan.refuted_obligation",
+        "error",
+        ex.message || "the inferred type is not below the declared type",
+        method.span.try(&.file),
+        method.span.try(&.start_line),
+        method.span.try(&.start_column),
+      )
+      report = Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
+      print_report(report, format, output)
+      report.exit_code
     end
 
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32

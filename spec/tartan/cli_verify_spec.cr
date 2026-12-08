@@ -135,11 +135,21 @@ describe Tartan::CLI do
   end
 
   it "reports unsupported subtyping" do
-    payload = verify_method_payload(Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+    declared = Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type)
+    payload = verify_method_payload(declared, Tartan::IR::Literal.new(1))
     code, output, _error = run_verify_cli(payload)
 
     code.should eq(2)
     output.should contain(%("code":"tartan.unsupported_subtyping"))
+  end
+
+  it "reports two different primitive types as refuted" do
+    payload = verify_method_payload(Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+    code, output, _error = run_verify_cli(payload)
+
+    code.should eq(1)
+    output.should contain(%("verdict":"refuted"))
+    output.should contain(%("code":"tartan.refuted_obligation"))
   end
 
   it "reports a missing Lean toolchain" do

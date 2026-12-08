@@ -16,7 +16,7 @@ flowchart TB
         Serializer["Tartan::IR::Serializer<br/>canonical JSON · SHA-256 id"]
         Method["Method / Parameter<br/>purity · source span"]
         Expr["Expr nodes<br/>literal · var · branch · call<br/>phi · rescue · loop"]
-        Type["Type algebra<br/>Bot · Top · primitives<br/>nominal · union · inter · tuple · proc"]
+        Type["Type algebra<br/>Bot · Top · primitives<br/>nominal · union · inter · tuple · proc · record"]
         Validator["Validator<br/>bindings · reachability · cycles"]
         Normalize["Type#normalize<br/>flatten · strip · sort · dedup"]
     end
@@ -29,7 +29,7 @@ flowchart TB
 
     subgraph Backend["Lean 4 backend (Crystal)"]
         Emitter["Tartan::Backends::Lean4::Emitter<br/>def + theorem"]
-        Proof["Proof selection<br/>refl · top · bot · union_sup<br/>inter_elim · nominal · tuple · proc<br/>union_elim · inter_intro"]
+        Proof["Proof selection<br/>refl · top · bot · union_sup<br/>inter_elim · nominal · tuple · proc · record<br/>union_elim · inter_intro"]
         Lake["lake env lean<br/>(--check)"]
     end
 
