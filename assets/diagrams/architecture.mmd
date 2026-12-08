@@ -1,5 +1,5 @@
 %% TARTAN architecture. Render: bash assets/diagrams/render.sh
-%% Solid edges are implemented in v0.0.11. Dashed nodes and edges are planned.
+%% Solid edges are implemented in v0.1.0. Dashed nodes and edges are planned.
 flowchart TB
     subgraph CLI["CLI layer (Crystal)"]
         Main["src/tartan/main.cr<br/>binary entry point"]
@@ -7,8 +7,9 @@ flowchart TB
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
         Verify["verify<br/>method JSON → diagnostics"]
-        IrCmd["ir<br/>Crystal source → IR JSON"]
+        IrCmd["ir<br/>source → IR JSON"]
         CertCmd["cert<br/>method JSON → certificate bundle"]
+        CovCmd["coverage · corpus<br/>per-file batch · baseline gate"]
         Stubs["server · cache<br/>(stubs, exit 2)"]
     end
 
@@ -21,8 +22,12 @@ flowchart TB
         Normalize["Type#normalize<br/>flatten · strip · sort · dedup"]
     end
 
-    subgraph FE["Crystal frontend (Crystal)"]
-        Adapter["Adapter<br/>Crystal::Parser → neutral tree<br/>(only file naming the compiler API)"]
+    subgraph FE["Frontends (Crystal)"]
+        Prism["Prism binding<br/>pm_serialize_parse"]
+        Decoder["Serialized tree decoder<br/>generated node table"]
+        RubyAdapter["Ruby adapter<br/>prism nodes → neutral tree"]
+        RubyFE["Ruby frontend"]
+        Adapter["Crystal adapter<br/>Crystal::Parser → neutral tree<br/>(only file naming the compiler API)"]
         Symbols["SymbolTable<br/>declared signatures"]
         Translator["Translator<br/>locals · branch narrowing · cutoffs"]
     end
@@ -57,7 +62,7 @@ flowchart TB
     end
 
     subgraph Planned["Planned frontends and runtime"]
-        RubyFE["Ruby frontend<br/>libprism + RBS/Sorbet"]
+        RBS["RBS/Sorbet contracts<br/>JSON manifests"]
         CFE["CRuby C frontend<br/>libclang"]
         YJIT["YJIT HIR frontend"]
         Runner["Runner<br/>cache reuse of certificates"]
@@ -70,6 +75,12 @@ flowchart TB
     Cli --> Stubs
     Cli --> IrCmd
     IrCmd --> Adapter
+    IrCmd --> RubyFE
+    Cli --> CovCmd
+    RubyFE --> Prism
+    Prism --> Decoder
+    Decoder --> RubyAdapter
+    RubyAdapter --> Symbols
     Adapter --> Symbols
     Symbols --> Translator
     Translator --> Method
@@ -111,7 +122,7 @@ flowchart TB
     Tests --> Subtyping
     Tests --> Canonical
 
-    RubyFE -.-> Method
+    RBS -.-> Translator
     CFE -.-> Method
     YJIT -.-> Method
     Runner -.-> Emitter
@@ -119,4 +130,4 @@ flowchart TB
     Server -.-> Serializer
 
     classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
-    class RubyFE,CFE,YJIT,Runner,Server planned
+    class RBS,CFE,YJIT,Runner,Server planned
