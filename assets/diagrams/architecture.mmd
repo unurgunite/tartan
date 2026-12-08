@@ -1,13 +1,14 @@
 %% TARTAN architecture. Render: bash assets/diagrams/render.sh
-%% Solid edges are implemented in v0.0.9. Dashed nodes and edges are planned.
+%% Solid edges are implemented in v0.0.11. Dashed nodes and edges are planned.
 flowchart TB
     subgraph CLI["CLI layer (Crystal)"]
         Main["src/tartan/main.cr<br/>binary entry point"]
-        Cli["Tartan::CLI<br/>--version · doctor · ir · lean · verify"]
+        Cli["Tartan::CLI<br/>--version · doctor · ir · lean · verify · cert"]
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
         Verify["verify<br/>method JSON → diagnostics"]
         IrCmd["ir<br/>Crystal source → IR JSON"]
+        CertCmd["cert<br/>method JSON → certificate bundle"]
         Stubs["server · cache<br/>(stubs, exit 2)"]
     end
 
@@ -36,7 +37,14 @@ flowchart TB
         LeanOutput["LeanOutput<br/>parse errors · warnings · goals"]
         Reporter["Reporter<br/>map Lean positions to IR spans"]
         Tracer["Tracer<br/>branch trace · types"]
-        Report["Report<br/>schema 1 · JSON · text"]
+        Report["Report<br/>schema 2 · verdict · JSON · text"]
+    end
+
+    subgraph Cert["Certificates (Crystal)"]
+        Tcb["Tcb<br/>core · contracts · toolchain digests"]
+        Manifest["Manifest<br/>cert_id · verdict · premises · axioms"]
+        Bundle["Bundle + Store<br/>manifest.json · ir.json · Module.lean"]
+        Checker["Checker<br/>recompute id · re-emit · recompile"]
     end
 
     subgraph Lean["Lean 4 kernel"]
@@ -52,7 +60,7 @@ flowchart TB
         RubyFE["Ruby frontend<br/>libprism + RBS/Sorbet"]
         CFE["CRuby C frontend<br/>libclang"]
         YJIT["YJIT HIR frontend"]
-        Runner["Runner + proof cache<br/>SHA-256 key · lake env lean"]
+        Runner["Runner<br/>cache reuse of certificates"]
         Server["JSON-RPC daemon<br/>Unix socket"]
     end
 
@@ -74,6 +82,15 @@ flowchart TB
     Tracer --> Expr
     Reporter --> Report
     Verify --> Report
+    Cli --> CertCmd
+    CertCmd --> Verify
+    CertCmd --> Manifest
+    Manifest --> Tcb
+    Manifest --> Bundle
+    Bundle --> Serializer
+    CertCmd --> Checker
+    Checker --> Emitter
+    Checker --> Lake
     LeanCmd --> Serializer
     Serializer --> Method
     Method --> Type
