@@ -369,9 +369,11 @@ cd lean && lake build && lake lint
 
 ## CI and releases
 
-GitHub Actions runs the Crystal checks on Ubuntu 22.04 and macOS, then builds
-and verifies the Lean project. The `ci` job is the required status check on
-release branches. On `master`, both `check` and `ci` are required.
+GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies
+the Lean project. macOS is added for release branches (`vX.Y.Z`), `master` and
+`system/*`, because a feature branch is always merged into a release branch that
+runs the full matrix anyway. The `ci` job is the required status check on release
+branches. On `master`, both `check` and `ci` are required.
 
 Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
