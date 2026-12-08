@@ -18,9 +18,8 @@ module Tartan
       module Frontend
         extend self
 
-        # Ruby reuses the primitive contract set: `Integer#+` and friends
-        # describe the primitive, not the language. A Ruby-specific manifest
-        # arrives with the RBS work.
+        # `Contracts.ruby` holds the same entries as the Crystal manifest but is
+        # a separate file, so the claims stay tied to the runtime they describe.
         def translate_file(path : String) : Result
           translate(File.read(path), path)
         end
@@ -28,7 +27,7 @@ module Tartan
         def translate(
           source : String,
           file : String,
-          contracts : Contracts::Registry = Contracts.default,
+          contracts : Contracts::Registry = Contracts.ruby,
         ) : Result
           Syntax::Frontend.translate(
             Adapter.parse(source, file),

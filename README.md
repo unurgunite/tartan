@@ -378,9 +378,10 @@ Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or
 references, `and`/`or`, `begin`/`rescue`, and every other node prism can produce. The reason is
 `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a proof.
 
-Ruby reuses the primitive contract set from `contracts/crystal/core.json`: `Integer#+` describes the primitive, not the
-language. A Ruby-specific manifest belongs with the RBS work, where a declared type can come from somewhere other than
-the body.
+Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
+describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
+describe, and a spec fails if the two sets drift apart. Declared types from RBS or Sorbet belong with the contracts
+work, where a type can come from somewhere other than the body.
 
 ## Status
 
@@ -389,7 +390,9 @@ metatheory, normalization soundness, pointwise normalization idempotence, and th
 tactics are in place. `tartan cert` writes and re-checks certificate bundles, and `tartan verify` reports a
 four-valued verdict: a call the frontend cannot resolve becomes a named premise instead of a silent `Top`. The emitter chains rules, so an intersection below a union no longer stops at an execution limit.
 `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source span, and reports a
-versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
+versioned JSON or text diagnostic with the IR branch trace. A rejection only counts as a refutation when the obligation
+is provably false, that is when the inferred and declared types are different primitives; any other rejection is a limit
+(`tartan.search_limit_exceeded`, exit 2) because the tool, not the code, fell short. Folding keeps one goal block per folded
 error and never folds warnings. Release notes live on GitHub Releases.
 
 The Crystal frontend translates a documented subset of Crystal into the canonical IR, reports the rest as per-method

@@ -58,8 +58,13 @@ module Tartan
     module Loader
       extend self
 
-      SCHEMA_VERSION = 1
-      FILENAME       = "contracts/crystal/core.json"
+      SCHEMA_VERSION   = 1
+      DEFAULT_LANGUAGE = "crystal"
+
+      # The bundled manifest of one language's standard library.
+      def self.filename(language : String = DEFAULT_LANGUAGE) : String
+        "contracts/#{language}/core.json"
+      end
 
       # One manifest entry as it appears in JSON.
       private struct RawEntry
@@ -87,17 +92,18 @@ module Tartan
 
       # `TARTAN_CONTRACTS` wins and must exist; otherwise the manifest is looked
       # up in the working directory and then around the running executable.
-      def default_path : String
+      def default_path(language : String = DEFAULT_LANGUAGE) : String
         explicit = ENV["TARTAN_CONTRACTS"]?
         # An explicit path is authoritative: no silent fallback, so a typo in
         # CI fails loudly instead of loading the bundled contracts.
         return validated(explicit) if explicit
+        filename = Loader.filename(language)
         candidates = [] of String
-        candidates << FILENAME
+        candidates << filename
         if executable = Process.executable_path
           dir = File.dirname(executable)
-          candidates << File.join(dir, FILENAME)
-          candidates << File.join(File.expand_path("..", dir), FILENAME)
+          candidates << File.join(dir, filename)
+          candidates << File.join(File.expand_path("..", dir), filename)
         end
         found = candidates.find { |path| File.exists?(path) }
         raise Error.new("contract manifest not found, looked in #{candidates.join(", ")}") unless found
@@ -124,8 +130,8 @@ module Tartan
         raise Error.new("cannot load contract manifest #{path}: #{ex.message}")
       end
 
-      def load_default : Registry
-        load(default_path)
+      def load_default(language : String = DEFAULT_LANGUAGE) : Registry
+        load(default_path(language))
       end
 
       private def entry(raw : RawEntry) : Entry
