@@ -14,7 +14,7 @@ them. That is where the speed comes from: the cost is the Lean startup, not the 
 
 If that run fails for any reason, the file is re-run one method at a time. The verdicts are identical either way; the
 fallback exists so a single broken method cannot take the diagnostics of its neighbours with it. A hung run is killed
-after 120 seconds for a file and 60 seconds for a single method.
+after 120 seconds for a file and 60 seconds for a single method; `--timeout SECONDS` sets both caps for one run.
 
 ## Report
 
@@ -78,7 +78,7 @@ the taxonomy is wrong, not that the site is special.
 | `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |
 | `cutoff.unsupported_syntax` | A construct with no IR shape yet, such as a block or `self`. |
 | `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. |
-| `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation. |
+| `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation, or Lean rejected a module TARTAN expected to hold. |
 
 Every reason key is emitted even when its count is zero, so a missing key never hides a regression.
 
@@ -114,3 +114,7 @@ be cut off, it may not be refuted.
 
 A cutoff or a refuted method alone does not fail the command, because the report is the answer. Use `--max-refuted` or
 `--baseline` when you want a gate.
+
+A method counts as `refuted` only when the obligation is known to be false, which today means the inferred and declared
+types are different primitives. A module Lean rejects in any other case is a limit of the run and lands in
+`cutoff.search_limit_exceeded`, so a bug in the emitter cannot masquerade as a counterexample.

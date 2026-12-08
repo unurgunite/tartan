@@ -1,6 +1,7 @@
 # Semantics model
 
-`Tartan.Semantics` is the v0.0.3 model for the pure fragment of the ANF core. It keeps the heap and environment explicit and proves type preservation without `sorry` or custom axioms.
+`Tartan.Semantics` models the pure fragment of the ANF core. It keeps the heap and environment explicit and proves type
+preservation without `sorry` or custom axioms.
 
 ## State
 

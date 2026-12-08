@@ -23,16 +23,16 @@ the exhaustive spec, which is the point: the vocabulary cannot drift.
 | `cutoff.metaprogramming` | `define_method`, `method_missing`, `eval`, `class_eval`, `instance_eval`. |
 | `cutoff.unsupported_syntax` | An AST construct that is not lowered to canonical IR yet. |
 | `cutoff.external_dependency` | A C extension, FFI call or unmodeled runtime primitive with no declared contract. |
-| `cutoff.search_limit_exceeded` | A Lean heartbeat, depth or timeout limit was reached. |
+| `cutoff.search_limit_exceeded` | A Lean heartbeat, depth or timeout limit was reached, or Lean rejected a module TARTAN expected to hold. |
 
 A cutoff event carries the reason code, the symbol, an optional source position and a human detail string. The detail
 is prose for a human; the reason code is what tooling reads.
 
 ### Cutoffs are per method, never fatal
 
-A frontend must not abandon a file because one construct is unsupported. Today `Unsupported` propagates out of the file
-translation, so a file that holds one method with an untyped parameter produces no methods at all and no coverage. That
-is incompatible with a denominator over every `def`.
+A frontend must not abandon a file because one construct is unsupported. At the time of this decision `Unsupported`
+propagated out of the file translation, so a file that held one method with an untyped parameter produced no methods at
+all and no coverage. That is incompatible with a denominator over every `def`.
 
 Therefore a cutoff is an event attached to one method, it names that method, and the method counts as exactly one cutoff
 with exactly one reason. Only a parse failure is fatal for the file, because without a syntax tree there is nothing to

@@ -11,10 +11,12 @@ Describe the release and what it includes.
 
 ## Verification
 
-- [ ] `crystal tool format --check src spec bin`
-- [ ] `crystal spec`
+- [ ] `./scripts/with_prism.sh crystal spec`
 - [ ] `./bin/ameba`
-- [ ] `./bin/catalyst --ci src spec bin`
+- [ ] `./scripts/with_prism.sh crystal tool format --check src spec bin scripts`
+- [ ] `./bin/catalyst --ci src spec bin scripts`
+- [ ] `./bin/tartan corpus corpus/crystal` and `./bin/tartan corpus corpus/ruby`
+- [ ] `./bin/tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json`
 - [ ] `cd lean && lake build`
 - [ ] `cd lean && lake lint`
 - [ ] `axiom-audit` and `nanoda` pass with `sorry` disabled
@@ -22,8 +24,7 @@ Describe the release and what it includes.
 ## Release steps
 
 - [ ] Merge the release branch into `master` with a merge commit.
-- [ ] Tag the merge commit as `vX.Y.Z`.
-- [ ] Publish the GitHub Release with notes and artifacts.
+- [ ] Run the release workflow for `X.Y.Z`; it tags the merge commit as `vX.Y.Z` and publishes the archives and notes.
 - [ ] Create the next release branch from `master`.
 
 ## Notes
