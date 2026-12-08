@@ -1,4 +1,5 @@
 require "../ir"
+require "../contracts"
 
 require "./crystal/unsupported"
 require "./crystal/nodes"
@@ -55,7 +56,8 @@ module Tartan
           each_def(tree, defs, file_cutoffs)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
-          defs.each { |node| translate_def(node, table, file, methods, cutoffs) }
+          contracts = Contracts.default
+          defs.each { |node| translate_def(node, table, file, contracts, methods, cutoffs) }
           Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size)
         end
 
@@ -63,10 +65,11 @@ module Tartan
           node : DefNode,
           table : SymbolTable,
           file : String,
+          contracts : Contracts::Registry,
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
         ) : Nil
-          translator = Translator.new(table, file)
+          translator = Translator.new(table, file, contracts)
           methods << translator.translate(node)
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
         rescue ex : Unsupported

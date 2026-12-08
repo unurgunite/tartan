@@ -1,4 +1,5 @@
 require "./ir"
+require "./contracts"
 require "./diagnostics"
 require "./coverage"
 require "./corpus"
@@ -185,14 +186,21 @@ module Tartan
       report_cutoffs(result.cutoffs, result.file_cutoffs, error)
       write_ir(result, options.output, output)
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
-    rescue ex : Frontends::Crystal::Unsupported
-      ir_error(error, ex.message || "unsupported construct")
-    rescue ex : Frontends::Crystal::ParseError
-      ir_error(error, ex.message || "parse error")
-    rescue ex : Frontends::Crystal::InternalError
-      ir_error(error, ex.message || "internal error")
-    rescue ex : IO::Error
-      ir_error(error, ex.message || "io error")
+    rescue ex
+      ir_error(error, frontend_failure(ex))
+    end
+
+    # One message for every failure a source run can hit, so the rescue list
+    # stays out of the command bodies.
+    private def self.frontend_failure(ex : Exception) : String
+      case ex
+      when Frontends::Crystal::Unsupported   then ex.message || "unsupported construct"
+      when Frontends::Crystal::ParseError    then ex.message || "parse error"
+      when Frontends::Crystal::InternalError then ex.message || "internal error"
+      when Contracts::Error                  then ex.message || "contract manifest error"
+      when IO::Error                         then ex.message || "io error"
+      else                                        ex.message || "error"
+      end
     end
 
     private def self.write_ir(result : Frontends::Crystal::Result, path : String?, output : IO) : Nil
@@ -276,12 +284,8 @@ module Tartan
       report = Coverage::Report.for(Frontends::Crystal::Frontend.translate_file(input))
       output.puts(format == "json" ? report.to_json : report.to_text(input))
       EXIT_OK
-    rescue ex : Frontends::Crystal::ParseError
-      coverage_error(error, ex.message || "parse error")
-    rescue ex : Frontends::Crystal::InternalError
-      coverage_error(error, ex.message || "internal error")
-    rescue ex : IO::Error
-      coverage_error(error, ex.message || "io error")
+    rescue ex
+      coverage_error(error, frontend_failure(ex))
     end
 
     private def self.coverage_error(error : IO, message : String) : Int32
