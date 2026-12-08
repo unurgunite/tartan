@@ -95,7 +95,7 @@ changes neither the type algebra, the contracts nor the premises must not invali
     "span": { "start_line": 12, "start_column": 3, "end_line": 18, "end_column": 5 }
   },
   "tcb": {
-    "tartan_version": "0.0.11",
+    "tartan_version": "0.1.0",
     "frontend_adapter": "crystal",
     "lean_toolchain": "leanprover/lean4:v4.36.0",
     "lean_commit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",

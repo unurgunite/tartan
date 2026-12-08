@@ -4,7 +4,7 @@ Describe the repository-wide, CI, documentation, or agent-config change.
 
 ## Verification
 
-- [ ] Affected build, test, and lint commands pass.
+- [ ] Affected build, test, and lint commands pass. For Crystal changes that link prism, these are the `./scripts/with_prism.sh` variants.
 - [ ] Documentation matches the change.
 - [ ] No external tracker references in code, commits, or this description.
 

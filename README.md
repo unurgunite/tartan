@@ -11,8 +11,8 @@
 
 TARTAN is a Lean-backed type verification engine for Ruby and Crystal. It translates source code into a canonical
 A-Normal Form IR and compiles verification obligations into Lean 4 theorems checked by Lean's kernel. TARTAN is a
-developer preview; the Crystal and Ruby frontends translate a documented subset each and the command line reads
-Crystal. See GitHub Releases for the current scope and release notes.
+developer preview; the Crystal and Ruby frontends translate a documented subset each and the command line reads both.
+See GitHub Releases for the current scope and release notes.
 
 * [TARTAN](#tartan)
     * [Architecture](#architecture)
@@ -24,6 +24,7 @@ Crystal. See GitHub Releases for the current scope and release notes.
     * [Diagnostics](#diagnostics)
     * [Certificates](#certificates)
     * [Crystal frontend](#crystal-frontend)
+    * [Ruby frontend](#ruby-frontend)
     * [Status](#status)
     * [Development](#development)
     * [CI and releases](#ci-and-releases)
@@ -41,8 +42,9 @@ flowchart TB
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
         Verify["verify<br/>method JSON → diagnostics"]
-        IrCmd["ir<br/>Crystal source → IR JSON"]
+        IrCmd["ir<br/>source → IR JSON"]
         CertCmd["cert<br/>method JSON → certificate bundle"]
+        CovCmd["coverage · corpus<br/>per-file batch · baseline gate"]
         Stubs["server · cache<br/>(stubs, exit 2)"]
     end
 
@@ -50,20 +52,24 @@ flowchart TB
         Serializer["Tartan::IR::Serializer<br/>canonical JSON · SHA-256 id"]
         Method["Method / Parameter<br/>purity · source span"]
         Expr["Expr nodes<br/>literal · var · branch · call<br/>phi · rescue · loop"]
-        Type["Type algebra<br/>Bot · Top · primitives<br/>nominal · union · inter · tuple · proc"]
+        Type["Type algebra<br/>Bot · Top · primitives<br/>nominal · union · inter · tuple · proc · record"]
         Validator["Validator<br/>bindings · reachability · cycles"]
         Normalize["Type#normalize<br/>flatten · strip · sort · dedup"]
     end
 
-    subgraph FE["Crystal frontend (Crystal)"]
-        Adapter["Adapter<br/>Crystal::Parser → neutral tree<br/>(only file naming the compiler API)"]
+    subgraph FE["Frontends (Crystal)"]
+        Prism["Prism binding<br/>pm_serialize_parse"]
+        Decoder["Serialized tree decoder<br/>generated node table"]
+        RubyAdapter["Ruby adapter<br/>prism nodes → neutral tree"]
+        RubyFE["Ruby frontend"]
+        Adapter["Crystal adapter<br/>Crystal::Parser → neutral tree<br/>(only file naming the compiler API)"]
         Symbols["SymbolTable<br/>declared signatures"]
         Translator["Translator<br/>locals · branch narrowing · cutoffs"]
     end
 
     subgraph Backend["Lean 4 backend (Crystal)"]
         Emitter["Tartan::Backends::Lean4::Emitter<br/>def + theorem"]
-        Proof["Proof selection<br/>refl · top · bot · union_sup<br/>inter_elim · nominal · tuple · proc<br/>union_elim · inter_intro"]
+        Proof["Proof selection<br/>refl · top · bot · union_sup<br/>inter_elim · nominal · tuple · proc · record<br/>union_elim · inter_intro"]
         Lake["lake env lean<br/>(--check)"]
     end
 
@@ -91,7 +97,7 @@ flowchart TB
     end
 
     subgraph Planned["Planned frontends and runtime"]
-        RubyFE["Ruby frontend<br/>libprism + RBS/Sorbet"]
+        RBS["RBS/Sorbet contracts<br/>JSON manifests"]
         CFE["CRuby C frontend<br/>libclang"]
         YJIT["YJIT HIR frontend"]
         Runner["Runner<br/>cache reuse of certificates"]
@@ -104,6 +110,12 @@ flowchart TB
     Cli --> Stubs
     Cli --> IrCmd
     IrCmd --> Adapter
+    IrCmd --> RubyFE
+    Cli --> CovCmd
+    RubyFE --> Prism
+    Prism --> Decoder
+    Decoder --> RubyAdapter
+    RubyAdapter --> Symbols
     Adapter --> Symbols
     Symbols --> Translator
     Translator --> Method
@@ -145,7 +157,7 @@ flowchart TB
     Tests --> Subtyping
     Tests --> Canonical
 
-    RubyFE -.-> Method
+    RBS -.-> Translator
     CFE -.-> Method
     YJIT -.-> Method
     Runner -.-> Emitter
@@ -153,7 +165,7 @@ flowchart TB
     Server -.-> Serializer
 
     classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
-    class RubyFE,CFE,YJIT,Runner,Server planned
+    class RBS,CFE,YJIT,Runner,Server planned
 ```
 
 Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly; `bash assets/diagrams/render.sh` produces SVG files for viewers without Mermaid support.
@@ -223,11 +235,15 @@ tartan --version
 tartan doctor
 tartan verify method.json
 tartan verify method.json --format json
+tartan verify source.cr
+tartan verify script.rb
 tartan ir source.cr
+tartan ir script.rb
 tartan ir source.cr --output methods.json
 tartan coverage source.cr
 tartan coverage source.cr --format json
 tartan corpus
+tartan corpus corpus/ruby
 tartan cert method.json
 tartan cert --check <bundle|cert_id>
 tartan lean method.json
@@ -236,8 +252,8 @@ tartan server
 tartan cache
 ```
 
-`tartan ir` parses a Crystal file, translates every fully typed method into the canonical IR, and prints a JSON array
-of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. Constructs outside the
+`tartan ir` parses a Crystal or Ruby file, translates every fully typed method into the canonical IR, and prints a JSON
+array of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. Constructs outside the
 supported subset are reported as cutoffs on stderr and make the command exit `2`, because an unchecked obligation is
 not a refutation.
 
@@ -250,10 +266,11 @@ neighbours' diagnostics. Every method is counted once, so the report diffs clean
 `--write-baseline` refreshes it. The report and the baseline are the same document. The schema lives in
 [COVERAGE.md](COVERAGE.md).
 
-`tartan corpus` translates every file under `corpus/crystal`, proves each method through Lean, and compares the result
-with the `# expect: <verdict>` line at the top of the file. It exits `0` when every file matches and `1` when one does
-not, and it is the regression gate that keeps a violated contract from being reported as proven. The corpus format and
-the current cases live in [CORPUS.md](CORPUS.md).
+`tartan corpus` translates every file under the given directory (`corpus/crystal` by default), proves each method
+through Lean, and compares the result with the `# expect: <verdict>` line at the top of the file. The runner picks the
+frontend from the extension, so `tartan corpus corpus/ruby` covers the Ruby cases. It exits `0` when every file matches
+and `1` when one does not, and it is the regression gate that keeps a violated contract from being reported as proven.
+The corpus format and the current cases live in [CORPUS.md](CORPUS.md).
 
 `tartan cert` verifies a method and writes a certificate bundle: a manifest with the toolchain pins, premises and
 axioms, the canonical IR, and the emitted Lean module, all under an id hashed from semantic inputs only. `--check`
@@ -262,9 +279,23 @@ The layout, the id inputs and the meaning of every field live in [CERTIFICATES.m
 
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
-`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin.
+`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with
+`--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped
+back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to
+read the payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints
+one block per method and json mode one object per line.
 
-The report carries a four-valued verdict. `proven` means every obligation holds with nothing assumed, `conditional` means it holds under the listed premises, `refuted` means Lean rejected a proof, and `cutoff` means the check could not run. A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop` parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are placeholders and return exit code `2`.
+The report carries a four-valued verdict. `proven` means every obligation holds with nothing assumed, `conditional`
+means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff` means the check could not
+run. A `refuted` verdict is reserved for an obligation TARTAN can show to be false, which today means two different
+primitive types, since no `Tartan.Subtype` rule relates them. Any other Lean failure is a limit of the run, reported as
+`tartan.search_limit_exceeded` with exit code `2`, because the proof rule, a premise or the toolchain fell short rather
+than the code being wrong.
+
+A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop`
+parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
+exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are
+placeholders and return exit code `2`.
 
 ## Exit codes
 
@@ -293,6 +324,8 @@ Fields are always present in that order. `hypotheses` lists the open premises wi
 | `lean.error` | Any other Lean error. |
 | `lean.warning` | A Lean warning; it never changes the exit code. |
 | `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. |
+| `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. |
+| `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold. |
 | `tartan.parse_error` | The method payload is not valid canonical IR JSON. |
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. |
 | `tartan.io_error` | The input could not be read. |
@@ -301,7 +334,7 @@ Fields are always present in that order. `hypotheses` lists the open premises wi
 A warning next to an error is reported as its own diagnostic:
 
 ```json
-{"version":1,"diagnostics":[{"code":"lean.warning","severity":"warning","message":"Variable name `x` is not explicitly referenced.","file":"src/example.cr","line":10,"column":2,"goal":null,"trace":[]}]}
+{"version":2,"verdict":"proven","diagnostics":[{"code":"lean.warning","severity":"warning","message":"Variable name `x` is not explicitly referenced.","file":"src/example.cr","line":10,"column":2,"goal":null,"trace":[]}],"hypotheses":[]}
 ```
 
 The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
@@ -403,8 +436,9 @@ cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. 
 stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
 tables in code, so the trusted path keeps no hardcoded heuristics. A call the contract set cannot resolve becomes a
 premise instead of a silent `Top`, so the method is reported as `conditional` rather than `proven`. The Ruby frontend
-stops at the IR: the command line still reads Crystal, so a Ruby file is translated by the frontend and reaches Lean
-once the command line learns about it.
+mirrors that shape: it parses with prism, maps prism nodes onto the same neutral tree, and the command line reads `.rb`
+directly, so a Ruby file reaches a compiled Lean theorem. What Ruby still lacks is declared types, which arrive with
+RBS and Sorbet contracts.
 
 ## Development
 

@@ -70,9 +70,7 @@ module Tartan
         --check                  Compile the module with `lake env lean`
         -h, --help               Show this help
 
-      Use `-` as the input path to read the payload from stdin.  A `.cr` or
-      `.rb` path is translated first and every method is verified; text mode
-      prints one block per method and json mode one object per line.
+      Use `-` as the input path to read the payload from stdin.
       TEXT
 
     # Parsed options for the `verify` command.
@@ -172,9 +170,7 @@ module Tartan
                      from the stored IR and compile it again
         -h, --help   Show this help
 
-      Use `-` as the input path to read the payload from stdin.  A `.cr` or
-      `.rb` path is translated first and every method is verified; text mode
-      prints one block per method and json mode one object per line.
+      Use `-` as the input path to read the payload from stdin.
 
       Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
       check out, 2 execution limit.

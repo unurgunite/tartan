@@ -88,7 +88,7 @@ No timestamps, no absolute paths.
     "span": { "start_line": 12, "start_column": 3, "end_line": 18, "end_column": 5 }
   },
   "tcb": {
-    "tartan_version": "0.0.11",
+    "tartan_version": "0.1.0",
     "frontend_adapter": "crystal",
     "lean_toolchain": "leanprover/lean4:v4.36.0",
     "lean_commit": "2d9c9b4...",
@@ -160,5 +160,6 @@ Negative:
 
 - the builtin tables must move into JSON with a loader, an ordering check and a hash;
 - the store is now a directory per certificate, so the cache needs a layout and a cleanup rule for `refuted` entries;
-- schema version 1 of the manifest and report version 2 (ADR 0003) must ship together with a migration note;
+- schema version 1 of the manifest and the versioned diagnostics and coverage documents (ADR 0002, ADR 0003) have to
+  move together, each with a migration note;
 - every certificate input must be fed from one place, otherwise hashes drift.

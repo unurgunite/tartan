@@ -55,7 +55,9 @@ Verdicts are always four-valued in the JSON report and in the manifest: `proven`
 
 - `proven`: no open hypotheses and only the permitted axioms.
 - `conditional`: proved under N at least 1 open hypotheses.
-- `refuted`: Lean rejected the obligation, which is a real finding.
+- `refuted`: the obligation is false, which today means the inferred and declared types are different primitives. A
+  module Lean rejects for any other reason is a limit of the run, not a finding, and is recorded as
+  `cutoff.search_limit_exceeded`.
 - `cutoff`: no obligation was formed, because of a reason from ADR 0003.
 
 CLI exit codes keep the existing meaning and add one strict mode:
@@ -66,13 +68,15 @@ CLI exit codes keep the existing meaning and add one strict mode:
 | 1 | `refuted`, a type soundness violation was found |
 | 2 | parse, toolchain, IO or internal failure, and any `cutoff` when strict |
 | 3 | `conditional` with open hypotheses under `--strict` or `--deny-assumptions`, or when open hypotheses exceed `--max-hypotheses N` |
+| 4 | a coverage gate failed (ADR 0003), added after the verdict codes |
 
 The default policy accepts conditional results because a conditional certificate is still a true statement about the
 program: it says the method is well typed whenever its assumptions hold. Strict mode is for CI that wants a hard floor.
 
-`--max-hypotheses` is unset by default, which means no limit. The project CI turns on `--strict` together with
-`--max-hypotheses 0` once v0.0.11 is out, the first baseline has been run on real code, and
-`contracts/crystal/core.json` is populated enough that the number means something.
+`--max-hypotheses` is unset by default, which means no limit. The project CI does not pass `--strict`: the gate that
+shipped is the coverage baseline (ADR 0003), which records `unproven_hypotheses_total` and fails when it grows, so open
+premises are ratcheted down instead of being switched off in one step. `--strict` and `--max-hypotheses N` stay
+available for a caller that wants a hard floor.
 
 ## Consequences
 
