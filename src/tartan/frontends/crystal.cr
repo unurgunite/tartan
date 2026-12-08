@@ -48,7 +48,11 @@ module Tartan
           translate(File.read(path), path)
         end
 
-        def translate(source : String, file : String) : Result
+        def translate(
+          source : String,
+          file : String,
+          contracts : Contracts::Registry = Contracts.default,
+        ) : Result
           tree = Adapter.parse(source, file)
           table = SymbolTable.build(tree)
           defs = [] of DefNode
@@ -56,7 +60,6 @@ module Tartan
           each_def(tree, defs, file_cutoffs)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
-          contracts = Contracts.default
           defs.each { |node| translate_def(node, table, file, contracts, methods, cutoffs) }
           Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size)
         end

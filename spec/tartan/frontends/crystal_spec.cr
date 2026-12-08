@@ -40,11 +40,15 @@ describe Tartan::Frontends::Crystal::Frontend do
     result.methods.first.return_type.should eq(string_type)
   end
 
-  it "records a cutoff when a call result is unknown" do
+  it "records a premise when a call result is unknown" do
     result = translate_source("def odd(x : String) : String\n  x.frobnicate\nend")
-    result.cutoffs.size.should eq(1)
-    result.cutoffs.first.message.should contain("frobnicate")
-    result.methods.first.body.as(Tartan::IR::Call).return_type.should eq(Tartan::IR::Type::Top.new)
+    method = result.methods.first
+    result.cutoffs.should be_empty
+    method.hypotheses.size.should eq(1)
+    method.hypotheses.first.symbol.should contain("frobnicate")
+    # Nothing is known about the result, so the premise assumes the declared type.
+    method.body.as(Tartan::IR::Call).return_type.should eq(Tartan::IR::Type::StringTy.new)
+    method.hypotheses.first.lean_prop.should contain("Tartan.Ty.stringTy")
   end
 
   it "narrows a nilable local inside a nil? branch" do

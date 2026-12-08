@@ -66,12 +66,13 @@ describe "tartan ir" do
   end
 
   it "reports cutoffs and exits with an error" do
-    with_ir_source("def odd(x : String) : String\n  x.frobnicate\nend") do |path|
+    source = "def ok : Int32\n  1 + 2\nend\ndef odd(x) : String\n  x\nend"
+    with_ir_source(source) do |path|
       code, output, error = run_ir_cli([path])
 
       code.should eq(2)
       error.should contain("cutoff.missing_contract")
-      output.should contain(%("name":"odd"))
+      output.should contain(%("name":"ok"))
     end
   end
 

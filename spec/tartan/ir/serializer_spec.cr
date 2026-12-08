@@ -101,7 +101,8 @@ describe Tartan::IR::Serializer do
     json.should start_with(%({"name":"id","id":"#{method.id}","params":))
     json.should contain(%("return_type":{"kind":"int"}))
     json.should contain(%("body":{"kind":"return","value":))
-    json.should contain(%("purity":"pure"}))
+    json.should contain(%("purity":"pure"))
+    json.should contain(%("hypotheses":[]))
     json.should_not contain(" ")
   end
 

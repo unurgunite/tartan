@@ -84,10 +84,38 @@ describe "declarative contracts in the Crystal frontend" do
     result.methods.first.return_type.should eq(Tartan::IR::Type::StringTy.new)
   end
 
-  it "records a missing contract instead of a hardcoded guess" do
+  it "records a missing contract as a premise instead of a hardcoded guess" do
     result = contracts_translate("def f(x : String) : String\n  x.frobnicate\nend")
-    result.cutoffs.size.should eq(1)
-    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::MissingContract)
+    result.cutoffs.should be_empty
+    result.methods.first.hypotheses.size.should eq(1)
+    result.methods.first.hypotheses.first.provider.should eq("crystal")
+  end
+
+  it "keeps a hypothesis-trust contract open as a premise" do
+    dir = File.join(Dir.tempdir, "tartan-contracts-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir(dir)
+    path = File.join(dir, "core.json")
+    File.write(path, <<-JSON)
+      {"schema_version":1,"namespace":"crystal","contract_set_version":"test",
+       "target_runtime":"crystal","entries":[
+         {"receiver":"String","method":"frobnicate","arity":0,"params":[],
+          "return_type":"String","purity":"pure","trust":"hypothesis"}]}
+      JSON
+    registry = Tartan::Contracts::Loader.load(path)
+    result = Tartan::Frontends::Crystal::Frontend.translate(
+      "def f(x : String) : String\n  x.frobnicate\nend",
+      "sample.cr",
+      registry,
+    )
+    method = result.methods.first
+
+    result.cutoffs.should be_empty
+    method.hypotheses.size.should eq(1)
+    method.hypotheses.first.lean_prop.should contain("Tartan.Ty.stringTy")
+    method.return_type.should eq(Tartan::IR::Type::StringTy.new)
+  ensure
+    File.delete(path) if path && File.exists?(path)
+    Dir.delete(dir) if dir && Dir.exists?(dir)
   end
 
   it "resolves the element type of an array accessor structurally" do

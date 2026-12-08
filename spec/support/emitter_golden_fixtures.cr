@@ -28,6 +28,7 @@ module Tartan
           {"InterNarrow", inter_narrow_fixture},
           {"InterElimUnion", inter_elim_union_fixture},
           {"NestedUnion", nested_union_fixture},
+          {"Hypothesis", hypothesis_fixture},
         ]
       end
 
@@ -113,6 +114,26 @@ module Tartan
         inferred = union(union(int_type), string_type)
         declared = union(int_type, string_type)
         method_for("nested_union", declared, Tartan::IR::Literal.new(1, inferred))
+      end
+
+      # The premise path: a call the frontend could not resolve becomes a `Prop`
+      # parameter, so the emitted theorem is conditional rather than silent.
+      private def hypothesis_fixture : Tartan::IR::Method
+        hypothesis = Tartan::IR::Hypothesis.new(
+          "crystal",
+          "String#frobnicate",
+          "String#frobnicate -> Tartan.Ty.intTy",
+          %(Tartan.CallTyping "String#frobnicate" Tartan.Ty.intTy),
+        )
+        Tartan::IR::Method.new(
+          "assumed",
+          [] of Tartan::IR::Parameter,
+          int_type,
+          Tartan::IR::Literal.new(1),
+          nil,
+          nil,
+          [hypothesis],
+        )
       end
 
       private def method_for(

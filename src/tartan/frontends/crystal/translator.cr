@@ -16,11 +16,14 @@ module Tartan
         def initialize(@table : SymbolTable, @file : String, @contracts : Contracts::Registry = Contracts.default)
           @locals = Hash(String, IR::Type).new
           @cutoffs = [] of IR::CutoffEvent
+          @hypotheses = [] of IR::Hypothesis
           @parameters = [] of IR::Parameter
           @symbol = ""
+          @declared = nil.as(IR::Type?)
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
+        getter hypotheses : Array(IR::Hypothesis)
 
         def translate(node : DefNode) : IR::Method
           @symbol = node.name
@@ -28,10 +31,11 @@ module Tartan
           raise_problem(problem) if problem
           body = node.body
           raise abstract_method(node) unless body
+          @declared = node.return_type
           bind_params(node)
           expr = translate_expr(body)
           declared = node.return_type || expr.static_type.normalize
-          IR::Method.new(node.name, @parameters, declared, expr, nil, node.span)
+          IR::Method.new(node.name, @parameters, declared, expr, nil, node.span, @hypotheses)
         end
 
         private def abstract_method(node : DefNode) : Unsupported
@@ -198,13 +202,57 @@ module Tartan
           arity = node.args.size
           if receiver
             resolved = resolve_return(receiver.static_type.normalize, node.name, arity)
-            return resolved if resolved
+            if resolved
+              hypothesize_trust(receiver, node, resolved)
+              return resolved
+            end
           else
             signature = @table.lookup(node.name, arity)
             return signature.return_type if signature
           end
-          cutoff(node, receiver)
-          IR::Type::Top.new
+          unresolved_return(node, receiver)
+        end
+
+        # A receiver of unknown type is a genuine dispatch failure; anything
+        # else becomes a premise instead of a silent `Top` (ADR 0002).
+        private def unresolved_return(node : CallNode, receiver : IR::Expr?) : IR::Type
+          if receiver && receiver.static_type.normalize.is_a?(IR::Type::Top)
+            cutoff(node, receiver)
+            return IR::Type::Top.new
+          end
+          # Nothing is known about the result, so the only useful assumption is
+          # the type the method promised to return.  Without a declared type
+          # there is nothing to assume and the method stays a cutoff.
+          assumed = @declared
+          unless assumed
+            cutoff(node, receiver)
+            return IR::Type::Top.new
+          end
+          hypothesize(node, receiver, assumed)
+          assumed
+        end
+
+        # A contract marked `trust: hypothesis` supplies the return type but the
+        # claim stays open, so it becomes a premise rather than part of the TCB.
+        private def hypothesize_trust(receiver : IR::Expr, node : CallNode, type : IR::Type) : Nil
+          name = receiver_name(receiver.static_type.normalize)
+          return unless name
+          entry = @contracts.lookup(name, node.name, node.args.size)
+          return unless entry && entry.trust == "hypothesis"
+          symbol = callee(node, receiver)
+          contract = "#{symbol}(#{entry.params.join(", ")}) -> #{type.normalize.to_lean}"
+          proposition = %(Tartan.CallTyping #{symbol.inspect} #{type.normalize.to_lean})
+          @hypotheses << IR::Hypothesis.new("crystal", symbol, contract, proposition)
+        end
+
+        # Record the call as a `Prop` premise of the generated theorem.  The
+        # assumed type is `Top` because nothing about the result is known; the
+        # verdict becomes conditional, which is the honest reading.
+        private def hypothesize(node : CallNode, receiver : IR::Expr?, assumed : IR::Type) : Nil
+          symbol = callee(node, receiver)
+          contract = "#{symbol} -> #{assumed.normalize.to_lean}"
+          proposition = %(Tartan.CallTyping #{symbol.inspect} #{assumed.normalize.to_lean})
+          @hypotheses << IR::Hypothesis.new("crystal", symbol, contract, proposition)
         end
 
         # A receiver of type `Top` means the call target was never resolved, so

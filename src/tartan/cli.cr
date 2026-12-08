@@ -11,6 +11,8 @@ module Tartan
     EXIT_OK      = 0
     EXIT_REFUTED = 1
     EXIT_ERROR   = 2
+    # Undischarged premises under `--strict` or above `--max-hypotheses`.
+    EXIT_UNPROVEN_ASSUMPTIONS = 3
 
     USAGE = <<-TEXT
       Usage: tartan <command> [options]
@@ -40,10 +42,16 @@ module Tartan
       `lake env lean`, and report diagnostics.
 
       Options:
-        --format FORMAT   text or json (default: text)
-        -h, --help        Show this help
+        --format FORMAT        text or json (default: text)
+        --strict               Exit 3 when premises are left undischarged
+        --deny-assumptions     Same as --strict
+        --max-hypotheses N     Exit 3 when more than N premises stay open
+        -h, --help             Show this help
 
       Use `-` as the input path to read the payload from stdin.
+
+      Exit codes: 0 proven or conditional, 1 refuted, 2 execution limit,
+      3 undischarged premises under a strict flag.
       TEXT
 
     LEAN_USAGE = <<-TEXT
@@ -63,6 +71,8 @@ module Tartan
     class VerifyOptions
       property input : String?
       property format : String = "text"
+      property? strict = false
+      property max_hypotheses : Int32?
     end
 
     IR_USAGE = <<-TEXT
@@ -297,21 +307,57 @@ module Tartan
       options = VerifyOptions.new
       index = 0
       while index < args.size
-        case args[index]
-        when "--help", "-h"
-          output.print VERIFY_USAGE
-          return EXIT_OK
-        when "--format"
-          index += 1
-          return verify_error(error, "--format requires a value") if index >= args.size
-          options.format = args[index]
-        else
-          code = parse_verify_positional(args[index], options, error)
-          return code if code
-        end
-        index += 1
+        arg = args[index]
+        value = verify_option_value(arg, args, index)
+        code = parse_verify_option(arg, value, options, output, error)
+        return code if code
+        index += value ? 2 : 1
       end
       run_verify(options, output, error)
+    end
+
+    # Options that consume the following argument.
+    private def self.verify_option_value(arg : String, args : Array(String), index : Int32) : String?
+      return unless arg == "--format" || arg == "--max-hypotheses"
+      args[index + 1]?
+    end
+
+    private def self.parse_verify_option(
+      arg : String,
+      value : String?,
+      options : VerifyOptions,
+      output : IO,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--help", "-h"
+        output.print VERIFY_USAGE
+        return EXIT_OK
+      when "--strict", "--deny-assumptions"
+        options.strict = true
+      when "--format", "--max-hypotheses"
+        return parse_verify_value_option(arg, value, options, error)
+      else
+        return parse_verify_positional(arg, options, error)
+      end
+      nil
+    end
+
+    private def self.parse_verify_value_option(
+      arg : String,
+      value : String?,
+      options : VerifyOptions,
+      error : IO,
+    ) : Int32?
+      return verify_error(error, "#{arg} requires a value") unless value
+      if arg == "--format"
+        options.format = value
+        return
+      end
+      limit = value.to_i?
+      return verify_error(error, "--max-hypotheses expects a number") unless limit
+      options.max_hypotheses = limit
+      nil
     end
 
     private def self.parse_verify_positional(arg : String, options : VerifyOptions, error : IO) : Int32?
@@ -326,16 +372,18 @@ module Tartan
       input = options.input
       return verify_error(error, "missing input path") unless input
       return verify_error(error, "unknown format #{format}") unless format == "text" || format == "json"
-      verify_payload(input, format, output)
+      verify_payload(input, options, output)
     rescue ex
       verify_failure(ex, options.format, output)
     end
 
-    private def self.verify_payload(input : String, format : String, output : IO) : Int32
+    private def self.verify_payload(input : String, options : VerifyOptions, output : IO) : Int32
       payload = input == "-" ? STDIN.gets_to_end : File.read(input)
       method = IR::Serializer.load_method(payload)
+      # Emission runs before the toolchain lookup so an emitter limitation is
+      # reported as such even on a machine without Lean.
       lean = Backends::Lean4::Emitter.new.emit(method)
-      check_verify(method, lean, format, output)
+      check_verify(method, lean, options, output)
     end
 
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
@@ -351,20 +399,29 @@ module Tartan
       end
     end
 
-    private def self.check_verify(method : IR::Method, lean : String, format : String, output : IO) : Int32
+    private def self.check_verify(
+      method : IR::Method,
+      lean : String,
+      options : VerifyOptions,
+      output : IO,
+    ) : Int32
       lake = Process.find_executable("lake")
-      return emit_report("tartan.toolchain_error", "lake not found on PATH", format, output) unless lake
-      status = EXIT_ERROR
-      File.tempfile("tartan-verify", ".lean") do |file|
-        file.print lean
-        file.flush
-        result = Diagnostics::LeanRunner.run(lake, file.path, lean_project_dir)
-        diagnostics = result.success? ? [] of Diagnostics::Diagnostic : Diagnostics::Reporter.diagnostics_for(result, method, file.path)
-        report = Diagnostics::Report.new(diagnostics)
-        print_report(report, format, output)
-        status = report.exit_code
+      unless lake
+        return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
-      status
+      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
+      print_report(report, options.format, output)
+      strict_exit(report, options) || report.exit_code
+    end
+
+    # A conditional verdict is fine by default and a failure under a strict
+    # flag, so the policy lives here rather than inside the report.
+    private def self.strict_exit(report : Diagnostics::Report, options : VerifyOptions) : Int32?
+      open = report.hypotheses.size
+      return unless options.strict? || (limit = options.max_hypotheses)
+      return if open.zero?
+      return if limit && open <= limit
+      EXIT_UNPROVEN_ASSUMPTIONS
     end
 
     private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32

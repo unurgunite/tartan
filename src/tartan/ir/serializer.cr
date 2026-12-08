@@ -51,7 +51,8 @@ module Tartan
         body = parse_expr(field(object, "body"))
         purity = object["purity"]?.try { |value| Purity.from_json_token(value.as_s) }
         span = object["span"]?.try { |value| parse_span(value) }
-        method = Method.new(name, params, return_type, body, purity, span)
+        hypotheses = object["hypotheses"]?.try { |value| parse_hypotheses(value) } || [] of Hypothesis
+        method = Method.new(name, params, return_type, body, purity, span, hypotheses)
 
         if id = object["id"]?
           unless id.as_s == method_id(method)
@@ -76,7 +77,33 @@ module Tartan
         write_type_field(json, "return_type", method.return_type)
         write_expr_field(json, "body", method.body)
         json.field "purity", method.purity.to_json_token
+        json.field "hypotheses" do
+          json.array do
+            method.hypotheses.each { |hypothesis| write_hypothesis(json, hypothesis) }
+          end
+        end
         write_span_field(json, method.span)
+      end
+
+      private def write_hypothesis(json : JSON::Builder, hypothesis : Hypothesis) : Nil
+        json.object do
+          json.field "provider", hypothesis.provider
+          json.field "symbol", hypothesis.symbol
+          json.field "contract", hypothesis.contract
+          json.field "lean_prop", hypothesis.lean_prop
+          json.field "id", hypothesis.id
+        end
+      end
+
+      private def parse_hypotheses(value : JSON::Any) : Array(Hypothesis)
+        value.as_a.map do |item|
+          Hypothesis.new(
+            field(item, "provider").as_s,
+            field(item, "symbol").as_s,
+            field(item, "contract").as_s,
+            field(item, "lean_prop").as_s,
+          )
+        end
       end
 
       private def write_type(json : JSON::Builder, type : Type) : Nil
