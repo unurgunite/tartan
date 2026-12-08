@@ -208,7 +208,8 @@ describe "tartan cert" do
 
   it "reports an unsupported subtyping before looking for a toolchain" do
     with_cert_dir do |dir|
-      method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+      declared = Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type)
+      method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, declared, Tartan::IR::Literal.new(1))
       path = File.join(dir, "method.json")
       File.write(path, Tartan::IR::Serializer.dump_method(method))
 
@@ -219,10 +220,57 @@ describe "tartan cert" do
     end
   end
 
+  it "treats two different primitive types as a refutation" do
+    Tartan::Certificate.refutable?(Tartan::IR::Type::IntTy.new, Tartan::IR::Type::StringTy.new).should be_true
+    Tartan::Certificate.refutable?(Tartan::IR::Type::IntTy.new, Tartan::IR::Type::IntTy.new).should be_false
+    Tartan::Certificate.refutable?(
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type),
+    ).should be_false
+    Tartan::Certificate.refutable?(
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::NilTy.new]),
+    ).should be_false
+  end
+
+  it "emits a refutation module that Lean is expected to reject" do
+    declared = Tartan::IR::Type::StringTy.new
+    method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, declared, Tartan::IR::Literal.new(1))
+    lean = Tartan::Backends::Lean4::Emitter.new.emit_refutation(method)
+
+    lean.should contain("Expected verdict: refuted")
+    lean.should contain("exact Tartan.subtype_refl _")
+  end
+
   it "reports a missing bundle" do
     code, _output, error = run_cert_cli(["--check", "/nonexistent/cert"])
 
     code.should eq(2)
     error.should contain("no bundle at")
+  end
+
+  it "persists a refuted bundle that a checker accepts" do
+    pending!("lake is not on PATH") unless Process.find_executable("lake")
+    with_cert_dir do |dir|
+      declared = Tartan::IR::Type::StringTy.new
+      method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, declared, Tartan::IR::Literal.new(1))
+      path = File.join(dir, "method.json")
+      File.write(path, Tartan::IR::Serializer.dump_method(method))
+      certs = File.join(dir, "certs")
+
+      code, output, _error = run_cert_cli([path, "--cert-dir", certs])
+
+      code.should eq(1)
+      output.should contain("verdict     refuted")
+      bundle = File.join(certs, Dir.children(certs).first)
+      %w[manifest.json ir.json Module.lean].each do |name|
+        File.exists?(File.join(bundle, name)).should be_true
+      end
+
+      check_code, check_output, _check_error = run_cert_cli(["--check", bundle])
+
+      check_code.should eq(0)
+      check_output.should contain("checks out")
+    end
   end
 end
