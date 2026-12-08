@@ -6,6 +6,7 @@ require "./corpus"
 require "./certificate"
 require "./backends/lean4/emitter"
 require "./frontends/crystal"
+require "./frontends/ruby"
 
 module Tartan
   module CLI
@@ -51,7 +52,9 @@ module Tartan
         --max-hypotheses N     Exit 3 when more than N premises stay open
         -h, --help             Show this help
 
-      Use `-` as the input path to read the payload from stdin.
+      Use `-` as the input path to read the payload from stdin.  A `.cr` or
+      `.rb` path is translated first and every method is verified; text mode
+      prints one block per method and json mode one object per line.
 
       Exit codes: 0 proven or conditional, 1 refuted, 2 execution limit,
       3 undischarged premises under a strict flag.
@@ -67,7 +70,9 @@ module Tartan
         --check                  Compile the module with `lake env lean`
         -h, --help               Show this help
 
-      Use `-` as the input path to read the payload from stdin.
+      Use `-` as the input path to read the payload from stdin.  A `.cr` or
+      `.rb` path is translated first and every method is verified; text mode
+      prints one block per method and json mode one object per line.
       TEXT
 
     # Parsed options for the `verify` command.
@@ -167,7 +172,9 @@ module Tartan
                      from the stored IR and compile it again
         -h, --help   Show this help
 
-      Use `-` as the input path to read the payload from stdin.
+      Use `-` as the input path to read the payload from stdin.  A `.cr` or
+      `.rb` path is translated first and every method is verified; text mode
+      prints one block per method and json mode one object per line.
 
       Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
       check out, 2 execution limit.
@@ -242,12 +249,19 @@ module Tartan
     private def self.run_ir(options : IrOptions, output : IO, error : IO) : Int32
       input = options.input
       return ir_error(error, "missing input path") unless input
-      result = Frontends::Crystal::Frontend.translate_file(input)
+      result = translate_file(input)
       report_cutoffs(result.cutoffs, result.file_cutoffs, error)
       write_ir(result, options.output, output)
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
     rescue ex
       ir_error(error, frontend_failure(ex))
+    end
+
+    # Picks the frontend from the file extension.  A source file is a source
+    # file: the command names the path, not the language.
+    private def self.translate_file(path : String) : Frontends::Syntax::Result
+      return Frontends::Ruby::Frontend.translate_file(path) if path.ends_with?(".rb")
+      Frontends::Crystal::Frontend.translate_file(path)
     end
 
     # One message for every failure a source run can hit, so the rescue list
@@ -499,7 +513,7 @@ module Tartan
       verifier = Coverage::BatchVerifier.new(lake)
       files.each do |file|
         label = coverage_label(file)
-        result = Frontends::Crystal::Frontend.translate_file(file)
+        result = translate_file(file)
         entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
         events.concat(result.cutoffs)
         file_events.concat(result.file_cutoffs)
@@ -649,6 +663,7 @@ module Tartan
     end
 
     private def self.verify_payload(input : String, options : VerifyOptions, output : IO) : Int32
+      return verify_source(input, options, output) if input != "-" && source?(input)
       payload = input == "-" ? STDIN.gets_to_end : File.read(input)
       method = IR::Serializer.load_method(payload)
       # Emission runs before the toolchain lookup so an emitter limitation is
@@ -662,10 +677,56 @@ module Tartan
       end
     end
 
+    private def self.source?(input : String) : Bool
+      File.file?(input) && (input.ends_with?(".cr") || input.ends_with?(".rb"))
+    end
+
+    # Every method of a source file, reported one report per method.  The exit
+    # code is the worst verdict: a refutation outranks a limit, which outranks
+    # undischarged premises.
+    private def self.verify_source(path : String, options : VerifyOptions, output : IO) : Int32
+      lake = Process.find_executable("lake")
+      return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output) unless lake
+      result = translate_file(path)
+      reports = result.methods.compact_map do |method|
+        output.puts "#{method.symbol}:" if options.format == "text"
+        verify_method(method, options, lake, output)
+      end
+      report_cutoffs(result.cutoffs, result.file_cutoffs, output)
+      worst = reports.max_of?(&.exit_code)
+      return worst if worst
+      result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
+    end
+
+    private def self.verify_method(
+      method : IR::Method,
+      options : VerifyOptions,
+      lake : String,
+      output : IO,
+    ) : Diagnostics::Report
+      lean = Backends::Lean4::Emitter.new.emit(method)
+      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
+      print_report(report, options.format, output)
+      report
+    rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
+      raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
+      report = refuted_report(method, ex)
+      print_report(report, options.format, output)
+      report
+    end
+
     # A false obligation needs no toolchain: two different primitive types are
     # disjoint in `Tartan.Subtype`, so no proof exists and Lean would reject the
     # module anyway.
     private def self.emit_refuted(method : IR::Method, ex : Exception, format : String, output : IO) : Int32
+      report = refuted_report(method, ex)
+      print_report(report, format, output)
+      report.exit_code
+    end
+
+    # A false obligation is a verdict TARTAN can state without Lean: two
+    # different primitive types are disjoint in `Tartan.Subtype`.
+    private def self.refuted_report(method : IR::Method, ex : Exception) : Diagnostics::Report
       diagnostic = Diagnostics::Diagnostic.new(
         "tartan.refuted_obligation",
         "error",
@@ -674,9 +735,7 @@ module Tartan
         method.span.try(&.start_line),
         method.span.try(&.start_column),
       )
-      report = Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
-      print_report(report, format, output)
-      report.exit_code
+      Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
     end
 
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32

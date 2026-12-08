@@ -2,6 +2,7 @@ require "./ir"
 require "./diagnostics"
 require "./certificate"
 require "./frontends/crystal"
+require "./frontends/ruby"
 
 # Runs the soundness corpus.
 #
@@ -41,7 +42,7 @@ module Tartan
 
     # Runs every `.cr` file in `dir`, in name order.
     def run(dir : String) : Array(Outcome)
-      paths = Dir.glob(File.join(dir, "*.cr"))
+      paths = Dir.glob(File.join(dir, "*.{cr,rb}"))
       paths.sort!
       paths.map { |path| run_file(path) }
     end
@@ -51,7 +52,8 @@ module Tartan
       source = File.read(path)
       expected = expected_verdict(source)
       return Outcome.new(name, expected, "error", "no expected verdict declared") if expected.empty?
-      result = Frontends::Crystal::Frontend.translate(source, path)
+      frontend = path.ends_with?(".rb") ? Frontends::Ruby::Frontend : Frontends::Crystal::Frontend
+      result = frontend.translate(source, path)
       return cutoff(name, expected, result) unless result.cutoffs.empty? && result.file_cutoffs.empty?
       return Outcome.new(name, expected, "cutoff", "no methods in scope") if result.methods.empty?
       generate(name, expected, result.methods)

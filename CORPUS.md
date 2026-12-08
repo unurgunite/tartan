@@ -57,10 +57,19 @@ unproven contract is a refusal or a counterexample, never a false proof.
 | `cutoff_block.cr` | `cutoff` | A block has no IR shape yet. |
 | `cutoff_untyped.cr` | `cutoff` | A parameter without a declared type is a missing contract. |
 
+`corpus/ruby` holds the Ruby cases the Ruby frontend must keep:
+
+| File | Expected | Why |
+| --- | --- | --- |
+| `proven_refl.rb` | `proven` | A Ruby method whose body type is the goal, reached from a class. |
+| `cutoff_block.rb` | `cutoff` | A block is outside the translated subset. |
+
 ## In CI
 
-The `Crystal corpus` job installs Lean, builds the library and the binary, then runs `./bin/tartan corpus`. The Crystal
+The `Crystal corpus` job installs Lean, builds the library and the binary, then runs `./bin/tartan corpus corpus/crystal`
+and `./bin/tartan corpus corpus/ruby`. The Crystal
 job runs the same corpus through `crystal spec`, which skips the Lean stages when `lake` is not on `PATH`.
 
-Adding a corpus file needs no code change: drop the file in `corpus/crystal` with an `# expect:` line. Changing the
+Adding a corpus file needs no code change: drop the file in `corpus/crystal` or `corpus/ruby` with an `# expect:` line;
+the runner picks the frontend from the extension. Changing the
 frontend, the emitter or the contract set must keep the corpus green.

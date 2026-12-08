@@ -374,6 +374,9 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - `if` and `unless` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
 - Calls whose receiver type resolves through the primitive contract set.
 
+The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
+extension, and `tartan verify` prints one block per method because a file holds many.
+
 Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or keyword parameters, constant
 references, `and`/`or`, `begin`/`rescue`, and every other node prism can produce. The reason is
 `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a proof.

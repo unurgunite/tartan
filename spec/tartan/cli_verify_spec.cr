@@ -318,3 +318,47 @@ describe Tartan::CLI do
     report.should contain(%("file":"src/example.cr"))
   end
 end
+
+private def with_verify_source(name : String, source : String, &)
+  dir = File.join(Dir.tempdir, "tartan-verify-src-#{Process.pid}-#{Random.rand(1_000_000)}")
+  path = File.join(dir, name)
+  Dir.mkdir(dir)
+  File.write(path, source)
+  yield path
+ensure
+  File.delete(path) if path && File.exists?(path)
+  Dir.delete(dir) if dir && Dir.exists?(dir)
+end
+
+private def run_verify_path(path : String, format : String = "json") : {Int32, String, String}
+  output = IO::Memory.new
+  error = IO::Memory.new
+  code = Tartan::CLI.run(["verify", path, "--format", format], output, error)
+  {code, output.to_s, error.to_s}
+end
+
+describe "tartan verify on a source file" do
+  it "verifies every method of a Crystal file" do
+    source = "def one : Int32\n  1 + 2\nend\n\ndef two : Int32\n  3 + 4\nend\n"
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      with_verify_source("sample.cr", source) do |path|
+        code, output, _error = run_verify_path(path, "text")
+
+        code.should eq(0)
+        output.should contain("one:")
+        output.should contain("two:")
+        output.should contain("Verdict: proven.")
+      end
+    end
+  end
+
+  it "translates a Ruby file and reports its cutoffs" do
+    source = "def each_one\n  [1].each { |x| x }\nend\n"
+    with_verify_source("sample.rb", source) do |path|
+      code, output, _error = run_verify_path(path)
+
+      code.should eq(2)
+      output.should contain("cutoff.unsupported_syntax")
+    end
+  end
+end
