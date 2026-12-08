@@ -53,10 +53,17 @@ equal the digest of `Module.lean`.
 `cert_id` is computed over the semantic inputs only:
 
 ```
-cert_id = "sha256:" + sha256(canonical_json{
+cert_id = sha256(canonical_json{
   schema_version, judgment, ir_sha256, core_sha256, contracts_sha256, sorted(hypothesis_ids)
 })
 ```
+
+`cert_id` is a bare hex digest with no algorithm prefix: it names a directory, and a prefix buys nothing that the
+`sha256` in this document does not already say. Every other digest in the manifest is bare hex for the same reason.
+
+`ir_sha256` is the digest of the canonical IR with source positions and the derived method id removed. The bundle
+still stores the full IR, positions included, so a reader can see exactly where the obligation came from; the digest
+just does not change when a method moves inside a file.
 
 Tool version, source file path, source line and timestamps are deliberately excluded. A patch release that does not
 change the type algebra, the contracts or the hypotheses must not invalidate a valid proof, and moving a method inside
@@ -71,7 +78,7 @@ No timestamps, no absolute paths.
 ```json
 {
   "schema_version": 1,
-  "cert_id": "sha256:e3b0c442...",
+  "cert_id": "e3b0c442...",
   "judgment": "typing_contract",
   "verdict": "conditional",
   "subject": {
@@ -81,15 +88,15 @@ No timestamps, no absolute paths.
     "span": { "start_line": 12, "start_column": 3, "end_line": 18, "end_column": 5 }
   },
   "tcb": {
-    "tartan_version": "0.0.9",
-    "frontend_adapter": "crystal-ast-v1",
+    "tartan_version": "0.0.11",
+    "frontend_adapter": "crystal",
     "lean_toolchain": "leanprover/lean4:v4.36.0",
     "lean_commit": "2d9c9b4...",
-    "core_sha256": "sha256:9f86d081...",
-    "contracts_sha256": "sha256:4b227777..."
+    "core_sha256": "9f86d081...",
+    "contracts_sha256": "4b227777..."
   },
   "inputs": {
-    "ir_sha256": "sha256:7f83b165..."
+    "ir_sha256": "7f83b165..."
   },
   "hypotheses": [
     {
@@ -105,7 +112,7 @@ No timestamps, no absolute paths.
     "theorem_name": "User_greet_sound",
     "statement": "theorem User_greet_sound (h_hyp_0 : ...) : ...",
     "lean_file": "Module.lean",
-    "lean_sha256": "sha256:5e884898...",
+    "lean_sha256": "5e884898...",
     "axioms": ["propext", "Classical.choice", "Quot.sound"]
   }
 }
@@ -121,6 +128,17 @@ Default storage is the user cache: `$XDG_CACHE_HOME/tartan/certs`, or `~/.cache/
 set. CI and audits pass an explicit `--cert-dir PATH`, for example `--cert-dir .tartan/certs`, so the artifacts can be
 uploaded and compared between runs.
 
+### Re-checking a bundle
+
+`tartan cert --check <bundle|cert_id>` re-checks a bundle without trusting the tool that produced it. It recomputes
+`cert_id` from the stored inputs, checks that `ir_sha256` and `lean_sha256` match the stored files, re-emits the module
+from the stored IR and compares it byte for byte, compiles it again with `lake env lean`, and finally requires the
+compiled result to agree with the recorded verdict. A bundle that compiles cannot back a refutation, and a manifest
+that claims `proven` for a module Lean rejects is reported.
+
+`lake env leanchecker` is not part of the re-check: it segfaults on modules that import the tactic library and its crash
+would hide the checks that matter. The compiled module and the axiom audit are the evidence.
+
 Certificates with verdict `refuted` are always written, never discarded. A refuted certificate is a reproducible
 counterexample and belongs in the counterexample corpus; throwing it away would throw away the only machine-checkable
 record that the bug is real.
@@ -134,7 +152,7 @@ golden modules stable across patch releases.
 
 Positive:
 
-- a third party can check `Module.lean` with `lake env leanchecker` without trusting TARTAN or its toolchain choices;
+- a third party can recompile `Module.lean` with `lake env lean` and read every premise and axiom without trusting TARTAN;
 - certificates stop churning on version bumps, which also removes the per-release golden file conflicts;
 - the adapter shrinks to syntax translation, so the TCB is small enough to audit.
 

@@ -170,6 +170,13 @@ jobs:
       - name: Run the soundness corpus
         run: ./bin/tartan corpus
 
+      - name: Certificate round trip
+        run: |
+          ./bin/tartan ir samples/crystal/demo.cr > "$RUNNER_TEMP/methods.json"
+          ruby -rjson -e 'puts JSON.generate(JSON.parse(File.read(ARGV[0])).first)' "$RUNNER_TEMP/methods.json" > "$RUNNER_TEMP/method.json"
+          ./bin/tartan cert "$RUNNER_TEMP/method.json" --cert-dir "$RUNNER_TEMP/certs"
+          ./bin/tartan cert --check "$RUNNER_TEMP/certs/$(ls "$RUNNER_TEMP/certs")"
+
   versions:
     name: Versions
     runs-on: ubuntu-latest

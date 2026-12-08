@@ -32,6 +32,22 @@ module Tartan
         def initialize(@namespace : String = DEFAULT_NAMESPACE)
         end
 
+        # The theorem statement without its tactic block, as emitted.  The
+        # certificate manifest records this exact text.
+        def statement(method : IR::Method) : String
+          name = lean_ident(method.name)
+          declared = method.return_type.normalize
+          String.build do |io|
+            io << "theorem #{name}_sound#{binders(method)} : "
+            io << "Tartan.Subtype (#{application(name, method)}) (#{declared.to_lean})"
+          end
+        end
+
+        # Fully qualified name of the emitted soundness theorem.
+        def theorem_name(method : IR::Method) : String
+          "#{@namespace}.#{lean_ident(method.name)}_sound"
+        end
+
         # Emit a complete Lean 4 module as a string.
         def emit(method : IR::Method) : String
           inferred = method.body.static_type.normalize
@@ -41,7 +57,7 @@ module Tartan
           String.build do |io|
             write_header(io, method, inferred, declared)
             write_definition(io, name, method, inferred)
-            write_theorem(io, name, method, declared, proof_for(inferred, declared, name))
+            write_theorem(io, method, proof_for(inferred, declared, name))
             io << "end #{@namespace}\n"
           end
         end
@@ -70,15 +86,8 @@ module Tartan
           io << "  " << inferred.to_lean << "\n\n"
         end
 
-        private def write_theorem(
-          io : IO,
-          name : String,
-          method : IR::Method,
-          declared : IR::Type,
-          proof : String,
-        )
-          io << "theorem #{name}_sound#{binders(method)} : "
-          io << "Tartan.Subtype (#{application(name, method)}) (#{declared.to_lean}) := by\n"
+        private def write_theorem(io : IO, method : IR::Method, proof : String)
+          io << statement(method) << " := by\n"
           io << "  exact " << proof << "\n\n"
         end
 
