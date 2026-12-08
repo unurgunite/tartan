@@ -15,8 +15,13 @@ module Tartan
       extend self
 
       # Emits the method, runs `lake env lean`, and returns the report.
-      def verify(method : IR::Method, lake : String, workspace : String = project_dir) : Report
-        lean = Backends::Lean4::Emitter.new.emit(method)
+      def verify(
+        method : IR::Method,
+        lake : String,
+        workspace : String = project_dir,
+        lean : String? = nil,
+      ) : Report
+        lean ||= Backends::Lean4::Emitter.new.emit(method)
         File.tempfile("tartan-verify", ".lean") do |file|
           file.print lean
           file.flush

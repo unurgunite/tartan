@@ -380,7 +380,10 @@ module Tartan
     private def self.verify_payload(input : String, options : VerifyOptions, output : IO) : Int32
       payload = input == "-" ? STDIN.gets_to_end : File.read(input)
       method = IR::Serializer.load_method(payload)
-      check_verify(method, options, output)
+      # Emission runs before the toolchain lookup so an emitter limitation is
+      # reported as such even on a machine without Lean.
+      lean = Backends::Lean4::Emitter.new.emit(method)
+      check_verify(method, lean, options, output)
     end
 
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
@@ -396,12 +399,17 @@ module Tartan
       end
     end
 
-    private def self.check_verify(method : IR::Method, options : VerifyOptions, output : IO) : Int32
+    private def self.check_verify(
+      method : IR::Method,
+      lean : String,
+      options : VerifyOptions,
+      output : IO,
+    ) : Int32
       lake = Process.find_executable("lake")
       unless lake
         return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
-      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir)
+      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
       print_report(report, options.format, output)
       strict_exit(report, options) || report.exit_code
     end
