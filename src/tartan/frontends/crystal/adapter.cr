@@ -9,8 +9,9 @@ module Tartan
       # The only place that names the Crystal compiler API.
       #
       # `parse` returns a neutral tree of `Node` values, so a compiler upgrade
-      # touches this file and nothing else.  Constructs outside the supported
-      # subset raise `Unsupported` with the span of the offending node.
+      # touches this file and nothing else.  A construct outside the supported
+      # subset becomes an `UnsupportedNode` carrying a cutoff reason and the
+      # span of the offending node, so it costs one method rather than the file.
       module Adapter
         extend self
 
@@ -32,6 +33,12 @@ module Tartan
 
         private def convert(node : ::Crystal::ASTNode, file : String) : Node
           span = span_of(node, file)
+          dispatch(node, file, span)
+        rescue ex : Unsupported
+          unsupported_node(ex, span_of(node, file))
+        end
+
+        private def dispatch(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node
           case node
           when ::Crystal::Expressions
             convert_sequence(node, file, span)
@@ -65,7 +72,7 @@ module Tartan
         private def convert_leaf(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node
           case node
           when ::Crystal::Var
-            VarNode.new(node.name, span)
+            var_node(node, span)
           when ::Crystal::NumberLiteral
             LitNode.new(number_value(node, span), span)
           when ::Crystal::StringLiteral
@@ -81,7 +88,28 @@ module Tartan
           when ::Crystal::Nop
             NopNode.new(span)
           else
-            raise Unsupported.new("unsupported construct: #{node.class}", span)
+            raise Unsupported.new(reason_for(node), "unsupported construct: #{node.class}", span)
+          end
+        end
+
+        private def var_node(node : ::Crystal::Var, span : IR::SourceSpan?) : Node
+          raise Unsupported.new(IR::CutoffReason::UnsupportedSyntax, "self is not supported", span) if node.name == "self"
+          VarNode.new(node.name, span)
+        end
+
+        # Classifies a construct that has no IR shape yet.  The reason set is
+        # closed: a site that needs a seventh reason means the taxonomy is wrong.
+        private def reason_for(node : ::Crystal::ASTNode) : IR::CutoffReason
+          case node
+          when ::Crystal::Macro, ::Crystal::MacroExpression, ::Crystal::MacroFor,
+               ::Crystal::MacroIf, ::Crystal::MacroLiteral, ::Crystal::MacroVar
+            IR::CutoffReason::Metaprogramming
+          when ::Crystal::Require, ::Crystal::LibDef, ::Crystal::FunDef, ::Crystal::ExternalVar
+            IR::CutoffReason::ExternalDependency
+          when ::Crystal::Include, ::Crystal::Extend, ::Crystal::TypeDef
+            IR::CutoffReason::DynamicDispatch
+          else
+            IR::CutoffReason::UnsupportedSyntax
           end
         end
 
@@ -95,15 +123,42 @@ module Tartan
           nodes.size == 1 ? nodes.first : SeqNode.new(nodes, span)
         end
 
-        private def convert_def(node : ::Crystal::Def, file : String, span : IR::SourceSpan?) : Node
-          params = node.args.map { |arg| convert_arg(arg, file) }
-          return_type = node.return_type.try { |type| type_of(type, span) }
-          DefNode.new(node.name, params, return_type, optional(node.body, file), span)
+        private def convert_def(node : ::Crystal::Def, file : String, span : IR::SourceSpan?) : DefNode
+          params = [] of ParamNode
+          return_type = nil
+          problem = signature_problem(node, params, file, span)
+          begin
+            return_type = node.return_type.try { |type| type_of(type, span) } unless problem
+          rescue ex : Unsupported
+            problem = unsupported_node(ex, span)
+          end
+          DefNode.new(node.name, params, return_type, optional(node.body, file), span, problem)
+        end
+
+        # Collects the parameters and reports the first problem that makes the
+        # whole method untranslatable.  The method still becomes a cutoff.
+        private def signature_problem(
+          node : ::Crystal::Def,
+          params : Array(ParamNode),
+          file : String,
+          span : IR::SourceSpan?,
+        ) : UnsupportedNode?
+          if node.name == "method_missing"
+            return UnsupportedNode.new(IR::CutoffReason::Metaprogramming, "method_missing is metaprogramming", span)
+          end
+          node.args.each { |arg| params << convert_arg(arg, file) }
+          nil
+        rescue ex : Unsupported
+          unsupported_node(ex, span)
         end
 
         private def convert_arg(arg : ::Crystal::Arg, file : String) : ParamNode
           if arg.default_value
-            raise Unsupported.new("default parameter values are not supported: #{arg.name}", span_of(arg, file))
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "default parameter values are not supported: #{arg.name}",
+              span_of(arg, file),
+            )
           end
           type = arg.restriction.try { |restriction| type_of(restriction, span_of(arg, file)) }
           ParamNode.new(arg.name, type, span_of(arg, file))
@@ -112,14 +167,22 @@ module Tartan
         private def convert_assign(node : ::Crystal::Assign, file : String, span : IR::SourceSpan?) : Node
           target = node.target
           unless target.is_a?(::Crystal::Var)
-            raise Unsupported.new("unsupported assignment target: #{target.class}", span)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "unsupported assignment target: #{target.class}",
+              span,
+            )
           end
           AssignNode.new(target.name, convert(node.value, file), span)
         end
 
         private def convert_call(node : ::Crystal::Call, file : String, span : IR::SourceSpan?) : Node
           if node.block
-            raise Unsupported.new("blocks are not supported: #{node.name}", span)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "blocks are not supported: #{node.name}",
+              span,
+            )
           end
           receiver = node.obj.try { |obj| convert(obj, file) }
           args = node.args.map { |arg| convert(arg, file) }
@@ -139,7 +202,11 @@ module Tartan
           when "i64"
             node.value.to_i64
           else
-            raise Unsupported.new("unsupported number literal: #{node.value}_#{node.kind}", span)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "unsupported number literal: #{node.value}_#{node.kind}",
+              span,
+            )
           end
         end
 
@@ -154,8 +221,16 @@ module Tartan
           when ::Crystal::Generic
             IR::Type::Nominal.new(node.name.to_s, node.type_vars.map { |arg| type_of(arg, span) })
           else
-            raise Unsupported.new("unsupported type syntax: #{node.class}", span)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "unsupported type syntax: #{node.class}",
+              span,
+            )
           end
+        end
+
+        private def unsupported_node(ex : Unsupported, span : IR::SourceSpan?) : UnsupportedNode
+          UnsupportedNode.new(ex.reason, ex.detail, ex.span || span)
         end
 
         private def path_type(node : ::Crystal::Path) : IR::Type

@@ -1,4 +1,5 @@
 require "../../ir"
+require "../../contracts"
 
 require "./nodes"
 require "./symbol_table"
@@ -7,53 +8,59 @@ require "./unsupported"
 module Tartan
   module Frontends
     module Crystal
-      # A place where the frontend translated conservatively.
-      #
-      # The IR stays sound: an unknown call result is `Top`, so no theorem can
-      # be proved from it.  The CLI reports every cutoff so the user knows the
-      # obligation was not checked.
-      struct Cutoff
-        getter span : IR::SourceSpan?
-        getter message : String
-
-        def initialize(@message : String, @span : IR::SourceSpan? = nil)
-        end
-      end
-
       # Turns a neutral method node into IR.
       #
       # The translator tracks the type of every local, because the IR has no
-      # inference of its own.  A local without a known type is a cutoff.
+      # inference of its own.  A local without a known type is a frontend bug.
       class Translator
-        ARITHMETIC = %w[+ - * / // % **]
-        COMPARISON = %w[< <= > >= == !=]
-
-        def initialize(@table : SymbolTable, @file : String)
+        def initialize(@table : SymbolTable, @file : String, @contracts : Contracts::Registry = Contracts.default)
           @locals = Hash(String, IR::Type).new
-          @cutoffs = [] of Cutoff
+          @cutoffs = [] of IR::CutoffEvent
           @parameters = [] of IR::Parameter
+          @symbol = ""
         end
 
-        getter cutoffs : Array(Cutoff)
+        getter cutoffs : Array(IR::CutoffEvent)
 
         def translate(node : DefNode) : IR::Method
-          bind_params(node)
+          @symbol = node.name
+          problem = node.problem
+          raise_problem(problem) if problem
           body = node.body
-          raise Unsupported.new("method #{node.name} has no body", node.span) unless body
+          raise abstract_method(node) unless body
+          bind_params(node)
           expr = translate_expr(body)
           declared = node.return_type || expr.static_type.normalize
           IR::Method.new(node.name, @parameters, declared, expr, nil, node.span)
         end
 
+        private def abstract_method(node : DefNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "abstract method without body: #{node.name}",
+            node.span,
+          )
+        end
+
+        private def raise_problem(node : UnsupportedNode) : Nil
+          raise Unsupported.new(node.reason, node.detail, node.span)
+        end
+
         private def bind_params(node : DefNode) : Nil
           node.params.each do |param|
             type = param.type
-            unless type
-              raise Unsupported.new("parameter #{param.name} needs a declared type", param.span)
-            end
+            raise missing_contract(param) unless type
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
           end
+        end
+
+        private def missing_contract(param : ParamNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::MissingContract,
+            "parameter #{param.name} needs a declared type",
+            param.span,
+          )
         end
 
         private def translate_expr(node : Node) : IR::Expr
@@ -69,12 +76,21 @@ module Tartan
 
         private def translate_leaf(node : Node) : IR::Expr
           case node
-          when VarNode    then translate_var(node)
-          when LitNode    then IR::Literal.new(node.value).with_span(node.span)
-          when ReturnNode then IR::Return.new(translate_expr(node.value)).with_span(node.span)
-          when NopNode    then IR::Literal.new(nil).with_span(node.span)
-          else                 raise Unsupported.new("unsupported expression: #{node.class}", node.span)
+          when VarNode         then translate_var(node)
+          when LitNode         then IR::Literal.new(node.value).with_span(node.span)
+          when ReturnNode      then IR::Return.new(translate_expr(node.value)).with_span(node.span)
+          when NopNode         then IR::Literal.new(nil).with_span(node.span)
+          when UnsupportedNode then raise_problem(node)
+          else                      raise unsupported_expression(node)
           end
+        end
+
+        private def unsupported_expression(node : Node) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "unsupported expression: #{node.class}",
+            node.span,
+          )
         end
 
         private def translate_seq(node : SeqNode) : IR::Expr
@@ -84,9 +100,7 @@ module Tartan
 
         private def translate_if(node : IfNode) : IR::Expr
           condition = node.cond
-          unless condition.is_a?(IsANode)
-            raise Unsupported.new("only is_a? and nil? conditions are supported", node.span)
-          end
+          raise non_test_condition(node) unless condition.is_a?(IsANode)
           subject = translate_expr(condition.subject)
           saved = @locals.dup
           narrow(condition, negated: false)
@@ -103,6 +117,14 @@ module Tartan
             else_branch,
             condition.type,
           ).with_span(node.span)
+        end
+
+        private def non_test_condition(node : IfNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "only is_a? and nil? conditions are supported",
+            node.span,
+          )
         end
 
         # Refines the type of the tested local inside a branch.  The runtime
@@ -146,8 +168,14 @@ module Tartan
 
         private def translate_var(node : VarNode) : IR::Expr
           type = @locals[node.name]?
-          raise Unsupported.new("unknown local variable: #{node.name}", node.span) unless type
+          raise unknown_local(node) unless type
           IR::Var.new(node.name, type.normalize).with_span(node.span)
+        end
+
+        # An unknown local means the translator lost track of a binding it was
+        # supposed to record.  That is a frontend bug, not a cutoff.
+        private def unknown_local(node : VarNode) : InternalError
+          InternalError.new("unknown local variable: #{node.name}", node.span)
         end
 
         private def translate_call(node : CallNode) : IR::Expr
@@ -167,25 +195,74 @@ module Tartan
         end
 
         private def call_return_type(node : CallNode, receiver : IR::Expr?) : IR::Type
+          arity = node.args.size
           if receiver
-            builtin = builtin_return(receiver.static_type.normalize, node.name)
-            return builtin if builtin
+            resolved = resolve_return(receiver.static_type.normalize, node.name, arity)
+            return resolved if resolved
           else
-            signature = @table.lookup(node.name, node.args.size)
+            signature = @table.lookup(node.name, arity)
             return signature.return_type if signature
           end
-          cutoff(node, "cannot determine the return type of #{node.name}")
+          cutoff(node, receiver)
           IR::Type::Top.new
         end
 
+        # A receiver of type `Top` means the call target was never resolved, so
+        # the cause is dynamic dispatch.  Otherwise the contract is missing.
+        private def cutoff(node : CallNode, receiver : IR::Expr?) : Nil
+          reason = if receiver && receiver.static_type.normalize.is_a?(IR::Type::Top)
+                     IR::CutoffReason::DynamicDispatch
+                   else
+                     IR::CutoffReason::MissingContract
+                   end
+          @cutoffs << IR::CutoffEvent.new(reason, @symbol, "cannot determine the return type of #{node.name}", node.span)
+        end
+
         private def purity(node : CallNode, receiver : IR::Expr?) : IR::Purity
-          return IR::Purity::Pure if receiver && builtin_return(receiver.static_type.normalize, node.name)
           return IR::Purity::Stateful unless receiver
+          return IR::Purity::Pure if resolve_return(receiver.static_type.normalize, node.name, node.args.size)
           IR::Purity::Opaque
         end
 
-        private def cutoff(node : CallNode, message : String) : Nil
-          @cutoffs << Cutoff.new(message, node.span)
+        # Resolution order: the declarative contract set, then the structural
+        # rules whose result depends on a type argument, then union agreement.
+        private def resolve_return(type : IR::Type, name : String, arity : Int32) : IR::Type?
+          return union_return(type, name, arity) if type.is_a?(IR::Type::Union)
+          if receiver = receiver_name(type)
+            entry = @contracts.lookup(receiver, name, arity)
+            return entry.return_type if entry
+          end
+          element_return(type, name, arity)
+        end
+
+        private def receiver_name(type : IR::Type) : String?
+          case type
+          when IR::Type::IntTy    then "Int"
+          when IR::Type::FloatTy  then "Float"
+          when IR::Type::StringTy then "String"
+          when IR::Type::BoolTy   then "Bool"
+          when IR::Type::SymbolTy then "Symbol"
+          when IR::Type::NilTy    then "Nil"
+          when IR::Type::Nominal  then type.name
+          end
+        end
+
+        # `Array#first` and `Array#last` return the element type, which comes
+        # from the type argument rather than from the contract set.
+        private def element_return(type : IR::Type, name : String, arity : Int32) : IR::Type?
+          return unless type.is_a?(IR::Type::Nominal) && arity.zero?
+          return unless type.name == "Array" && %w[first last].includes?(name)
+          element = type.args.first? || IR::Type::Top.new
+          IR::Type::Union.new([element, IR::Type::NilTy.new])
+        end
+
+        # A union resolves only when every member has the same contract.
+        private def union_return(type : IR::Type::Union, name : String, arity : Int32) : IR::Type?
+          results = type.members.compact_map { |member| resolve_return(member, name, arity) }
+          return if results.size != type.members.size
+          rendered = results.map(&.to_lean)
+          rendered.uniq!
+          rendered.size == 1 ? results.first : nil
         end
 
         private def label(type : IR::Type) : String
@@ -198,82 +275,6 @@ module Tartan
           when IR::Type::SymbolTy then "Symbol"
           else                         type.to_lean
           end
-        end
-
-        private def builtin_return(type : IR::Type, name : String) : IR::Type?
-          case type
-          when IR::Type::IntTy    then int_return(name)
-          when IR::Type::FloatTy  then float_return(name)
-          when IR::Type::StringTy then string_return(name)
-          when IR::Type::BoolTy   then bool_return(name)
-          when IR::Type::Nominal  then nominal_return(type, name)
-          when IR::Type::Union    then union_return(type, name)
-          end
-        end
-
-        private def int_return(name : String) : IR::Type?
-          return IR::Type::IntTy.new if ARITHMETIC.includes?(name)
-          return IR::Type::BoolTy.new if COMPARISON.includes?(name)
-          case name
-          when "to_s"                   then IR::Type::StringTy.new
-          when "to_f"                   then IR::Type::FloatTy.new
-          when "abs", "succ", "pred"    then IR::Type::IntTy.new
-          when "zero?", "even?", "odd?" then IR::Type::BoolTy.new
-          end
-        end
-
-        private def float_return(name : String) : IR::Type?
-          return IR::Type::FloatTy.new if ARITHMETIC.includes?(name)
-          return IR::Type::BoolTy.new if COMPARISON.includes?(name)
-          case name
-          when "to_s"                 then IR::Type::StringTy.new
-          when "to_i"                 then IR::Type::IntTy.new
-          when "abs", "floor", "ceil" then IR::Type::FloatTy.new
-          end
-        end
-
-        private def string_return(name : String) : IR::Type?
-          return IR::Type::BoolTy.new if COMPARISON.includes?(name)
-          case name
-          when "+"                                                 then IR::Type::StringTy.new
-          when "size", "bytesize", "count"                         then IR::Type::IntTy.new
-          when "empty?", "includes?", "starts_with?", "ends_with?" then IR::Type::BoolTy.new
-          when "upcase", "downcase", "strip", "reverse"            then IR::Type::StringTy.new
-          end
-        end
-
-        private def bool_return(name : String) : IR::Type?
-          IR::Type::BoolTy.new if %w[& | ^ !].includes?(name)
-        end
-
-        private def nominal_return(type : IR::Type::Nominal, name : String) : IR::Type?
-          case type.name
-          when "Array"
-            array_return(type, name)
-          when "Hash"
-            case name
-            when "size"           then IR::Type::IntTy.new
-            when "empty?", "key?" then IR::Type::BoolTy.new
-            end
-          end
-        end
-
-        private def array_return(type : IR::Type::Nominal, name : String) : IR::Type?
-          element = type.args.first? || IR::Type::Top.new
-          case name
-          when "size"          then IR::Type::IntTy.new
-          when "empty?"        then IR::Type::BoolTy.new
-          when "first", "last" then IR::Type::Union.new([element, IR::Type::NilTy.new])
-          end
-        end
-
-        # A union resolves only when every member agrees on the result type.
-        private def union_return(type : IR::Type::Union, name : String) : IR::Type?
-          results = type.members.compact_map { |member| builtin_return(member, name) }
-          return if results.size != type.members.size
-          distinct = results.map(&.to_lean)
-          distinct.uniq!
-          distinct.size == 1 ? results.first : nil
         end
       end
     end

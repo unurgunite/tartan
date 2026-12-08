@@ -199,6 +199,9 @@ tartan verify method.json
 tartan verify method.json --format json
 tartan ir source.cr
 tartan ir source.cr --output methods.json
+tartan coverage source.cr
+tartan coverage source.cr --format json
+tartan corpus
 tartan lean method.json
 tartan lean method.json --check
 tartan server
@@ -209,6 +212,17 @@ tartan cache
 of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. Constructs outside the
 supported subset are reported as cutoffs on stderr and make the command exit `2`, because an unchecked obligation is
 not a refutation.
+
+`tartan coverage` translates a Crystal file and reports how its methods split between proven, conditional, refuted and
+cut off, with the cutoffs grouped by reason. Every method in the file is counted once, so the report diffs cleanly
+between runs and a coverage regression fails CI the same way a proof regression does. The report schema lives in
+[COVERAGE.md](COVERAGE.md). Today the frontend fills only the
+cutoff bucket because `tartan verify` proves one method at a time.
+
+`tartan corpus` translates every file under `corpus/crystal`, proves each method through Lean, and compares the result
+with the `# expect: <verdict>` line at the top of the file. It exits `0` when every file matches and `1` when one does
+not, and it is the regression gate that keeps a violated contract from being reported as proven. The corpus format and
+the current cases live in [CORPUS.md](CORPUS.md).
 
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
@@ -265,12 +279,21 @@ The supported subset is deliberately small:
 - Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
 - Local variables, assignment, `return`, literals, and sequential bodies.
 - `if` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
-- Calls whose result type is known: builtin arithmetic, comparison, and collection methods, plus methods already
-  declared in the same file.
+- Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
+  an array accessor, plus methods already declared in the same file.
 
-Anything else is a cutoff. An unknown receiver method yields a `Top`-typed opaque call, which is sound because the
-emitter proves it with `subtype_top`; a construct with no sound IR shape raises an `Unsupported` cutoff carrying the
-source span and the node class. The CLI prints every cutoff and exits `2` without claiming a proof.
+The contract set is versioned JSON. Each entry names a receiver, a method, an arity, the parameter types, the result
+type, the purity and the trust level, and the loader indexes it by receiver, method and arity. The digest of the
+canonically sorted entries is what the certificate manifest records as `contracts_sha256`, so editing the table changes
+the certificate identity. Set `TARTAN_CONTRACTS` to point the binary at a different manifest; release archives ship the
+`contracts` directory next to the binary.
+
+Anything else is a cutoff, and a cutoff costs one method rather than the file: the other methods still translate. Each
+cutoff carries one reason from a closed set: `missing_contract`, `dynamic_dispatch`, `metaprogramming`,
+`unsupported_syntax`, `external_dependency`, or `search_limit_exceeded`. An unknown receiver method yields a
+`Top`-typed opaque call, which is sound because the emitter proves it with `subtype_top`. A construct with no sound IR
+shape becomes an `Unsupported` cutoff carrying the source span and the node class. `tartan ir` prints every cutoff to
+stderr and exits `2` without claiming a proof; `tartan coverage` counts them by reason instead.
 
 ## Status
 
@@ -282,7 +305,9 @@ versioned JSON or text diagnostic with the IR branch trace. Folding keeps one go
 error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
 
 The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
-reports the rest as cutoffs, and `tartan ir` exposes it from the command line. Ruby frontends are not implemented yet.
+reports the rest as per-method cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
+stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
+tables in code, so the trusted path keeps no hardcoded heuristics. Ruby frontends are not implemented yet.
 
 ## Development
 

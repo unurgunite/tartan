@@ -1,0 +1,90 @@
+# ADR 0002: Explicit hypotheses as `Prop` parameters and a four-valued verdict
+
+- Status: Accepted
+- Date: 2026-12-07
+
+## Context
+
+v0.0.9 lowers an unknown method on a known receiver to a `Top`-typed opaque call. That is sound, because `Top` is
+provable from anything, but it is information destroying in exactly the way `T.untyped` is: the caller learns nothing
+and the check degenerates into a tautology. The alternative that most tools take, a custom axiom, is forbidden here.
+
+There is a third option. What cannot be proved yet can be stated. An unproved assumption becomes a premise of the
+theorem, visible in the statement and in the certificate, and it can be discharged later when the dependency itself is
+verified.
+
+## Decision
+
+### Hypotheses are theorem premises
+
+The IR gains `IR::Hypothesis`, carrying a provider, a contract signature, the Lean proposition it becomes, and a stable
+identifier. `IR::Method` carries `hypotheses`. When a frontend meets a call whose contract is declared `hypothesis` in
+the contract manifest, or whose receiver is known but the method is unknown, it records a hypothesis instead of
+emitting `Top`.
+
+The emitter lifts every hypothesis into a `Prop` parameter of the generated theorem:
+
+```lean
+theorem User_greet_sound
+    (h_hyp_0 : ∀ (k : Tartan.Ty), Tartan.Subtype k Tartan.Ty.symbolTy →
+      Tartan.Subtype (ext_I18n_t k) Tartan.Ty.stringTy) :
+    Tartan.Subtype (User_greet name) Tartan.Ty.stringTy := ...
+```
+
+No axiom is introduced. A premise is a hypothesis the reader can see, count and eventually close.
+
+### Hypothesis identity and discharging
+
+`hypothesis_id = "hyp:sha256:" + sha256(canonical_json{provider, symbol, arity, canonical_contract_signature})`.
+
+No file path and no TARTAN version enters the identity, so the same external contract keeps the same id across
+projects, releases and machines. In M3 a project level contract lock file will map these ids to certificate ids, and
+it will attach to this identity without a schema migration.
+
+The identity is content addressed, so the same external contract always has the same id across projects and releases.
+A hypothesis is discharged when a certificate verifying a matching contract exists; the manifest then records
+`discharged: true` and `discharged_by_cert: <cert_id>`. Because the store is keyed by `cert_id` (ADR 0001), discharge
+lookup is a cache lookup and needs no extra index.
+
+Discharge chains cannot be circular by construction, because a certificate may only reference hypothesis ids that are
+not its own. A chain that cannot terminate simply stays conditional, which is an honest result.
+
+### Verdict is four-valued, exit codes stay compatible
+
+Verdicts are always four-valued in the JSON report and in the manifest: `proven`, `conditional`, `refuted`, `cutoff`.
+
+- `proven`: no open hypotheses and only the permitted axioms.
+- `conditional`: proved under N at least 1 open hypotheses.
+- `refuted`: Lean rejected the obligation, which is a real finding.
+- `cutoff`: no obligation was formed, because of a reason from ADR 0003.
+
+CLI exit codes keep the existing meaning and add one strict mode:
+
+| Code | Meaning |
+| :--- | :------ |
+| 0 | `proven`, or `conditional` under the default policy |
+| 1 | `refuted`, a type soundness violation was found |
+| 2 | parse, toolchain, IO or internal failure, and any `cutoff` when strict |
+| 3 | `conditional` with open hypotheses under `--strict` or `--deny-assumptions`, or when open hypotheses exceed `--max-hypotheses N` |
+
+The default policy accepts conditional results because a conditional certificate is still a true statement about the
+program: it says the method is well typed whenever its assumptions hold. Strict mode is for CI that wants a hard floor.
+
+`--max-hypotheses` is unset by default, which means no limit. The project CI turns on `--strict` together with
+`--max-hypotheses 0` once v0.0.11 is out, the first baseline has been run on real code, and
+`contracts/crystal/core.json` is populated enough that the number means something.
+
+## Consequences
+
+Positive:
+
+- no silent escape hatch: every unproved step is a printed premise and a countable number;
+- multi-module and multi-gem verification becomes progressive: prove the leaf, discharge the callers;
+- the zero-axiom rule survives intact, because premises are binders and not axioms.
+
+Negative:
+
+- `IR::Method`, the serializer, the validator and the emitter all grow a hypothesis channel, and the canonical IR schema
+  changes, so cached entries from v0.0.9 do not carry over;
+- the coverage report must expose open hypotheses, otherwise the number is invisible (ADR 0003);
+- exit code 3 is new API surface and needs documentation and specs.
