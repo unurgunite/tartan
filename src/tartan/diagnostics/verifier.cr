@@ -14,17 +14,55 @@ module Tartan
     module Verifier
       extend self
 
+      # A report together with the raw compiler result, for callers that need
+      # more than the verdict (the certificate bundle records axioms).
+      struct Outcome
+        getter report : Report
+        getter result : LeanResult
+
+        def initialize(@report : Report, @result : LeanResult)
+        end
+      end
+
       # Emits the method, runs `lake env lean`, and returns the report.
-      def verify(method : IR::Method, lake : String, workspace : String = project_dir) : Report
-        lean = Backends::Lean4::Emitter.new.emit(method)
+      def verify(
+        method : IR::Method,
+        lake : String,
+        workspace : String = project_dir,
+        lean : String? = nil,
+      ) : Report
+        verify_detailed(method, lake, workspace, lean).report
+      end
+
+      # The same run, with the compiler output kept.  `probe` is appended after
+      # the module, which is how the certificate learns the axiom list.
+      def verify_detailed(
+        method : IR::Method,
+        lake : String,
+        workspace : String = project_dir,
+        lean : String? = nil,
+        probe : String = "",
+      ) : Outcome
+        lean ||= Backends::Lean4::Emitter.new.emit(method)
+        hypotheses = method.hypotheses
         File.tempfile("tartan-verify", ".lean") do |file|
           file.print lean
+          file.print probe
           file.flush
           result = LeanRunner.run(lake, file.path, workspace)
-          return Report.new([] of Diagnostic) if result.success?
-          return Report.new(Reporter.diagnostics_for(result, method, file.path))
+          return Outcome.new(report_for(result, method, file.path, hypotheses), result)
         end
-        Report.new([] of Diagnostic)
+        raise IO::Error.new("could not write a temporary Lean module")
+      end
+
+      private def report_for(
+        result : LeanResult,
+        method : IR::Method,
+        path : String,
+        hypotheses : Array(IR::Hypothesis),
+      ) : Report
+        return Report.new([] of Diagnostic, hypotheses) if result.success?
+        Report.new(Reporter.diagnostics_for(result, method, path), hypotheses)
       end
 
       # The directory holding the Lean workspace, so `lake env lean` resolves

@@ -88,6 +88,47 @@ theorem sortDedup_eq_self {xs : List Ty}
   rw [List.mergeSort_of_pairwise hs]
   exact eraseDups_eq_self_of_nodup hn
 
+theorem fieldCmp_le_iff (a b : String × Ty) :
+    (fieldCmp a b != .gt) = true ↔ fieldKey a ≤ fieldKey b := by
+  unfold fieldCmp
+  rw [show (compare (fieldKey a) (fieldKey b) != .gt) =
+      (compare (fieldKey a) (fieldKey b)).isLE from by
+    cases compare (fieldKey a) (fieldKey b) <;> rfl]
+  exact Std.isLE_compare
+
+theorem fieldCmp_le_trans (a b c : String × Ty) :
+    (fieldCmp a b != .gt) → (fieldCmp b c != .gt) → (fieldCmp a c != .gt) := by
+  intro hab hbc
+  have hab' : fieldKey a ≤ fieldKey b := (fieldCmp_le_iff a b).mp hab
+  have hbc' : fieldKey b ≤ fieldKey c := (fieldCmp_le_iff b c).mp hbc
+  exact (fieldCmp_le_iff a c).mpr (Std.le_trans hab' hbc')
+
+theorem fieldCmp_le_total (a b : String × Ty) :
+    ((fieldCmp a b != .gt) || (fieldCmp b a != .gt)) = true := by
+  rcases Std.le_total (a := fieldKey a) (b := fieldKey b) with h | h
+  · simp [(fieldCmp_le_iff a b).mpr h]
+  · simp [(fieldCmp_le_iff b a).mpr h]
+
+theorem sortFields_sorted (fs : List (String × Ty)) :
+    (sortFields fs).Pairwise (fun a b => fieldCmp a b != .gt) := by
+  unfold sortFields
+  exact List.pairwise_mergeSort fieldCmp_le_trans fieldCmp_le_total fs
+
+theorem sortFields_eq_self {fs : List (String × Ty)}
+    (hs : fs.Pairwise (fun a b => fieldCmp a b != .gt)) : sortFields fs = fs := by
+  unfold sortFields
+  exact List.mergeSort_of_pairwise hs
+
+theorem normalizeFields_eq_self {fs : List (String × Ty)}
+    (h : ∀ f ∈ fs, normalize f.2 = f.2) : normalizeFields fs = fs := by
+  induction fs with
+  | nil => simp [normalizeFields]
+  | cons f rest ih =>
+      obtain ⟨name, t⟩ := f
+      have ht : normalize t = t := h (name, t) (by simp)
+      have hrest : ∀ g ∈ rest, normalize g.2 = g.2 := fun g hg => h g (by simp [hg])
+      simp [normalizeFields, ht, ih hrest]
+
 end Ty
 end Tartan
 
@@ -111,6 +152,12 @@ structure InterCanon (xs : List Ty) : Prop where
   noTop : ∀ t ∈ xs, t ≠ .top
   sorted : xs.Pairwise (fun a b => Ty.cmp a b != .gt)
   nodup : xs.Nodup
+
+/-- A record field list is canonical when every field type is normalized and the fields are sorted
+by the canonical field comparison. -/
+structure RecordCanon (fs : List (String × Ty)) : Prop where
+  normal : ∀ f ∈ fs, Ty.normalize f.2 = f.2
+  sorted : fs.Pairwise (fun a b => Ty.fieldCmp a b != .gt)
 
 theorem normalizeList_eq_self {xs : List Ty} (h : ∀ t ∈ xs, Ty.normalize t = t) :
     Ty.normalizeList xs = xs := by

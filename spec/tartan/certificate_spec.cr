@@ -1,0 +1,276 @@
+require "../spec_helper"
+require "file_utils"
+
+private def with_cert_dir(&)
+  dir = File.join(Dir.tempdir, "tartan-cert-#{Process.pid}-#{Random.rand(1_000_000)}")
+  Dir.mkdir(dir)
+  yield dir
+ensure
+  path = dir
+  FileUtils.rm_rf(path) if path && Dir.exists?(path)
+end
+
+private def cert_method(name : String = "counter") : Tartan::IR::Method
+  Tartan::IR::Method.new(name, [] of Tartan::IR::Parameter, Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+end
+
+private def cert_hypothesis : Tartan::IR::Hypothesis
+  Tartan::IR::Hypothesis.new(
+    "crystal",
+    "String#frobnicate",
+    "String#frobnicate -> Tartan.Ty.stringTy",
+    %(Tartan.CallTyping "String#frobnicate" Tartan.Ty.stringTy),
+  )
+end
+
+private def cert_report(verdict : Tartan::Diagnostics::Verdict, hypotheses = [] of Tartan::IR::Hypothesis) : Tartan::Diagnostics::Report
+  Tartan::Diagnostics::Report.new([] of Tartan::Diagnostics::Diagnostic, hypotheses, verdict)
+end
+
+private def cert_tcb : Tartan::Certificate::Tcb
+  Tartan::Certificate::Tcb.new("0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc", "core", "contracts")
+end
+
+private def cert_bundle(
+  hypotheses = [] of Tartan::IR::Hypothesis,
+  verdict : Tartan::Diagnostics::Verdict = Tartan::Diagnostics::Verdict::Proven,
+  axioms = [] of String,
+  tcb : Tartan::Certificate::Tcb = cert_tcb,
+  span : Tartan::IR::SourceSpan? = nil,
+) : Tartan::Certificate::Bundle
+  method = Tartan::IR::Method.new(
+    "counter",
+    [] of Tartan::IR::Parameter,
+    Tartan::IR::Type::IntTy.new,
+    Tartan::IR::Literal.new(1),
+    nil,
+    span,
+    hypotheses,
+  )
+  lean = Tartan::Backends::Lean4::Emitter.new.emit(method)
+  Tartan::Certificate.build(method, cert_report(verdict, hypotheses), lean, axioms, tcb)
+end
+
+private def run_cert_cli(args : Array(String)) : Tuple(Int32, String, String)
+  output_io = IO::Memory.new
+  error_io = IO::Memory.new
+  code = Tartan::CLI.run(["cert"] + args, output_io, error_io)
+  {code, output_io.to_s, error_io.to_s}
+end
+
+describe "Tartan::Certificate" do
+  describe "axioms" do
+    it "reads an axiom-free proof" do
+      Tartan::Certificate.axioms("'x' does not depend on any axioms").should be_empty
+    end
+
+    it "reads the axiom list" do
+      output = "'x' depends on axioms: [propext, Classical.choice, Quot.sound]"
+      Tartan::Certificate.axioms(output).should eq(%w[propext Classical.choice Quot.sound])
+    end
+
+    it "records an unreadable answer instead of claiming no axioms" do
+      Tartan::Certificate.axioms("").should eq(["unknown"])
+      Tartan::Certificate.axioms("error: unknown constant").should eq(["unknown"])
+    end
+  end
+
+  describe "manifest" do
+    it "hashes only semantic inputs" do
+      other = Tartan::Certificate::Tcb.new("9.9.9", "crystal", "other", "def", "core", "contracts")
+
+      cert_bundle(tcb: other).cert_id.should eq(cert_bundle.cert_id)
+    end
+
+    it "changes the id when a premise appears" do
+      plain = cert_bundle
+      guarded = cert_bundle(verdict: Tartan::Diagnostics::Verdict::Conditional, hypotheses: [cert_hypothesis])
+
+      guarded.cert_id.should_not eq(plain.cert_id)
+    end
+
+    it "changes the id when the contract set changes" do
+      other = Tartan::Certificate::Tcb.new("0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc", "core", "other-contracts")
+
+      cert_bundle(tcb: other).cert_id.should_not eq(cert_bundle.cert_id)
+    end
+
+    it "writes the manifest fields in a fixed order with the premise list" do
+      json = cert_bundle(verdict: Tartan::Diagnostics::Verdict::Conditional, hypotheses: [cert_hypothesis]).manifest.to_json
+
+      json.should start_with(%({"schema_version":1,"cert_id":))
+      json.should contain(%("verdict":"conditional"))
+      json.should contain(%("judgment":"typing_contract"))
+      json.should contain(%("discharged":false))
+      json.should contain(%("theorem_name":"Tartan.Generated.counter_sound"))
+      json.should contain(%("lean_file":"Module.lean"))
+    end
+
+    it "records the source location but keeps the id across a move" do
+      span = Tartan::IR::SourceSpan.new("src/example.cr", 3, 2, 3, 9)
+      moved = cert_bundle(span: span)
+
+      moved.manifest.to_json.should contain(%("span":{"start_line":3,"start_column":2,"end_line":3,"end_column":9}))
+      moved.cert_id.should eq(cert_bundle.cert_id)
+    end
+
+    it "stores the full IR with spans while the id hashes it without spans" do
+      span = Tartan::IR::SourceSpan.new("src/example.cr", 3, 2, 3, 9)
+      bundle = cert_bundle(span: span)
+
+      bundle.ir_json.should contain(%("span":{"file":"src/example.cr"))
+      bundle.ir_json.should_not eq(Tartan::Certificate.positionless(bundle.ir_json))
+      bundle.manifest.ir_sha256.should eq(Tartan::Certificate.ir_sha256(bundle.ir_json))
+    end
+  end
+
+  describe "store" do
+    it "writes three files under the certificate id" do
+      with_cert_dir do |dir|
+        bundle = cert_bundle
+        path = Tartan::Certificate::Store.write(bundle, dir)
+
+        path.should eq(File.join(dir, bundle.cert_id))
+        Dir.children(path).sort!.should eq(%w[Module.lean ir.json manifest.json])
+      end
+    end
+
+    it "writes byte-identical bundles on two runs" do
+      with_cert_dir do |root|
+        first = Tartan::Certificate::Store.write(cert_bundle, File.join(root, "a"))
+        second = Tartan::Certificate::Store.write(cert_bundle, File.join(root, "b"))
+
+        Tartan::Certificate::Bundle::MANIFEST
+        File.read(File.join(first, "manifest.json")).should eq(File.read(File.join(second, "manifest.json")))
+        File.read(File.join(first, "Module.lean")).should eq(File.read(File.join(second, "Module.lean")))
+      end
+    end
+  end
+
+  describe "checker" do
+    it "accepts an untouched bundle without Lean when the module is reproducible" do
+      with_cert_dir do |root|
+        dir = Tartan::Certificate::Store.write(cert_bundle, root)
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        # Without lake the compile step is reported, so the bundle is not clean.
+        checker.check.should be_false
+        checker.problems.should contain("lake not found on PATH, cannot recompile the module")
+      end
+    end
+
+    it "reports a manifest whose inputs do not hash to the recorded id" do
+      with_cert_dir do |root|
+        dir = Tartan::Certificate::Store.write(cert_bundle, root)
+        path = File.join(dir, "manifest.json")
+        File.write(path, File.read(path).sub(%("contracts_sha256":"contracts"), %("contracts_sha256":"forged")))
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        checker.check.should be_false
+        checker.problems.first.should contain("cert_id mismatch")
+      end
+    end
+
+    it "reports a module that no longer matches the stored IR" do
+      with_cert_dir do |root|
+        dir = Tartan::Certificate::Store.write(cert_bundle, root)
+        File.write(File.join(dir, "Module.lean"), cert_bundle.lean + "\n-- edited\n")
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        checker.check.should be_false
+        checker.problems.should contain("emitter no longer reproduces the stored module")
+      end
+    end
+  end
+end
+
+describe "tartan cert" do
+  it "prints usage" do
+    code, output, _error = run_cert_cli(["--help"])
+
+    code.should eq(0)
+    output.should contain("tartan cert <method.json>")
+  end
+
+  it "requires an input path" do
+    code, _output, error = run_cert_cli([] of String)
+
+    code.should eq(2)
+    error.should contain("missing input path")
+  end
+
+  it "rejects an unknown option" do
+    code, _output, error = run_cert_cli(["--bogus"])
+
+    code.should eq(2)
+    error.should contain("unknown option --bogus")
+  end
+
+  it "reports an unsupported subtyping before looking for a toolchain" do
+    with_cert_dir do |dir|
+      declared = Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type)
+      method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, declared, Tartan::IR::Literal.new(1))
+      path = File.join(dir, "method.json")
+      File.write(path, Tartan::IR::Serializer.dump_method(method))
+
+      code, _output, error = run_cert_cli([path, "--cert-dir", File.join(dir, "certs")])
+
+      code.should eq(2)
+      error.should contain("cannot emit a proof for")
+    end
+  end
+
+  it "treats two different primitive types as a refutation" do
+    Tartan::Certificate.refutable?(Tartan::IR::Type::IntTy.new, Tartan::IR::Type::StringTy.new).should be_true
+    Tartan::Certificate.refutable?(Tartan::IR::Type::IntTy.new, Tartan::IR::Type::IntTy.new).should be_false
+    Tartan::Certificate.refutable?(
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type),
+    ).should be_false
+    Tartan::Certificate.refutable?(
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::NilTy.new]),
+    ).should be_false
+  end
+
+  it "emits a refutation module that Lean is expected to reject" do
+    declared = Tartan::IR::Type::StringTy.new
+    method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, declared, Tartan::IR::Literal.new(1))
+    lean = Tartan::Backends::Lean4::Emitter.new.emit_refutation(method)
+
+    lean.should contain("Expected verdict: refuted")
+    lean.should contain("exact Tartan.subtype_refl _")
+  end
+
+  it "reports a missing bundle" do
+    code, _output, error = run_cert_cli(["--check", "/nonexistent/cert"])
+
+    code.should eq(2)
+    error.should contain("no bundle at")
+  end
+
+  it "persists a refuted bundle that a checker accepts" do
+    pending!("lake is not on PATH") unless Process.find_executable("lake")
+    with_cert_dir do |dir|
+      declared = Tartan::IR::Type::StringTy.new
+      method = Tartan::IR::Method.new("wrong", [] of Tartan::IR::Parameter, declared, Tartan::IR::Literal.new(1))
+      path = File.join(dir, "method.json")
+      File.write(path, Tartan::IR::Serializer.dump_method(method))
+      certs = File.join(dir, "certs")
+
+      code, output, _error = run_cert_cli([path, "--cert-dir", certs])
+
+      code.should eq(1)
+      output.should contain("verdict     refuted")
+      bundle = File.join(certs, Dir.children(certs).first)
+      %w[manifest.json ir.json Module.lean].each do |name|
+        File.exists?(File.join(bundle, name)).should be_true
+      end
+
+      check_code, check_output, _check_error = run_cert_cli(["--check", bundle])
+
+      check_code.should eq(0)
+      check_output.should contain("checks out")
+    end
+  end
+end

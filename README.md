@@ -22,6 +22,7 @@ current scope and release notes.
     * [Commands](#commands)
     * [Exit codes](#exit-codes)
     * [Diagnostics](#diagnostics)
+    * [Certificates](#certificates)
     * [Crystal frontend](#crystal-frontend)
     * [Status](#status)
     * [Development](#development)
@@ -36,11 +37,12 @@ TARTAN turns a method into a canonical IR value, emits a Lean theorem for the re
 flowchart TB
     subgraph CLI["CLI layer (Crystal)"]
         Main["src/tartan/main.cr<br/>binary entry point"]
-        Cli["Tartan::CLI<br/>--version · doctor · ir · lean · verify"]
+        Cli["Tartan::CLI<br/>--version · doctor · ir · lean · verify · cert"]
         Doctor["doctor<br/>Crystal · Lean · Lake · elan"]
         LeanCmd["lean<br/>method JSON → Lean module"]
         Verify["verify<br/>method JSON → diagnostics"]
         IrCmd["ir<br/>Crystal source → IR JSON"]
+        CertCmd["cert<br/>method JSON → certificate bundle"]
         Stubs["server · cache<br/>(stubs, exit 2)"]
     end
 
@@ -69,7 +71,14 @@ flowchart TB
         LeanOutput["LeanOutput<br/>parse errors · warnings · goals"]
         Reporter["Reporter<br/>map Lean positions to IR spans"]
         Tracer["Tracer<br/>branch trace · types"]
-        Report["Report<br/>schema 1 · JSON · text"]
+        Report["Report<br/>schema 2 · verdict · JSON · text"]
+    end
+
+    subgraph Cert["Certificates (Crystal)"]
+        Tcb["Tcb<br/>core · contracts · toolchain digests"]
+        Manifest["Manifest<br/>cert_id · verdict · premises · axioms"]
+        Bundle["Bundle + Store<br/>manifest.json · ir.json · Module.lean"]
+        Checker["Checker<br/>recompute id · re-emit · recompile"]
     end
 
     subgraph Lean["Lean 4 kernel"]
@@ -85,7 +94,7 @@ flowchart TB
         RubyFE["Ruby frontend<br/>libprism + RBS/Sorbet"]
         CFE["CRuby C frontend<br/>libclang"]
         YJIT["YJIT HIR frontend"]
-        Runner["Runner + proof cache<br/>SHA-256 key · lake env lean"]
+        Runner["Runner<br/>cache reuse of certificates"]
         Server["JSON-RPC daemon<br/>Unix socket"]
     end
 
@@ -107,6 +116,15 @@ flowchart TB
     Tracer --> Expr
     Reporter --> Report
     Verify --> Report
+    Cli --> CertCmd
+    CertCmd --> Verify
+    CertCmd --> Manifest
+    Manifest --> Tcb
+    Manifest --> Bundle
+    Bundle --> Serializer
+    CertCmd --> Checker
+    Checker --> Emitter
+    Checker --> Lake
     LeanCmd --> Serializer
     Serializer --> Method
     Method --> Type
@@ -202,6 +220,8 @@ tartan ir source.cr --output methods.json
 tartan coverage source.cr
 tartan coverage source.cr --format json
 tartan corpus
+tartan cert method.json
+tartan cert --check <bundle|cert_id>
 tartan lean method.json
 tartan lean method.json --check
 tartan server
@@ -224,25 +244,33 @@ with the `# expect: <verdict>` line at the top of the file. It exits `0` when ev
 not, and it is the regression gate that keeps a violated contract from being reported as proven. The corpus format and
 the current cases live in [CORPUS.md](CORPUS.md).
 
+`tartan cert` verifies a method and writes a certificate bundle: a manifest with the toolchain pins, premises and
+axioms, the canonical IR, and the emitted Lean module, all under an id hashed from semantic inputs only. `--check`
+re-checks an existing bundle by recomputing the id, re-emitting the module from the stored IR and compiling it again.
+The layout, the id inputs and the meaning of every field live in [CERTIFICATES.md](CERTIFICATES.md).
+
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
-`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin. `server` and `cache` are placeholders and return exit code `2`.
+`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with `--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin.
+
+The report carries a four-valued verdict. `proven` means every obligation holds with nothing assumed, `conditional` means it holds under the listed premises, `refuted` means Lean rejected a proof, and `cutoff` means the check could not run. A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop` parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are placeholders and return exit code `2`.
 
 ## Exit codes
 
-- `0`: success
+- `0`: success, including a conditional verdict without a strict flag
 - `1`: type soundness violation
 - `2`: execution, parse, or toolchain error
+- `3`: undischarged premises under `--strict`, `--deny-assumptions` or `--max-hypotheses`
 
 ## Diagnostics
 
 `tartan verify` writes a report to stdout and usage errors to stderr. The JSON report is versioned and deterministic:
 
 ```json
-{"version":1,"diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}]}
+{"version":2,"verdict":"refuted","diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}],"hypotheses":[]}
 ```
 
-Fields are always present in that order. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
+Fields are always present in that order. `hypotheses` lists the open premises with their stable `hyp:sha256:...` ids, so two runs over the same source produce identical ids. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
 
 | Code | Meaning |
 | --- | --- |
@@ -265,6 +293,23 @@ A warning next to an error is reported as its own diagnostic:
 ```
 
 The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
+
+## Certificates
+
+`tartan cert` turns a verification run into a bundle a third party can check: `manifest.json`, `ir.json` and
+`Module.lean`, stored under an id hashed from the semantic inputs only. The manifest names the Lean toolchain and
+commit, the digests of the Lean core and the contract set, every premise the verdict rests on, the theorem statement
+and the axioms the proof uses.
+
+```shell
+tartan cert method.json --cert-dir .tartan/certs
+tartan cert --check .tartan/certs/<cert_id>
+```
+
+The id deliberately leaves out the TARTAN version, the source path and any timestamp, so a patch release or a moved
+method does not invalidate a proof that is still true. `--check` recomputes the id, re-emits the module from the stored
+IR and compiles it again, so a bundle is evidence rather than a claim. Details are in
+[CERTIFICATES.md](CERTIFICATES.md).
 
 ## Crystal frontend
 
@@ -299,7 +344,8 @@ stderr and exits `2` without claiming a proof; `tartan coverage` counts them by 
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
 metatheory, normalization soundness, pointwise normalization idempotence, and the `tartan_solve` and `tartan_narrow`
-tactics are in place. The emitter chains rules, so an intersection below a union no longer stops at an execution limit.
+tactics are in place. `tartan cert` writes and re-checks certificate bundles, and `tartan verify` reports a
+four-valued verdict: a call the frontend cannot resolve becomes a named premise instead of a silent `Top`. The emitter chains rules, so an intersection below a union no longer stops at an execution limit.
 `tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source span, and reports a
 versioned JSON or text diagnostic with the IR branch trace. Folding keeps one goal block per folded
 error and never folds warnings. Source frontends are not implemented yet. Release notes live on GitHub Releases.
@@ -307,7 +353,9 @@ error and never folds warnings. Source frontends are not implemented yet. Releas
 The Crystal frontend is the exception so far. It translates a documented subset of Crystal into the canonical IR,
 reports the rest as per-method cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
 stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
-tables in code, so the trusted path keeps no hardcoded heuristics. Ruby frontends are not implemented yet.
+tables in code, so the trusted path keeps no hardcoded heuristics. A call the contract set cannot resolve becomes a
+premise instead of a silent `Top`, so the method is reported as `conditional` rather than `proven`. Ruby frontends are
+not implemented yet.
 
 ## Development
 
@@ -316,14 +364,19 @@ crystal tool format --check src spec bin scripts
 crystal spec
 ./bin/ameba
 ./bin/catalyst --ci src spec bin scripts
-cd lean && lake build && lake lint && lake env leanchecker Tartan.Tests
+cd lean && lake build && lake lint
 ```
 
 ## CI and releases
 
-GitHub Actions runs the Crystal checks on Ubuntu 22.04 and macOS, then builds
-and verifies the Lean project. The `ci` job is the required status check on
-release branches. On `master`, both `check` and `ci` are required.
+GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies
+the Lean project. The `ci` job is the required status check on release branches.
+On `master`, both `check` and `ci` are required.
+
+macOS runs as a separate job for release branches (`vX.Y.Z`), `master` and
+`system/*`. It is not part of `ci` and it is allowed to fail, so a slow or red
+macOS run is reported but never blocks a merge. `workflow_dispatch` takes a
+`macos` input to force it on any ref.
 
 Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing

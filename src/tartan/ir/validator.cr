@@ -21,6 +21,7 @@ module Tartan
         reset
         @errors << "method name must not be empty" if @method.name.empty?
         validate_params
+        validate_hypotheses
         collect_bindings(@method.body)
         walk(@method.body, Set(UInt64).new)
         @errors.uniq!
@@ -42,6 +43,22 @@ module Tartan
         @errors.clear
         @bindings.clear
         @collecting.clear
+      end
+
+      # Premises are part of the certificate, so a malformed one must fail here
+      # rather than surface as an unreadable Lean module.
+      private def validate_hypotheses : Nil
+        seen = Set(String).new
+        @method.hypotheses.each do |hypothesis|
+          if hypothesis.symbol.empty?
+            @errors << "hypothesis symbol must not be empty"
+          elsif seen.includes?(hypothesis.id)
+            @errors << "duplicate hypothesis: #{hypothesis.symbol}"
+          else
+            seen << hypothesis.id
+          end
+          @errors << "hypothesis proposition must not be empty" if hypothesis.lean_prop.empty?
+        end
       end
 
       private def validate_params : Nil

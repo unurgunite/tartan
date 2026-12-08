@@ -3,6 +3,7 @@ require "./contracts"
 require "./diagnostics"
 require "./coverage"
 require "./corpus"
+require "./certificate"
 require "./backends/lean4/emitter"
 require "./frontends/crystal"
 
@@ -11,6 +12,8 @@ module Tartan
     EXIT_OK      = 0
     EXIT_REFUTED = 1
     EXIT_ERROR   = 2
+    # Undischarged premises under `--strict` or above `--max-hypotheses`.
+    EXIT_UNPROVEN_ASSUMPTIONS = 3
 
     USAGE = <<-TEXT
       Usage: tartan <command> [options]
@@ -20,6 +23,7 @@ module Tartan
         ir       Translate a Crystal file into canonical IR JSON
         coverage Report how much of a Crystal file is covered
         corpus   Prove the soundness corpus and compare with expectations
+        cert     Write or re-check a certificate bundle
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
         cache    Manage the proof cache (not implemented)
@@ -40,10 +44,16 @@ module Tartan
       `lake env lean`, and report diagnostics.
 
       Options:
-        --format FORMAT   text or json (default: text)
-        -h, --help        Show this help
+        --format FORMAT        text or json (default: text)
+        --strict               Exit 3 when premises are left undischarged
+        --deny-assumptions     Same as --strict
+        --max-hypotheses N     Exit 3 when more than N premises stay open
+        -h, --help             Show this help
 
       Use `-` as the input path to read the payload from stdin.
+
+      Exit codes: 0 proven or conditional, 1 refuted, 2 execution limit,
+      3 undischarged premises under a strict flag.
       TEXT
 
     LEAN_USAGE = <<-TEXT
@@ -63,6 +73,8 @@ module Tartan
     class VerifyOptions
       property input : String?
       property format : String = "text"
+      property? strict = false
+      property max_hypotheses : Int32?
     end
 
     IR_USAGE = <<-TEXT
@@ -121,6 +133,36 @@ module Tartan
       property format : String = "text"
     end
 
+    CERT_USAGE = <<-TEXT
+      Usage: tartan cert <method.json> [options]
+             tartan cert --check <bundle|cert-id>
+
+      Verify a canonical IR method and write a certificate bundle, or re-check
+      an existing bundle without trusting the tool that produced it.
+
+      A bundle is three files under <store>/<cert_id>: manifest.json, ir.json
+      and Module.lean.  The id hashes semantic inputs only, so a patch release
+      or a moved file does not change it.
+
+      Options:
+        --cert-dir DIR  Write the bundle under DIR instead of the XDG cache
+        --check      Re-check a bundle: recompute the id, re-emit the module
+                     from the stored IR and compile it again
+        -h, --help   Show this help
+
+      Use `-` as the input path to read the payload from stdin.
+
+      Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
+      check out, 2 execution limit.
+      TEXT
+
+    # Parsed options for the `cert` command.
+    class CertOptions
+      property input : String?
+      property output : String?
+      property? check = false
+    end
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -151,6 +193,7 @@ module Tartan
       when "ir"              then ir(argv[1..], output, error)
       when "coverage"        then coverage(argv[1..], output, error)
       when "corpus"          then corpus(argv[1..], output, error)
+      when "cert"            then cert(argv[1..], output, error)
       when "server", "cache" then not_implemented(argv.first, error)
       else                        unknown_command(argv.first, error)
       end
@@ -243,6 +286,115 @@ module Tartan
       failed.zero? ? EXIT_OK : EXIT_REFUTED
     end
 
+    private def self.cert(args : Array(String), output : IO, error : IO) : Int32
+      options = CertOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        value = arg == "--cert-dir" ? args[index + 1]? : nil
+        code = parse_cert_option(arg, value, options, output, error)
+        return code if code
+        index += value ? 2 : 1
+      end
+      run_cert(options, output, error)
+    end
+
+    private def self.parse_cert_option(
+      arg : String,
+      value : String?,
+      options : CertOptions,
+      output : IO,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--help", "-h"
+        output.print CERT_USAGE
+        return EXIT_OK
+      when "--check"
+        options.check = true
+      when "--cert-dir"
+        return cert_out_option(value, options, error)
+      else
+        return cert_error(error, "unknown option #{arg}") if arg.starts_with?('-') && arg != "-"
+        return cert_error(error, "expected one input path") if options.input
+        options.input = arg
+      end
+      nil
+    end
+
+    private def self.cert_out_option(value : String?, options : CertOptions, error : IO) : Int32?
+      return cert_error(error, "--cert-dir requires a directory") unless value
+      options.output = value
+      nil
+    end
+
+    private def self.run_cert(options : CertOptions, output : IO, error : IO) : Int32
+      input = options.input
+      return cert_error(error, "missing input path") unless input
+      return check_cert(input, output, error) if options.check?
+      write_cert(input, options, output, error)
+    rescue ex
+      cert_error(error, ex.message || ex.class.name)
+    end
+
+    private def self.write_cert(input : String, options : CertOptions, output : IO, error : IO) : Int32
+      payload = input == "-" ? STDIN.gets_to_end : File.read(input)
+      method = IR::Serializer.load_method(payload)
+      # Emission runs first so an emitter limit is reported on machines that do
+      # not have Lean installed.
+      lean, refute = emit_for_cert(method)
+      lake = Process.find_executable("lake")
+      return cert_error(error, "lake not found on PATH") unless lake
+      report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean, refute)
+      dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
+      print_certificate(report, bundle, dir, output)
+      report.exit_code
+    end
+
+    # A pair the emitter cannot prove is either a refutation or an execution
+    # limit. Only a pair of different primitive types is known to be false, so
+    # only that pair is emitted as a counterexample; everything else keeps the
+    # honest "cannot emit a proof" error.
+    private def self.emit_for_cert(method : IR::Method) : Tuple(String, Bool)
+      emitter = Backends::Lean4::Emitter.new
+      {emitter.emit(method), false}
+    rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
+      raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
+      {Backends::Lean4::Emitter.new.emit_refutation(method), true}
+    end
+
+    private def self.print_certificate(
+      report : Diagnostics::Report,
+      bundle : Certificate::Bundle,
+      dir : String,
+      output : IO,
+    ) : Nil
+      open = report.hypotheses.size
+      output.puts "certificate #{bundle.cert_id}"
+      output.puts "verdict     #{report.verdict.to_token} (#{open} open premise#{open == 1 ? "" : "s"})"
+      bundle.manifest.axioms.each { |axiom| output.puts "axiom       #{axiom}" }
+      output.puts "bundle      #{dir}"
+    end
+
+    private def self.check_cert(input : String, output : IO, error : IO) : Int32
+      dir = File.directory?(input) ? input : File.join(Certificate::Store.default_root, input)
+      return cert_error(error, "no bundle at #{dir}") unless File.directory?(dir)
+      checker = Certificate::Checker.new(dir, Process.find_executable("lake"))
+      return cert_ok(dir, output) if checker.check
+      checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+      EXIT_REFUTED
+    end
+
+    private def self.cert_ok(dir : String, output : IO) : Int32
+      output.puts "certificate #{File.basename(dir)} checks out"
+      EXIT_OK
+    end
+
+    private def self.cert_error(error : IO, message : String) : Int32
+      error.puts "tartan cert: #{message}"
+      EXIT_ERROR
+    end
+
     private def self.corpus_error(error : IO, message : String) : Int32
       error.puts "tartan corpus: #{message}"
       EXIT_ERROR
@@ -297,21 +449,57 @@ module Tartan
       options = VerifyOptions.new
       index = 0
       while index < args.size
-        case args[index]
-        when "--help", "-h"
-          output.print VERIFY_USAGE
-          return EXIT_OK
-        when "--format"
-          index += 1
-          return verify_error(error, "--format requires a value") if index >= args.size
-          options.format = args[index]
-        else
-          code = parse_verify_positional(args[index], options, error)
-          return code if code
-        end
-        index += 1
+        arg = args[index]
+        value = verify_option_value(arg, args, index)
+        code = parse_verify_option(arg, value, options, output, error)
+        return code if code
+        index += value ? 2 : 1
       end
       run_verify(options, output, error)
+    end
+
+    # Options that consume the following argument.
+    private def self.verify_option_value(arg : String, args : Array(String), index : Int32) : String?
+      return unless arg == "--format" || arg == "--max-hypotheses"
+      args[index + 1]?
+    end
+
+    private def self.parse_verify_option(
+      arg : String,
+      value : String?,
+      options : VerifyOptions,
+      output : IO,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--help", "-h"
+        output.print VERIFY_USAGE
+        return EXIT_OK
+      when "--strict", "--deny-assumptions"
+        options.strict = true
+      when "--format", "--max-hypotheses"
+        return parse_verify_value_option(arg, value, options, error)
+      else
+        return parse_verify_positional(arg, options, error)
+      end
+      nil
+    end
+
+    private def self.parse_verify_value_option(
+      arg : String,
+      value : String?,
+      options : VerifyOptions,
+      error : IO,
+    ) : Int32?
+      return verify_error(error, "#{arg} requires a value") unless value
+      if arg == "--format"
+        options.format = value
+        return
+      end
+      limit = value.to_i?
+      return verify_error(error, "--max-hypotheses expects a number") unless limit
+      options.max_hypotheses = limit
+      nil
     end
 
     private def self.parse_verify_positional(arg : String, options : VerifyOptions, error : IO) : Int32?
@@ -326,16 +514,40 @@ module Tartan
       input = options.input
       return verify_error(error, "missing input path") unless input
       return verify_error(error, "unknown format #{format}") unless format == "text" || format == "json"
-      verify_payload(input, format, output)
+      verify_payload(input, options, output)
     rescue ex
       verify_failure(ex, options.format, output)
     end
 
-    private def self.verify_payload(input : String, format : String, output : IO) : Int32
+    private def self.verify_payload(input : String, options : VerifyOptions, output : IO) : Int32
       payload = input == "-" ? STDIN.gets_to_end : File.read(input)
       method = IR::Serializer.load_method(payload)
-      lean = Backends::Lean4::Emitter.new.emit(method)
-      check_verify(method, lean, format, output)
+      # Emission runs before the toolchain lookup so an emitter limitation is
+      # reported as such even on a machine without Lean.
+      begin
+        lean = Backends::Lean4::Emitter.new.emit(method)
+        check_verify(method, lean, options, output)
+      rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
+        raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
+        emit_refuted(method, ex, options.format, output)
+      end
+    end
+
+    # A false obligation needs no toolchain: two different primitive types are
+    # disjoint in `Tartan.Subtype`, so no proof exists and Lean would reject the
+    # module anyway.
+    private def self.emit_refuted(method : IR::Method, ex : Exception, format : String, output : IO) : Int32
+      diagnostic = Diagnostics::Diagnostic.new(
+        "tartan.refuted_obligation",
+        "error",
+        ex.message || "the inferred type is not below the declared type",
+        method.span.try(&.file),
+        method.span.try(&.start_line),
+        method.span.try(&.start_column),
+      )
+      report = Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
+      print_report(report, format, output)
+      report.exit_code
     end
 
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
@@ -351,20 +563,29 @@ module Tartan
       end
     end
 
-    private def self.check_verify(method : IR::Method, lean : String, format : String, output : IO) : Int32
+    private def self.check_verify(
+      method : IR::Method,
+      lean : String,
+      options : VerifyOptions,
+      output : IO,
+    ) : Int32
       lake = Process.find_executable("lake")
-      return emit_report("tartan.toolchain_error", "lake not found on PATH", format, output) unless lake
-      status = EXIT_ERROR
-      File.tempfile("tartan-verify", ".lean") do |file|
-        file.print lean
-        file.flush
-        result = Diagnostics::LeanRunner.run(lake, file.path, lean_project_dir)
-        diagnostics = result.success? ? [] of Diagnostics::Diagnostic : Diagnostics::Reporter.diagnostics_for(result, method, file.path)
-        report = Diagnostics::Report.new(diagnostics)
-        print_report(report, format, output)
-        status = report.exit_code
+      unless lake
+        return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
-      status
+      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
+      print_report(report, options.format, output)
+      strict_exit(report, options) || report.exit_code
+    end
+
+    # A conditional verdict is fine by default and a failure under a strict
+    # flag, so the policy lives here rather than inside the report.
+    private def self.strict_exit(report : Diagnostics::Report, options : VerifyOptions) : Int32?
+      open = report.hypotheses.size
+      return unless options.strict? || (limit = options.max_hypotheses)
+      return if open.zero?
+      return if limit && open <= limit
+      EXIT_UNPROVEN_ASSUMPTIONS
     end
 
     private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32

@@ -1,17 +1,47 @@
 # Diagnostics schema
 
 `tartan verify` compiles an emitted Lean module with `lake env lean` and reports what Lean says as a versioned report.
-This document is the contract for that report. The schema version is `1`; a breaking change bumps it.
+This document is the contract for that report. The schema version is `2`; a breaking change bumps it.
 
 ## Report
 
-The report is a single JSON object with two fields, written in this order:
+The report is a single JSON object with four fields, written in this order:
 
 ```json
-{"version":1,"diagnostics":[]}
+{"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}
 ```
 
-`version` is the schema version. `diagnostics` is an array of diagnostic objects, in the order Lean printed them.
+`version` is the schema version. `verdict` is the four-valued outcome described below. `diagnostics` is an array of
+diagnostic objects, in the order Lean printed them. `hypotheses` lists the premises the run could not discharge, in the
+order the frontend recorded them.
+
+## Verdict
+
+| Verdict | Meaning | Exit code |
+| --- | --- | --- |
+| `proven` | Every obligation holds and nothing was assumed. | 0 |
+| `conditional` | The obligations hold under the listed premises. | 0, or 3 under a strict flag |
+| `refuted` | The obligation is false: Lean rejected an emitted proof, or the inferred and declared types are different primitives. | 1 |
+| `cutoff` | TARTAN could not run the check: parse, toolchain, IO, internal, or an emitter limitation. | 2 |
+
+A method with at least one open premise is `conditional`. The premise is a `Prop` parameter of the generated theorem
+(`Tartan.CallTyping`), so the assumption is visible in the statement rather than hidden in the trusted base. The
+type-level proof does not consume the premise yet, which makes `conditional` conservative: the verdict never claims
+more than the certificate can show.
+
+## Hypothesis object
+
+Fields are always present, in this order:
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | string | `hyp:sha256:<hex>` over the semantic fields only, so moving a file keeps the identity. |
+| `provider` | string | Frontend that produced the premise, for example `crystal`. |
+| `symbol` | string | Call the premise is about, for example `String#frobnicate`. |
+| `contract` | string | Human-readable claim the premise stands for. |
+| `lean_prop` | string | The `Prop` emitted as a theorem parameter. |
+
+Two runs over the same source produce the same ids, so premises are diffable in CI.
 
 `tartan verify --format text` renders the same diagnostics as text:
 
@@ -22,7 +52,13 @@ src/example.cr:10:2: error [lean.tactic_error] Tactic `apply` failed: ...
     return Tartan.Ty.intTy
 ```
 
-A clean run prints `No diagnostics.` The report goes to stdout; usage errors (`tartan verify: ...`) go to stderr.
+A clean run prints `No diagnostics.` followed by the verdict line. The report goes to stdout; usage errors
+(`tartan verify: ...`) go to stderr.
+
+```
+Verdict: conditional (1 open premise).
+  assumes String#frobnicate : Tartan.CallTyping "String#frobnicate" Tartan.Ty.stringTy
+```
 
 ## Diagnostic object
 
@@ -58,6 +94,7 @@ branch produced this obligation" when Lean only names a line of generated code.
 | `lean.error` | Any other Lean error. | 1 |
 | `lean.warning` | A Lean warning. | unchanged |
 | `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. | 2 |
+| `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. | 1 |
 | `tartan.parse_error` | The payload is not canonical IR JSON, or its id does not match. | 2 |
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. | 2 |
 | `tartan.io_error` | The input path could not be read. | 2 |
@@ -65,12 +102,20 @@ branch produced this obligation" when Lean only names a line of generated code.
 
 ## Exit codes
 
-- `0`: no error diagnostics.
-- `1`: Lean rejected the emitted proof, so the obligation is refuted.
+- `0`: `proven`, or `conditional` without a strict flag.
+- `1`: the obligation is refuted, by a rejected proof or by two different primitive types.
 - `2`: TARTAN could not run the check at all: parse, toolchain, IO, internal, or emitter limitation.
+- `3`: premises were left open and a strict flag asked for a failure.
+
+`--strict` and `--deny-assumptions` turn any open premise into exit code `3`. `--max-hypotheses N` exits `3` when more
+than `N` premises stay open, so a project can ratchet the number down as contracts are filled in.
 
 `tartan.unsupported_subtyping` is exit code `2`, not `1`. The emitter cannot build a proof for that pair of types, which
 says nothing about whether the obligation holds, so it is an execution limit rather than a refutation.
+
+`tartan.refuted_obligation` is exit code `1`. It is raised when the inferred and the declared type are different
+primitives: no `Tartan.Subtype` rule relates two distinct primitives, so the obligation is false and the run does not
+need Lean to say so.
 
 ## Determinism
 
@@ -96,8 +141,9 @@ The full schema and its rationale are in `docs/adr/0001-tcb-and-certificate-bund
 
 ## Schema version 2: coverage
 
-Report schema version `1` is current for `tartan verify`. `tartan coverage` already emits the version `2` coverage
-document described here; its full contract lives in [COVERAGE.md](COVERAGE.md). Version `2` adds a `coverage` object
+`tartan coverage` emits a separate version `2` document described here; its full contract lives in
+[COVERAGE.md](COVERAGE.md). The coverage document and the verify report share the version number but not the shape:
+the verify report has `verdict` and `hypotheses`, the coverage document has `coverage`. Version `2` adds a `coverage` object
 next to `diagnostics`:
 
 ```json
@@ -140,3 +186,9 @@ Exit code `3` is added for conditional results under `--strict` or `--deny-assum
 The cutoff vocabulary is closed to six reasons (`cutoff.missing_contract`, `cutoff.dynamic_dispatch`,
 `cutoff.metaprogramming`, `cutoff.unsupported_syntax`, `cutoff.external_dependency`, `cutoff.search_limit_exceeded`).
 Adding a reason requires changing `docs/adr/0003-cutoff-taxonomy-and-coverage.md`, this document and the specs.
+
+## Certificates
+
+A diagnostics report answers "did this obligation hold in this run". A certificate bundle answers "can someone else
+check that it held without trusting the run": the manifest pins the toolchain, the contract set, the premises and the
+axioms under a `cert_id` hashed from semantic inputs only. See [CERTIFICATES.md](CERTIFICATES.md).

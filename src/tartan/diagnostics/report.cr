@@ -1,25 +1,58 @@
 require "json"
 require "./diagnostic"
+require "../ir"
 
 module Tartan
   module Diagnostics
+    # The four-valued verdict of a verification run (ADR 0002).
+    #
+    # `conditional` is not a weaker `proven`: it means the obligation holds only
+    # under premises the run could not discharge, and the premises travel with
+    # the report so a reader can see exactly what was assumed.
+    enum Verdict
+      Proven
+      Conditional
+      Refuted
+      Cutoff
+
+      def to_token : String
+        case self
+        in .proven?      then "proven"
+        in .conditional? then "conditional"
+        in .refuted?     then "refuted"
+        in .cutoff?      then "cutoff"
+        end
+      end
+    end
+
     # The versioned diagnostics report printed by `tartan verify`.
     class Report
-      SCHEMA_VERSION = 1
+      SCHEMA_VERSION = 2
 
       getter diagnostics : Array(Diagnostic)
+      getter hypotheses : Array(IR::Hypothesis)
+      getter verdict : Verdict
 
-      def initialize(@diagnostics : Array(Diagnostic) = [] of Diagnostic)
+      def initialize(
+        @diagnostics : Array(Diagnostic) = [] of Diagnostic,
+        @hypotheses : Array(IR::Hypothesis) = [] of IR::Hypothesis,
+        verdict : Verdict? = nil,
+      )
+        @verdict = verdict || derive
       end
 
       def error? : Bool
         @diagnostics.any?(&.error?)
       end
 
+      # Exit codes: 0 for proven or conditional, 1 for a refuted goal, 2 for a
+      # cutoff, which is an execution limit rather than a judgement.
       def exit_code : Int32
-        return 0 unless error?
-        return 2 if @diagnostics.any?(&.code.starts_with?("tartan."))
-        1
+        case @verdict
+        in .cutoff?                then 2
+        in .refuted?               then 1
+        in .proven?, .conditional? then 0
+        end
       end
 
       def to_json : String
@@ -27,9 +60,15 @@ module Tartan
           JSON.build(io) do |json|
             json.object do
               json.field "version", SCHEMA_VERSION
+              json.field "verdict", @verdict.to_token
               json.field "diagnostics" do
                 json.array do
                   @diagnostics.each(&.to_json(json))
+                end
+              end
+              json.field "hypotheses" do
+                json.array do
+                  @hypotheses.each { |hypothesis| write_hypothesis(json, hypothesis) }
                 end
               end
             end
@@ -38,9 +77,36 @@ module Tartan
       end
 
       def to_text : String
-        return "No diagnostics.\n" if @diagnostics.empty?
+        return "No diagnostics.\nVerdict: #{@verdict.to_token}.\n" if @diagnostics.empty? && @hypotheses.empty?
         String.build do |io|
           @diagnostics.each { |diagnostic| write_text(io, diagnostic) }
+          write_verdict(io)
+        end
+      end
+
+      private def derive : Verdict
+        return Verdict::Cutoff if @diagnostics.any?(&.code.starts_with?("tartan."))
+        return Verdict::Refuted if error?
+        return Verdict::Conditional unless @hypotheses.empty?
+        Verdict::Proven
+      end
+
+      private def write_verdict(io : IO) : Nil
+        io << "Verdict: " << @verdict.to_token
+        io << " (" << @hypotheses.size << " open " << (@hypotheses.size == 1 ? "premise" : "premises") << ')' unless @hypotheses.empty?
+        io << ".\n"
+        @hypotheses.each do |hypothesis|
+          io << "  assumes " << hypothesis.symbol << " : " << hypothesis.lean_prop << '\n'
+        end
+      end
+
+      private def write_hypothesis(json : JSON::Builder, hypothesis : IR::Hypothesis) : Nil
+        json.object do
+          json.field "id", hypothesis.id
+          json.field "provider", hypothesis.provider
+          json.field "symbol", hypothesis.symbol
+          json.field "contract", hypothesis.contract
+          json.field "lean_prop", hypothesis.lean_prop
         end
       end
 

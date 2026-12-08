@@ -30,17 +30,20 @@ end
 | `unproven` | No method may be proven. A Lean refutation and an emitter refusal both satisfy this. |
 | `cutoff` | The frontend cannot translate the method, so one or more cutoffs appear. |
 
-The observed verdict is one of `proven`, `refuted` (Lean rejected the module), `refused` (the emitter has no proof rule
+The observed verdict is one of `proven`, `refuted` (the obligation is false), `refused` (the emitter has no proof rule
 for the type pair), `cutoff` (the frontend recorded a cutoff) or `error` (toolchain or execution failure). `unproven`
 accepts `refuted` and `refused`, because both mean the obligation is not proven.
 
-## What a refusal means
+## Refuted and refused
 
-When the body yields `Int` and the signature promises `String`, no proof rule applies and the emitter refuses with
-`tartan.unsupported_subtyping`. That is an execution limit, not a refutation: TARTAN never emits a theorem it cannot
-justify, so the failure mode for a violated contract is a refusal rather than a false proof. A violated contract is
-reported as a refutation only when a module is emitted and Lean rejects it, which is what the negative cases in the Lean
-test suite cover.
+When the body yields `Int` and the signature promises `String`, the two types are different primitives, and no
+`Tartan.Subtype` rule relates them, so the obligation is false. TARTAN reports `refuted` and `tartan cert` stores the
+counterexample.
+
+A pair the emitter cannot prove but that is not known to be false stays a refusal with
+`tartan.unsupported_subtyping`. An incomplete proof search is not evidence that the contract is violated, so it is an
+execution limit rather than a refutation. TARTAN never emits a theorem it cannot justify, so the failure mode for an
+unproven contract is a refusal or a counterexample, never a false proof.
 
 ## Current corpus
 

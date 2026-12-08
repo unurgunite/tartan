@@ -1,0 +1,56 @@
+name: Crystal checks
+description: Install Crystal, build the tools, and run every Crystal gate.
+
+inputs:
+  crystal:
+    description: Crystal version to install
+    required: false
+    default: '1.22.3'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Crystal
+      uses: crystal-lang/install-crystal@v1
+      with:
+        crystal: ${{ inputs.crystal }}
+
+    - name: Cache shards
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/shards
+        key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-shards-
+
+    - name: Install dependencies
+      shell: bash
+      run: shards install
+
+    - name: Check formatting
+      shell: bash
+      run: crystal tool format --check src spec bin scripts
+
+    - name: Build tools
+      shell: bash
+      run: shards build tartan ameba catalyst
+
+    - name: Run ameba
+      shell: bash
+      run: ./bin/ameba
+
+    - name: Run catalyst
+      shell: bash
+      run: ./bin/catalyst --ci src spec bin scripts
+
+    - name: Run specs
+      shell: bash
+      run: crystal spec
+
+    - name: Build release
+      shell: bash
+      run: shards build tartan --release
+
+    - name: Smoke test
+      shell: bash
+      run: ./bin/tartan --version

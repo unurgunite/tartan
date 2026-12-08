@@ -79,5 +79,4 @@ error. A tactic that closes it fails the build. Run the tests with:
 cd lean
 lake build
 lake build TartanTests
-lake env leanchecker Tartan.Tests
 ```

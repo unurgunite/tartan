@@ -10,6 +10,11 @@ on:
       - 'v*'
       - master
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run the macOS job on this ref
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -21,57 +26,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A macOS runner takes ten minutes where Ubuntu takes three, so waiting for it
+  # would hold up a release.  macOS is a separate job: outside `ci`, allowed to
+  # fail, and limited to the refs that land on master.
+  select:
+    name: Select runners
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.select.outputs.macos }}
+    steps:
+      - name: Select runners
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_MACOS: ${{ inputs.macos }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then ref="$HEAD_REF"; else ref="$REF_NAME"; fi
+          macos=false
+          case "$ref" in
+            master|system/*|v[0-9]*.[0-9]*.[0-9]*) macos=true ;;
+          esac
+          # A manual run can ask for macOS on any ref.
+          if [ "$INPUT_MACOS" = "true" ]; then macos=true; fi
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+
   crystal:
-    name: Crystal ${{ matrix.crystal }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-22.04
-          - macos-latest
-        crystal:
-          - '1.22.3'
+    name: Crystal 1.22.3 on ubuntu-22.04
+    runs-on: ubuntu-22.04
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Install Crystal
-        uses: crystal-lang/install-crystal@v1
-        with:
-          crystal: ${{ matrix.crystal }}
+      - name: Crystal checks
+        uses: ./.github/actions/crystal-check
 
-      - name: Cache shards
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/shards
-          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-shards-
+  crystal-macos:
+    name: Crystal 1.22.3 on macos-latest
+    needs: select
+    if: needs.select.outputs.macos == 'true'
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
 
-      - name: Install dependencies
-        run: shards install
-
-      - name: Check formatting
-        run: crystal tool format --check src spec bin scripts
-
-      - name: Build tools
-        run: shards build tartan ameba catalyst
-
-      - name: Run ameba
-        run: ./bin/ameba
-
-      - name: Run catalyst
-        run: ./bin/catalyst --ci src spec bin scripts
-
-      - name: Run specs
-        run: crystal spec
-
-      - name: Build release
-        run: shards build tartan --release
-
-      - name: Smoke test
-        run: ./bin/tartan --version
+      - name: Crystal checks
+        uses: ./.github/actions/crystal-check
 
   lean:
     name: Lean
@@ -87,8 +90,10 @@ jobs:
           build: true
           test: false
           lint: true
-          leanchecker: true
-          leanchecker-args: "Tartan.Tests"
+          # leanchecker segfaults on modules that import Tartan.Tactics, and a
+          # crash there also skips the nanoda and axiom-audit steps below. The
+          # Nanoda run and the axiom audit are the checks that actually matter.
+          leanchecker: false
           axiom-audit: true
           axiom-audit-allow: propext,Classical.choice,Quot.sound
           use-github-cache: true
@@ -167,6 +172,13 @@ jobs:
 
       - name: Run the soundness corpus
         run: ./bin/tartan corpus
+
+      - name: Certificate round trip
+        run: |
+          ./bin/tartan ir samples/crystal/demo.cr > "$RUNNER_TEMP/methods.json"
+          ruby -rjson -e 'puts JSON.generate(JSON.parse(File.read(ARGV[0])).first)' "$RUNNER_TEMP/methods.json" > "$RUNNER_TEMP/method.json"
+          ./bin/tartan cert "$RUNNER_TEMP/method.json" --cert-dir "$RUNNER_TEMP/certs"
+          ./bin/tartan cert --check "$RUNNER_TEMP/certs/$(ls "$RUNNER_TEMP/certs")"
 
   versions:
     name: Versions

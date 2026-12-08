@@ -16,6 +16,25 @@ private def verify_method_payload(
   Tartan::IR::Serializer.dump_method(method)
 end
 
+private def verify_payload_with_premise : String
+  hypothesis = Tartan::IR::Hypothesis.new(
+    "crystal",
+    "String#frobnicate",
+    "String#frobnicate -> Tartan.Ty.top",
+    %(Tartan.CallTyping "String#frobnicate" Tartan.Ty.top),
+  )
+  method = Tartan::IR::Method.new(
+    "verify_me",
+    [] of Tartan::IR::Parameter,
+    Tartan::IR::Type::IntTy.new,
+    Tartan::IR::Literal.new(1),
+    nil,
+    nil,
+    [hypothesis],
+  )
+  Tartan::IR::Serializer.dump_method(method)
+end
+
 private def with_fake_lake(script : String, &)
   dir = File.join(Dir.tempdir, "tartan-verify-#{Process.pid}-#{Random.rand(1_000_000)}")
   lake = File.join(dir, "lake")
@@ -51,13 +70,17 @@ ensure
   end
 end
 
-private def run_verify_cli(payload : String, format : String = "json") : {Int32, String, String}
+private def run_verify_cli(
+  payload : String,
+  format : String = "json",
+  flags : Array(String) = [] of String,
+) : {Int32, String, String}
   output = IO::Memory.new
   error = IO::Memory.new
   File.tempfile("tartan-verify", ".json") do |file|
     file.print payload
     file.flush
-    code = Tartan::CLI.run(["verify", file.path, "--format", format], output, error)
+    code = Tartan::CLI.run(["verify", file.path, "--format", format] + flags, output, error)
     return {code, output.to_s, error.to_s}
   end
   {2, "", ""}
@@ -112,11 +135,21 @@ describe Tartan::CLI do
   end
 
   it "reports unsupported subtyping" do
-    payload = verify_method_payload(Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+    declared = Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type)
+    payload = verify_method_payload(declared, Tartan::IR::Literal.new(1))
     code, output, _error = run_verify_cli(payload)
 
     code.should eq(2)
     output.should contain(%("code":"tartan.unsupported_subtyping"))
+  end
+
+  it "reports two different primitive types as refuted" do
+    payload = verify_method_payload(Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+    code, output, _error = run_verify_cli(payload)
+
+    code.should eq(1)
+    output.should contain(%("verdict":"refuted"))
+    output.should contain(%("code":"tartan.refuted_obligation"))
   end
 
   it "reports a missing Lean toolchain" do
@@ -148,7 +181,7 @@ describe Tartan::CLI do
     end
 
     code.should eq(0)
-    output.to_s.should eq(%({"version":1,"diagnostics":[]}\n))
+    output.to_s.should eq(%({"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}\n))
   end
 
   it "returns exit code 1 for a refuted goal and maps the source span" do
@@ -225,6 +258,44 @@ describe Tartan::CLI do
     code.should eq(1)
     report.scan(%("code":"lean.type_mismatch")).size.should eq(1)
     report.scan(%("code":"lean.tactic_error")).size.should eq(1)
+  end
+
+  it "reports a conditional verdict for open premises" do
+    payload = verify_payload_with_premise
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      code, output, _error = run_verify_cli(payload)
+
+      code.should eq(0)
+      output.should contain(%("verdict":"conditional"))
+      output.should contain("hyp:sha256:")
+    end
+  end
+
+  it "exits 3 for open premises under --strict" do
+    payload = verify_payload_with_premise
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      code, _output, _error = run_verify_cli(payload, flags: ["--strict"])
+
+      code.should eq(3)
+    end
+  end
+
+  it "exits 3 when the premise count exceeds --max-hypotheses" do
+    payload = verify_payload_with_premise
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      code, _output, _error = run_verify_cli(payload, flags: ["--max-hypotheses", "0"])
+
+      code.should eq(3)
+    end
+  end
+
+  it "accepts a premise count within --max-hypotheses" do
+    payload = verify_payload_with_premise
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      code, _output, _error = run_verify_cli(payload, flags: ["--max-hypotheses", "1"])
+
+      code.should eq(0)
+    end
   end
 
   it "folds repeated errors that map onto one method span" do
