@@ -685,17 +685,29 @@ module Tartan
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO) : Int32
-      lake = Process.find_executable("lake")
-      return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output) unless lake
       result = translate_file(path)
-      reports = result.methods.compact_map do |method|
-        output.puts "#{method.symbol}:" if options.format == "text"
-        verify_method(method, options, lake, output)
+      lake = Process.find_executable("lake")
+      # A file of cutoffs has nothing to compile, so it needs no toolchain.
+      if lake.nil? && !result.methods.empty?
+        return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
+      reports = lake ? verify_methods(result.methods, options, lake, output) : [] of Diagnostics::Report
       report_cutoffs(result.cutoffs, result.file_cutoffs, output)
       worst = reports.max_of?(&.exit_code)
       return worst if worst
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
+    end
+
+    private def self.verify_methods(
+      methods : Array(IR::Method),
+      options : VerifyOptions,
+      lake : String,
+      output : IO,
+    ) : Array(Diagnostics::Report)
+      methods.compact_map do |method|
+        output.puts "#{method.symbol}:" if options.format == "text"
+        verify_method(method, options, lake, output)
+      end
     end
 
     private def self.verify_method(
