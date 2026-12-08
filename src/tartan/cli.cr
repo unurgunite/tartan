@@ -257,9 +257,9 @@ module Tartan
       when Frontends::Syntax::Unsupported   then ex.message || "unsupported construct"
       when Frontends::Syntax::ParseError    then ex.message || "parse error"
       when Frontends::Syntax::InternalError then ex.message || "internal error"
-      when Contracts::Error                  then ex.message || "contract manifest error"
-      when IO::Error                         then ex.message || "io error"
-      else                                        ex.message || "error"
+      when Contracts::Error                 then ex.message || "contract manifest error"
+      when IO::Error                        then ex.message || "io error"
+      else                                       ex.message || "error"
       end
     end
 

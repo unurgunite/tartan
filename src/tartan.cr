@@ -6,7 +6,7 @@ require "./tartan/backends/lean4/batch_emitter"
 require "./tartan/coverage"
 require "./tartan/coverage/differ"
 require "./tartan/coverage/batch_verifier"
-require "./tartan/frontends/ruby/serializer"
+require "./tartan/frontends/ruby"
 
 module Tartan
 end

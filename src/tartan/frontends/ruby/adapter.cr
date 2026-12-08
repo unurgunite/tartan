@@ -1,0 +1,270 @@
+require "../syntax/unsupported"
+require "../syntax/nodes"
+
+require "./serializer"
+
+module Tartan
+  module Frontends
+    module Ruby
+      # The only place that names prism's node shapes.
+      #
+      # `parse` turns a source file into the neutral `Syntax::Node` tree, so
+      # everything after the parse is shared with the Crystal frontend. A
+      # construct outside the supported subset becomes an `UnsupportedNode`
+      # carrying a cutoff reason, which costs one method rather than the file.
+      module Adapter
+        extend self
+
+        def parse(source : String, file : String) : Syntax::Node
+          serializer = Serializer.new(source, Prism.serialize(source))
+          errors = serializer.errors
+          raise Syntax::ParseError.new(errors.first) unless errors.empty?
+          Converter.new(source, file).convert(serializer.root)
+        rescue ex : Serializer::Error
+          raise Syntax::ParseError.new(ex.message || "cannot decode the prism tree")
+        end
+      end
+
+      # Prism node tree to the neutral tree.
+      #
+      # Prism reports byte offsets, so the converter keeps the line starts of
+      # the source to turn a location into a `file:line:column` span.
+      class Converter
+        # `is_a?` targets that name a primitive type.
+        PRIMITIVES = {
+          "Integer"    => IR::Type::IntTy.new,
+          "Float"      => IR::Type::FloatTy.new,
+          "String"     => IR::Type::StringTy.new,
+          "Symbol"     => IR::Type::SymbolTy.new,
+          "NilClass"   => IR::Type::NilTy.new,
+          "TrueClass"  => IR::Type::BoolTy.new,
+          "FalseClass" => IR::Type::BoolTy.new,
+        }
+
+        def initialize(@source : String, @file : String)
+          @line_starts = [0]
+          @source.to_slice.each_with_index do |byte, index|
+            @line_starts << index + 1 if byte === '\n'
+          end
+        end
+
+        def convert(node : Serializer::Node) : Syntax::Node
+          span = span_of(node)
+          declaration(node, span) || statement(node, span) || expression(node, span) ||
+            unsupported(node.name, span)
+        end
+
+        # Nodes that introduce a scope or a method.
+        private def declaration(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
+          case node.name
+          when "ProgramNode"             then convert(node.fetch_node("statements"))
+          when "ModuleNode", "ClassNode" then convert_scope(node, span)
+          when "DefNode"                 then convert_def(node, span)
+          end
+        end
+
+        # Nodes that bind or transfer control.
+        private def statement(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
+          case node.name
+          when "StatementsNode"         then sequence(node, span)
+          when "LocalVariableWriteNode" then convert_assign(node, span)
+          when "IfNode"                 then convert_if(node, span)
+          when "UnlessNode"             then convert_unless(node, span)
+          when "ReturnNode"             then convert_return(node, span)
+          end
+        end
+
+        # Value-producing nodes.
+        private def expression(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
+          case node.name
+          when "CallNode"              then convert_call(node, span)
+          when "LocalVariableReadNode" then Syntax::VarNode.new(node.string?("name") || "", span)
+          when "ParenthesesNode"       then convert(node.fetch_node("body"))
+          when "IntegerNode"           then Syntax::LitNode.new(node.int?("value"), span)
+          when "FloatNode"             then Syntax::LitNode.new(node.float?("value"), span)
+          when "StringNode"            then Syntax::LitNode.new(node.string?("unescaped"), span)
+          when "SymbolNode"            then symbol(node, span)
+          when "TrueNode"              then Syntax::LitNode.new(true, span)
+          when "FalseNode"             then Syntax::LitNode.new(false, span)
+          when "NilNode"               then Syntax::LitNode.new(nil, span)
+          end
+        end
+
+        private def symbol(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::LitNode.new(IR::SymbolLiteral.new(node.string?("unescaped") || ""), span)
+        end
+
+        private def convert_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::AssignNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
+        end
+
+        private def sequence(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          nodes = node.fetch_nodes("body").map { |child| convert(child) }
+          return Syntax::NopNode.new(span) if nodes.empty?
+          nodes.size == 1 ? nodes.first : Syntax::SeqNode.new(nodes, span)
+        end
+
+        private def convert_scope(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          name = node.string?("name") || path_name(node.fetch_node("constant_path"))
+          body = node.node?("body").try { |child| convert(child) }
+          if node.name == "ModuleNode"
+            Syntax::ModuleNode.new(name, body, span)
+          else
+            Syntax::ClassNode.new(name, body, span)
+          end
+        end
+
+        # `Outer::Inner` for a nested constant path.
+        private def path_name(node : Serializer::Node) : String
+          return node.string?("name") || "" if node.name == "ConstantReadNode"
+          return unsupported(node.name, span_of(node)).as(Syntax::Node).to_s if node.name != "ConstantPathNode"
+          parent = node.node?("parent")
+          own = node.string?("name") || ""
+          parent ? "#{path_name(parent)}::#{own}" : own
+        end
+
+        private def convert_def(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          receiver = node.node?("receiver")
+          problem = parameter_problem(node.node?("parameters"), span)
+          params = params_of(node.node?("parameters"))
+          body = node.node?("body").try { |child| convert(child) }
+          Syntax::DefNode.new(
+            node.string?("name") || "",
+            params,
+            nil,
+            body,
+            span,
+            problem,
+            receiver.try(&.name) == "SelfNode",
+          )
+        end
+
+        # Only positional parameters are supported: a rest, keyword or block
+        # parameter changes the calling convention, which the IR does not model.
+        private def parameter_problem(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::UnsupportedNode?
+          return if node.nil?
+          return if node.fetch_nodes("optionals").empty? &&
+                    node.fetch_nodes("posts").empty? &&
+                    node.fetch_nodes("keywords").empty? &&
+                    node.node?("rest").nil? &&
+                    node.node?("keyword_rest").nil? &&
+                    node.node?("block").nil?
+          Syntax::UnsupportedNode.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "only required positional parameters are supported",
+            span,
+          )
+        end
+
+        private def params_of(node : Serializer::Node?) : Array(Syntax::ParamNode)
+          return [] of Syntax::ParamNode unless node
+          node.fetch_nodes("requireds").map do |param|
+            Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
+          end
+        end
+
+        private def convert_call(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          name = node.string?("name") || ""
+          arguments = node.node?("arguments").try(&.fetch_nodes("arguments")) || [] of Serializer::Node
+          receiver = node.node?("receiver")
+          test = convert_test(name, receiver, arguments, span)
+          return test if test
+          if node.node?("block")
+            return unsupported("block passed to #{name}", span)
+          end
+          if receiver.try(&.name) == "SelfNode"
+            return unsupported("call on self: #{name}", span)
+          end
+          Syntax::CallNode.new(
+            receiver.try { |child| convert(child) },
+            name,
+            arguments.map { |argument| convert(argument) },
+            span,
+          )
+        end
+
+        # `x.is_a?(String)` and `x.nil?` are the two runtime tests the IR
+        # models; every other call is a plain call.
+        private def convert_test(
+          name : String,
+          receiver : Serializer::Node?,
+          arguments : Array(Serializer::Node),
+          span : IR::SourceSpan?,
+        ) : Syntax::Node?
+          return unless receiver
+          if name == "nil?" && arguments.empty?
+            return Syntax::IsANode.new(convert(receiver), IR::Type::NilTy.new, true, span)
+          end
+          return unless name == "is_a?" && arguments.size == 1
+          type = test_type(arguments.first)
+          return unless type
+          Syntax::IsANode.new(convert(receiver), type, false, span)
+        end
+
+        private def test_type(node : Serializer::Node) : IR::Type?
+          return unless node.name == "ConstantReadNode"
+          name = node.string?("name")
+          return unless name
+          PRIMITIVES[name]? || IR::Type::Nominal.new(name)
+        end
+
+        private def convert_if(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          then_node = branch(node.node?("statements"), span)
+          subsequent = node.node?("subsequent")
+          else_node = convert_subsequent(subsequent, span)
+          Syntax::IfNode.new(convert(node.fetch_node("predicate")), then_node, else_node, span)
+        end
+
+        private def convert_subsequent(subsequent : Serializer::Node?, span : IR::SourceSpan?) : Syntax::Node?
+          return unless subsequent
+          case subsequent.name
+          when "ElseNode" then branch(subsequent.node?("statements"), span)
+          when "IfNode"   then convert(subsequent)
+          end
+        end
+
+        private def convert_unless(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::IfNode.new(
+            convert(node.fetch_node("predicate")),
+            branch(node.node?("else_clause").try(&.node?("statements")), span),
+            branch(node.node?("statements"), span),
+            span,
+          )
+        end
+
+        private def branch(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::Node
+          node ? convert(node) : Syntax::NopNode.new(span)
+        end
+
+        private def convert_return(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          value = node.node?("arguments").try(&.fetch_nodes("arguments").first?)
+          Syntax::ReturnNode.new(value ? convert(value) : Syntax::NopNode.new(span), span)
+        end
+
+        private def unsupported(detail : String, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::UnsupportedNode.new(IR::CutoffReason::UnsupportedSyntax, detail, span)
+        end
+
+        private def span_of(node : Serializer::Node) : IR::SourceSpan?
+          location = node.location
+          return if location.length.zero?
+          start_line, start_column = position(location.start)
+          end_line, end_column = position(location.stop)
+          IR::SourceSpan.new(@file, start_line, start_column, end_line, end_column)
+        end
+
+        # Byte offset to one-based line and column.
+        private def position(offset : Int32) : Tuple(Int32, Int32)
+          index = @line_starts.bsearch_index { |start| start > offset }
+          line = index ? index : @line_starts.size
+          line_start = @line_starts[line - 1]
+          {line, offset - line_start + 1}
+        end
+      end
+    end
+  end
+end

@@ -64,6 +64,10 @@ module Tartan::Frontends::Ruby
         end
       end
 
+      def float?(name : String) : Float64?
+        @fields[name]?.as?(Float64)
+      end
+
       # Raises when the field is absent or holds a different shape, so callers
       # do not have to force nil.
       def fetch_node(name : String) : Node
