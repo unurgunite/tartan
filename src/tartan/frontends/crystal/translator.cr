@@ -25,7 +25,7 @@ module Tartan
         getter cutoffs : Array(IR::CutoffEvent)
         getter hypotheses : Array(IR::Hypothesis)
 
-        def translate(node : DefNode) : IR::Method
+        def translate(node : DefNode, owner : String? = nil) : IR::Method
           @symbol = node.name
           problem = node.problem
           raise_problem(problem) if problem
@@ -35,7 +35,10 @@ module Tartan
           bind_params(node)
           expr = translate_expr(body)
           declared = node.return_type || expr.static_type.normalize
-          IR::Method.new(node.name, @parameters, declared, expr, nil, node.span, @hypotheses)
+          IR::Method.new(
+            node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
+            owner, node.class_method?,
+          )
         end
 
         private def abstract_method(node : DefNode) : Unsupported
@@ -241,7 +244,7 @@ module Tartan
           return unless entry && entry.trust == "hypothesis"
           symbol = callee(node, receiver)
           contract = "#{symbol}(#{entry.params.join(", ")}) -> #{type.normalize.to_lean}"
-          proposition = %(Tartan.CallTyping #{symbol.inspect} #{type.normalize.to_lean})
+          proposition = %(Tartan.CallTyping #{symbol.inspect} (#{type.normalize.to_lean}))
           @hypotheses << IR::Hypothesis.new("crystal", symbol, contract, proposition)
         end
 
@@ -251,7 +254,7 @@ module Tartan
         private def hypothesize(node : CallNode, receiver : IR::Expr?, assumed : IR::Type) : Nil
           symbol = callee(node, receiver)
           contract = "#{symbol} -> #{assumed.normalize.to_lean}"
-          proposition = %(Tartan.CallTyping #{symbol.inspect} #{assumed.normalize.to_lean})
+          proposition = %(Tartan.CallTyping #{symbol.inspect} (#{assumed.normalize.to_lean}))
           @hypotheses << IR::Hypothesis.new("crystal", symbol, contract, proposition)
         end
 

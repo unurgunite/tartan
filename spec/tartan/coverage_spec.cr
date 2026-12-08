@@ -4,8 +4,8 @@ private def coverage_translate(source : String, file : String = "sample.cr")
   Tartan::Frontends::Crystal::Frontend.translate(source, file)
 end
 
-private def coverage_report(source : String) : Tartan::Coverage::Report
-  Tartan::Coverage::Report.for(coverage_translate(source))
+private def cutoff_entry(file : String, event : Tartan::IR::CutoffEvent) : Tartan::Coverage::Entry
+  Tartan::Coverage::Entry.new(file, event.symbol, "cutoff", 0, event.reason.to_token)
 end
 
 private def reason_key(reason : Tartan::IR::CutoffReason) : String
@@ -16,15 +16,18 @@ describe Tartan::Coverage::Report do
   it "counts every method exactly once as a method or a cutoff" do
     source = "def ok : Int32\n  1 + 2\nend\ndef typed(x : Int32) : Int32\n  x + 1\nend\n" \
              "def missing(x) : Int32\n  x\nend\ndef dyn(x : Foo) : Int32\n  x.bar\nend"
-    report = coverage_report(source)
-    report.total_methods.should eq(4)
-    report.cutoff.should eq(1)
-    report.proven.should eq(0)
-    report.cutoffs_by_reason.values.sum.should eq(report.cutoff)
+    result = coverage_translate(source)
+
+    result.defs.should eq(4)
+    result.cutoffs.size.should eq(1)
+    (result.defs - result.cutoffs.size).should eq(result.methods.size)
   end
 
   it "reports every cutoff reason key even when its count is zero" do
-    report = coverage_report("def ok : Int32\n  1 + 2\nend")
+    report = Tartan::Coverage::Report.build(
+      [Tartan::Coverage::Entry.new("sample.cr", "ok", "proven")],
+    )
+
     report.cutoffs_by_reason.keys.should eq(
       Tartan::IR::CutoffReason.values.map { |reason| reason_key(reason) },
     )
@@ -32,32 +35,76 @@ describe Tartan::Coverage::Report do
   end
 
   it "classifies a missing parameter type as missing_contract" do
-    report = coverage_report("def f(x) : Int32\n  x\nend")
-    report.cutoffs_by_reason[reason_key(Tartan::IR::CutoffReason::MissingContract)].should eq(1)
+    result = coverage_translate("def f(x) : Int32\n  x\nend")
+
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::MissingContract)
   end
 
   it "classifies a block as unsupported_syntax" do
-    report = coverage_report("def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend")
-    report.cutoffs_by_reason[reason_key(Tartan::IR::CutoffReason::UnsupportedSyntax)].should eq(1)
+    result = coverage_translate("def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend")
+
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
   end
 
   it "classifies method_missing as metaprogramming" do
-    report = coverage_report("def method_missing(name : Symbol) : Int32\n  1\nend")
-    report.cutoffs_by_reason[reason_key(Tartan::IR::CutoffReason::Metaprogramming)].should eq(1)
+    result = coverage_translate("def method_missing(name : Symbol) : Int32\n  1\nend")
+
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::Metaprogramming)
   end
 
   it "reports a top-level require as a file cutoff outside the method total" do
-    report = coverage_report("require \"json\"\n\ndef f : Int32\n  1 + 2\nend")
-    report.total_methods.should eq(1)
-    report.cutoff.should eq(0)
-    report.file_events.size.should eq(1)
-    report.file_events.first.reason.should eq(Tartan::IR::CutoffReason::ExternalDependency)
+    result = coverage_translate("require \"json\"\n\ndef f : Int32\n  1 + 2\nend")
+
+    result.defs.should eq(1)
+    result.cutoffs.should be_empty
+    result.file_cutoffs.size.should eq(1)
+    result.file_cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::ExternalDependency)
   end
 
-  it "renders the report as json with a version and a coverage object" do
-    json = coverage_report("def f(x) : Int32\n  x\nend").to_json
-    json.should contain(%("version":2))
-    json.should contain(%("coverage":{"total_methods":1))
+  it "keeps a conditional method apart from a proven one" do
+    conditional = Tartan::Coverage::Entry.new("sample.cr", "A#f", "conditional", 2)
+    report = Tartan::Coverage::Report.build(
+      [Tartan::Coverage::Entry.new("sample.cr", "A#g", "proven"), conditional],
+    )
+
+    report.proven.should eq(1)
+    report.conditional.should eq(1)
+    report.unproven_hypotheses_total.should eq(2)
+    report.proven_ratio.should eq(0.5)
+    report.effective_proven_ratio.should eq(1.0)
+  end
+
+  it "sorts methods by file and symbol so two runs produce the same bytes" do
+    entries = [
+      Tartan::Coverage::Entry.new("b.cr", "B#f", "proven"),
+      Tartan::Coverage::Entry.new("a.cr", "A#z", "proven"),
+      Tartan::Coverage::Entry.new("a.cr", "A#a", "proven"),
+    ]
+    first = Tartan::Coverage::Report.build(entries).to_json
+    second = Tartan::Coverage::Report.build(entries.reverse).to_json
+
+    first.should eq(second)
+  end
+
+  it "renders the report as json with a version, a summary and methods" do
+    json = Tartan::Coverage::Report.build(
+      [cutoff_entry("sample.cr", coverage_translate("def f(x) : Int32\n  x\nend").cutoffs.first)],
+    ).to_json
+
+    json.should contain(%("schema_version":3))
+    json.should contain(%("summary":{"total_methods":1))
     json.should contain(%("cutoff.missing_contract":1))
+    json.should contain(%("methods":[{"file":"sample.cr","symbol":"f","verdict":"cutoff"))
+  end
+
+  it "recomputes the summary from the methods when it loads a baseline" do
+    report = Tartan::Coverage::Report.build(
+      [Tartan::Coverage::Entry.new("sample.cr", "f", "proven")],
+    )
+    tampered = report.to_json.sub(%("proven":1), %("proven":99))
+    loaded = Tartan::Coverage::Report.from_json(tampered)
+
+    loaded.proven.should eq(1)
+    loaded.total_methods.should eq(1)
   end
 end

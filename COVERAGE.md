@@ -1,28 +1,70 @@
 # Coverage report schema
 
-`tartan coverage <file.cr>` translates a Crystal file and reports how its methods split between proven, conditional,
-refuted and cut off. The report is versioned and deterministic, so two runs over the same source produce byte-identical
-output and a coverage regression can fail CI the same way a proof regression does.
+`tartan coverage <path>...` translates and proves every method under the given files or directories, then reports how
+they split between proven, conditional, refuted and cut off. The report is versioned and deterministic, so two runs over
+the same source produce byte-identical output.
+
+`--write-baseline` stores the report unchanged, so the baseline in `.tartan/coverage-baseline.json` is the same document
+that `--format json` prints. There is one format to keep honest, not two.
+
+## How a file is proved
+
+A file is emitted as one Lean module with each method in its own namespace, and one `lake env lean` run checks all of
+them. That is where the speed comes from: the cost is the Lean startup, not the number of methods.
+
+If that run fails for any reason, the file is re-run one method at a time. The verdicts are identical either way; the
+fallback exists so a single broken method cannot take the diagnostics of its neighbours with it. A hung run is killed
+after 120 seconds for a file and 60 seconds for a single method.
 
 ## Report
 
 ```json
-{"version":2,"coverage":{"total_methods":4,"proven":0,"conditional":0,"refuted":0,"cutoff":2,"contracted_methods":4,"unproven_hypotheses_total":0,"proven_ratio":0.0,"effective_proven_ratio":0.0,"cutoffs_by_reason":{"cutoff.dynamic_dispatch":0,"cutoff.external_dependency":0,"cutoff.metaprogramming":0,"cutoff.missing_contract":2,"cutoff.search_limit_exceeded":0,"cutoff.unsupported_syntax":0}}}
+{
+  "schema_version": 3,
+  "summary": {
+    "total_methods": 2,
+    "proven": 1,
+    "conditional": 1,
+    "refuted": 0,
+    "cutoff": 0,
+    "unproven_hypotheses_total": 2,
+    "proven_ratio": 0.5,
+    "effective_proven_ratio": 1.0,
+    "cutoffs_by_reason": {
+      "cutoff.dynamic_dispatch": 0,
+      "cutoff.external_dependency": 0,
+      "cutoff.metaprogramming": 0,
+      "cutoff.missing_contract": 0,
+      "cutoff.search_limit_exceeded": 0,
+      "cutoff.unsupported_syntax": 0
+    }
+  },
+  "methods": [
+    {"file":"samples/crystal/demo.cr","symbol":"A#label","verdict":"proven","unproven_hypotheses":0,"cutoff_reason":null},
+    {"file":"samples/crystal/demo.cr","symbol":"A#frob","verdict":"conditional","unproven_hypotheses":2,"cutoff_reason":null}
+  ]
+}
 ```
 
-Fields are always present in that order.
+`summary` fields are always present in that order. `methods` is sorted by `(file, symbol)`, and `symbol` carries the
+owner (`A#label` for an instance method, `A.label` for a class method, the bare name at the top level), so two classes
+that define the same method name stay apart.
 
 | Field | Meaning |
 | --- | --- |
 | `total_methods` | Every def in scope, including private and unannotated methods. |
-| `proven` | Methods whose type obligation Lean proved. |
+| `proven` | Methods whose type obligation Lean proved with nothing assumed. |
 | `conditional` | Methods proven only under undischarged hypotheses. |
-| `refuted` | Methods where Lean refuted the obligation. |
-| `cutoff` | Methods the frontend could not translate, one reason each. |
-| `contracted_methods` | Informational: methods that declare a return type. |
+| `refuted` | Methods where the obligation is false. |
+| `cutoff` | Methods the frontend could not translate or the run could not check, one reason each. |
 | `unproven_hypotheses_total` | Hypotheses still open across the run. |
 | `proven_ratio` | `proven / total_methods`, rounded to four places. |
-| `effective_proven_ratio` | `(proven + conditional) / (total_methods - cutoff)`, rounded to four places. |
+| `effective_proven_ratio` | `(proven + conditional) / total_methods`, rounded to four places. |
+
+`conditional` counts as covered in `effective_proven_ratio` but never in `proven_ratio`, and
+`unproven_hypotheses_total` is printed next to both, so an assumption cannot hide inside a ratio.
+
+When a baseline is loaded, `summary` is recomputed from `methods`. A stale or hand-edited summary cannot skew a gate.
 
 ## Cutoff reasons
 
@@ -36,20 +78,39 @@ the taxonomy is wrong, not that the site is special.
 | `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |
 | `cutoff.unsupported_syntax` | A construct with no IR shape yet, such as a block or `self`. |
 | `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. |
-| `cutoff.search_limit_exceeded` | The proof search hit its depth limit. |
+| `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation. |
 
 Every reason key is emitted even when its count is zero, so a missing key never hides a regression.
 
-## Status today
+## The baseline gate
 
-`tartan coverage` runs the frontend only, because `tartan verify` proves one method at a time. The `proven`,
-`conditional` and `refuted` buckets stay zero until the report is built from verification results; the cutoff bucket
-and `cutoffs_by_reason` are already meaningful.
+```shell
+tartan coverage corpus/crystal samples/crystal --write-baseline .tartan/coverage-baseline.json
+tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json
+```
+
+A run fails when any of these is true:
+
+- an existing method lost confidence: `proven` became `conditional`, `cutoff` or `refuted`, or `conditional` became
+  `cutoff` or `refuted`;
+- an existing method disappeared and it used to be proven or conditional;
+- a conditional method gained open hypotheses;
+- a new method is refuted;
+- `unproven_hypotheses_total` grew;
+- `proven_ratio` or `effective_proven_ratio` dropped **over the methods both runs have**.
+
+Ratios are compared over the shared methods on purpose. Adding a file full of cutoffs is new work, not a regression, and
+a gate that fails on it teaches people to stop adding files. A new method is held only to the per-method rules: it may
+be cut off, it may not be refuted.
+
+`--min-effective-ratio R` and `--max-refuted N` are absolute thresholds for callers that do not want a baseline file.
 
 ## Exit codes
 
-- `0`: the report was produced.
-- `2`: parse, IO, or frontend internal error.
+- `0`: the report was produced and every gate passed.
+- `2`: parse, IO or toolchain error.
+- `4`: a coverage gate failed. Not `1`: `1` means a refuted obligation, and a coverage regression is a different
+  statement.
 
-A cutoff does not fail the command, because the report is the answer. Use `tartan ir` when you want a nonzero exit for
-each cutoff.
+A cutoff or a refuted method alone does not fail the command, because the report is the answer. Use `--max-refuted` or
+`--baseline` when you want a gate.

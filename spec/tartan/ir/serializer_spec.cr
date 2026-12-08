@@ -51,6 +51,46 @@ describe Tartan::IR::Serializer do
     end
   end
 
+  it "carries the owner and the class-method flag through the payload" do
+    method = Tartan::IR::Method.new(
+      "label",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::StringTy.new,
+      Tartan::IR::Return.new(Tartan::IR::Literal.new("a")),
+      owner: "Outer::A",
+      class_method: true,
+    )
+
+    json = Tartan::IR::Serializer.dump_method(method)
+    loaded = Tartan::IR::Serializer.load_method(json)
+
+    loaded.owner.should eq("Outer::A")
+    loaded.class_method?.should be_true
+    loaded.symbol.should eq("Outer::A.label")
+    Tartan::IR::Serializer.dump_method(loaded).should eq(json)
+  end
+
+  it "keeps two same-named methods apart by their owner" do
+    instance = Tartan::IR::Method.new(
+      "label",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::StringTy.new,
+      Tartan::IR::Return.new(Tartan::IR::Literal.new("a")),
+      owner: "A",
+    )
+    other = Tartan::IR::Method.new(
+      "label",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::StringTy.new,
+      Tartan::IR::Return.new(Tartan::IR::Literal.new("b")),
+      owner: "B",
+    )
+
+    instance.symbol.should eq("A#label")
+    other.symbol.should eq("B#label")
+    instance.symbol.should_not eq(other.symbol)
+  end
+
   it "produces deterministic method ids" do
     method = Tartan::IR::Method.new(
       "sample",

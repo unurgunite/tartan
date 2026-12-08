@@ -132,7 +132,9 @@ module Tartan
           rescue ex : Unsupported
             problem = unsupported_node(ex, span)
           end
-          DefNode.new(node.name, params, return_type, optional(node.body, file), span, problem)
+          # An abstract def has no implementation; `Nop` here is not a nil literal.
+          body = node.abstract? ? nil : optional(node.body, file)
+          DefNode.new(node.name, params, return_type, body, span, problem, !node.receiver.nil?)
         end
 
         # Collects the parameters and reports the first problem that makes the
