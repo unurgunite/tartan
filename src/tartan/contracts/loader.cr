@@ -2,37 +2,60 @@ require "./entry"
 
 module Tartan
   module Contracts
-    # Parses the small type language used by contract manifests.
+    # Parses the small type language used by contract and declaration files.
     #
-    # The language covers what a stdlib contract needs and nothing more: the
-    # primitive names, unions joined with `|`, and generics written with
-    # parentheses.  Anything outside it is a manifest error, not a fallback.
+    # The language covers what a stdlib contract or an imported signature needs
+    # and nothing more: the primitive names, unions joined with `|`, a nilable
+    # suffix, generics written with parentheses, and tuples.  Two names carry a
+    # weaker claim than they look like they do, and say so here rather than in a
+    # comment at the call site: `untyped`, `void` and `self` all become `Top`,
+    # because none of them promises a type the body must satisfy.
+    #
+    # A name the language does not know becomes a nominal type, which is right
+    # for a class name and wrong for a typo.  Nothing here can tell the two
+    # apart, so a misspelled primitive surfaces as a nominal rather than an
+    # error; `tartan ir` printing the type is how it gets caught.
     module TypeParser
       extend self
 
       PRIMITIVES = {
-        "Int"    => IR::Type::IntTy.new,
-        "Float"  => IR::Type::FloatTy.new,
-        "String" => IR::Type::StringTy.new,
-        "Bool"   => IR::Type::BoolTy.new,
-        "Symbol" => IR::Type::SymbolTy.new,
-        "Nil"    => IR::Type::NilTy.new,
+        "Int"     => IR::Type::IntTy.new,
+        "Float"   => IR::Type::FloatTy.new,
+        "String"  => IR::Type::StringTy.new,
+        "Bool"    => IR::Type::BoolTy.new,
+        "bool"    => IR::Type::BoolTy.new,
+        "Symbol"  => IR::Type::SymbolTy.new,
+        "Nil"     => IR::Type::NilTy.new,
+        "nil"     => IR::Type::NilTy.new,
+        "untyped" => IR::Type::Top.new,
+        "void"    => IR::Type::Top.new,
+        "self"    => IR::Type::Top.new,
       }
 
+      NILABLE = '?'
+      TUPLE   = "Tuple("
+
       def parse(text : String) : IR::Type
+        text = text.strip
         members = split_union(text)
         return parse_atom(members.first) if members.size == 1
         IR::Type::Union.new(members.map { |member| parse_atom(member) }).normalize
       end
 
       private def split_union(text : String) : Array(String)
+        split_list(text, '|')
+      end
+
+      # Splits on a separator that only counts at the top level, so a generic
+      # argument list or a nested tuple stays one member.
+      private def split_list(text : String, separator : Char) : Array(String)
         parts = [] of String
         depth = 0
         current = String::Builder.new
         text.each_char do |char|
           depth += 1 if char == '('
           depth -= 1 if char == ')'
-          if char == '|' && depth.zero?
+          if char == separator && depth.zero?
             parts << current.to_s.strip
             current = String::Builder.new
           else
@@ -44,13 +67,27 @@ module Tartan
       end
 
       private def parse_atom(text : String) : IR::Type
+        text = text.strip
         return PRIMITIVES[text] if PRIMITIVES.has_key?(text)
+        return nilable(text) if text.ends_with?(NILABLE)
+        return tuple(text) if text.starts_with?(TUPLE) && text.ends_with?(')')
         if (open = text.index('(')) && text.ends_with?(')')
           name = text[0, open]
           inner = text[(open + 1)..-2]
           return IR::Type::Nominal.new(name, split_union(inner).map { |arg| parse_atom(arg) })
         end
         IR::Type::Nominal.new(text)
+      end
+
+      private def nilable(text : String) : IR::Type
+        inner = parse_atom(text[0, text.size - 1])
+        return inner if inner.is_a?(IR::Type::Top)
+        IR::Type::Union.new([inner, IR::Type::NilTy.new]).normalize
+      end
+
+      private def tuple(text : String) : IR::Type
+        inner = text[TUPLE.size, text.size - TUPLE.size - 1]
+        IR::Type::Tuple.new(inner.empty? ? [] of IR::Type : split_list(inner, ',').map { |elem| parse_atom(elem) })
       end
     end
 

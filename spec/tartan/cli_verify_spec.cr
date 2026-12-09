@@ -364,3 +364,55 @@ describe "tartan verify on a source file" do
     end
   end
 end
+
+private def run_verify_declared(path : String, declarations : String) : {Int32, String, String}
+  output = IO::Memory.new
+  error = IO::Memory.new
+  code = Tartan::CLI.run(["verify", path, "--declarations", declarations, "--format", "json"], output, error)
+  {code, output.to_s, error.to_s}
+end
+
+private def with_declaration_file(entries : String, &)
+  dir = File.join(Dir.tempdir, "tartan-decl-#{Process.pid}-#{Random.rand(1_000_000)}")
+  path = File.join(dir, "signatures.json")
+  Dir.mkdir(dir)
+  File.write(path, %({"schema_version":1,"source":"rbs","methods":[#{entries}]}))
+  yield path
+ensure
+  File.delete(path) if path && File.exists?(path)
+  Dir.delete(dir) if dir && Dir.exists?(dir)
+end
+
+describe "tartan verify --declarations" do
+  source = "class Calc\n  def wrong(value)\n    value + 1\n  end\nend"
+  entries = <<-JSON
+    {"owner":"Calc","method":"wrong",
+     "params":[{"name":"value","type":"Int","kind":"required"}],"return_type":"String"}
+    JSON
+
+  # No toolchain: the declared type is String and the body is Int, which is a
+  # refutation TARTAN can state on its own.
+  it "reports a declared-versus-inferred mismatch as a refutation" do
+    with_verify_source("calc.rb", source) do |path|
+      with_declaration_file(entries) do |declarations|
+        code, output, _error = run_verify_declared(path, declarations)
+
+        code.should eq(1)
+        output.should contain(%("verdict":"refuted"))
+        output.should contain("tartan.refuted_obligation")
+        output.should contain("is not below")
+      end
+    end
+  end
+
+  # Without a declaration the goal is the type inferred from the body, so the
+  # same file proves while saying nothing about the program.
+  it "proves the same file without declarations because the goal is the body type" do
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      with_verify_source("calc.rb", source) do |path|
+        _code, output, _error = run_verify_path(path)
+        output.should contain(%("verdict":"proven"))
+      end
+    end
+  end
+end

@@ -162,10 +162,10 @@ module Tartan
           proof = direct_proof(inf, dec, subject)
           return proof if proof
 
-          raise UnsupportedSubtyping.new(
-            "cannot emit a proof for #{inf.to_lean} <: #{dec.to_lean}; " \
-            "the emitter has no rule for this pair, which is an execution limit, not a refutation"
-          )
+          # The message says only what this method knows.  Whether the pair is
+          # false or merely beyond the emitter is a question the caller answers,
+          # so it is not decided here.
+          raise UnsupportedSubtyping.new("cannot emit a proof for #{inf.to_lean} <: #{dec.to_lean}")
         end
 
         private def direct_proof(inf : IR::Type, dec : IR::Type, subject : String?) : String?

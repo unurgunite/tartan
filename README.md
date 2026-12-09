@@ -236,7 +236,7 @@ tartan doctor
 tartan verify method.json
 tartan verify method.json --format json
 tartan verify source.cr
-tartan verify script.rb
+tartan verify script.rb --declarations signatures.json
 tartan ir source.cr
 tartan ir script.rb
 tartan ir source.cr --output methods.json
@@ -394,9 +394,15 @@ struct layouts.
 
 Ruby has no type annotations, so the frontend makes two different assumptions than the Crystal one:
 
-- A parameter with no contract is `Top`. Nothing is assumed about it, and any call on it stays a cutoff.
-- A method with no declared return type is proved against the type inferred from its body, which is the honest goal for
-  a language where the declaration does not exist.
+- A parameter with no declared type is `Top`. Nothing is assumed about it, and any call on it stays a cutoff.
+- A method with no declared return type is proved against the type inferred from its body. That theorem is true by
+  construction, so it finds nothing; it is what you get when nothing declared a type.
+
+A file passed with `--declarations PATH` supplies the declared types, which turns both of those around. TARTAN does not
+parse RBS or Sorbet itself: a producer outside this repository turns them into the document described in
+[CONTRACTS.md](CONTRACTS.md), and the declared return type becomes the goal. A body that returns `Int` where the
+signature says `String` is then a refutation instead of a tautology. `--declarations` is accepted by `tartan ir`,
+`tartan verify` and `tartan coverage`.
 
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
@@ -416,8 +422,7 @@ references, `and`/`or`, `begin`/`rescue`, and every other node prism can produce
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
-describe, and a spec fails if the two sets drift apart. Declared types from RBS or Sorbet belong with the contracts
-work, where a type can come from somewhere other than the body.
+describe, and a spec fails if the two sets drift apart.
 
 ## Status
 

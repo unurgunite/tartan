@@ -96,8 +96,10 @@ describe Tartan::Backends::Lean4::Emitter do
     lean.should contain("Tartan.Subtype.union_sup")
   end
 
+  # The emitter states only that it has no rule.  Whether that is a false
+  # obligation or a limit is the caller's call, so the message does not say.
   it "rejects a pair with no rule" do
-    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /execution limit/) do
+    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /cannot emit a proof/) do
       emit_rules(no_params(rules_string, Tartan::IR::Literal.new(1)))
     end
   end
@@ -115,7 +117,7 @@ describe Tartan::Backends::Lean4::Emitter do
     inferred = Tartan::IR::Type::Tuple.new([rules_int])
     declared = Tartan::IR::Type::Tuple.new([rules_int, rules_string])
 
-    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /execution limit/) do
+    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /cannot emit a proof/) do
       emit_rules(no_params(declared, Tartan::IR::Literal.new(1, inferred)))
     end
   end

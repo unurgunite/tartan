@@ -48,6 +48,7 @@ module Tartan
           contracts : Contracts::Registry = Contracts.default,
           provider : String = "crystal",
           untyped_params : Bool = false,
+          declarations : Contracts::Declarations::Set? = nil,
         ) : Result
           table = SymbolTable.build(tree)
           defs = [] of Tuple(DefNode, String?)
@@ -56,7 +57,7 @@ module Tartan
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
           defs.each do |node, owner|
-            translate_def(node, owner, table, file, contracts, provider, untyped_params, methods, cutoffs)
+            translate_def(node, owner, table, file, contracts, provider, untyped_params, declarations, methods, cutoffs)
           end
           Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size)
         end
@@ -69,10 +70,11 @@ module Tartan
           contracts : Contracts::Registry,
           provider : String,
           untyped_params : Bool,
+          declarations : Contracts::Declarations::Set?,
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
         ) : Nil
-          translator = Translator.new(table, file, contracts, provider, untyped_params)
+          translator = Translator.new(table, file, contracts, provider, untyped_params, declarations)
           methods << translator.translate(node, owner)
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
         rescue ex : Unsupported
