@@ -118,7 +118,16 @@ count is a cutoff naming both numbers, because binding it would line the declare
 `--declarations` is accepted by `tartan ir`, `tartan verify` and `tartan coverage`.
 
 Declarations are matched against the source, so a stale file is not an error: a signature for a method the class does
-not define is simply unused, and a method with no signature keeps the weaker treatment.
+not define is simply unused, and a method with no signature keeps the weaker treatment. Because one document often
+describes several files, every signature a run did not use is reported as a warning naming the symbol. A warning, not a
+diagnostic: it changes neither the verdict nor the exit code, and it goes to stderr so `--format json` output stays a
+clean stream of reports.
+
+`--declarations -` reads the document from stdin, so a producer can pipe it straight in:
+
+```bash
+your-rbs-producer lib/ | tartan verify lib/foo.rb --declarations -
+```
 
 ## Type language
 
