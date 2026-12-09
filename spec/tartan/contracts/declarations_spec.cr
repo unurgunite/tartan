@@ -58,11 +58,22 @@ describe Tartan::Contracts::Declarations do
     signature.params.first.kind.should eq(Tartan::Contracts::Declarations::Kind::Required)
   end
 
-  it "refuses a signature whose parameters cannot be bound" do
-    params = %({"name": "value", "type": "String", "kind": "optional"})
-    set = load_declarations(signature_json("label", "String", params: params))
+  it "binds required, optional and keyword parameters" do
+    %w[required optional keyword].each do |kind|
+      params = %({"name": "value", "type": "String", "kind": "#{kind}"})
+      set = load_declarations(signature_json("label", "String", params: params))
 
-    set.lookup("Calc", "label", false).as(Tartan::Contracts::Declarations::Signature).bindable?.should be_false
+      set.lookup("Calc", "label", false).as(Tartan::Contracts::Declarations::Signature).bindable?.should be_true
+    end
+  end
+
+  it "refuses a signature with a rest, keyword-rest or block parameter" do
+    %w[rest keyword_rest block].each do |kind|
+      params = %({"name": "value", "type": "String", "kind": "#{kind}"})
+      set = load_declarations(signature_json("label", "String", params: params))
+
+      set.lookup("Calc", "label", false).as(Tartan::Contracts::Declarations::Signature).bindable?.should be_false
+    end
   end
 
   it "computes one digest for the same signatures in a different order" do

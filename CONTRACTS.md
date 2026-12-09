@@ -108,9 +108,14 @@ construction.
 A signature is matched by owner, name and the class-method flag, so `Calc#bump` and `Calc.bump` are different
 declarations. An annotation in the source wins over an imported signature, because the source is closer to the code.
 
-Only `required` parameters are bound. A signature that carries an optional, rest, keyword or block parameter describes
-a call the frontends do not translate, so the method becomes a cutoff instead of being bound positionally and silently
-misaligned. `--declarations` is accepted by `tartan ir`, `tartan verify` and `tartan coverage`.
+`required`, `optional` and `keyword` parameters are bound. A default is evaluated at call time, so inside the body an
+optional parameter already has its declared type, and a keyword parameter is passed by name. A signature carrying a
+`rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so the method becomes
+a cutoff instead of being bound positionally and quietly misaligned.
+
+The signature must also agree with the source on how many parameters there are. A stale signature with the wrong
+count is a cutoff naming both numbers, because binding it would line the declared list up against the wrong locals.
+`--declarations` is accepted by `tartan ir`, `tartan verify` and `tartan coverage`.
 
 Declarations are matched against the source, so a stale file is not an error: a signature for a method the class does
 not define is simply unused, and a method with no signature keeps the weaker treatment.
