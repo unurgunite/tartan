@@ -37,11 +37,14 @@ contract set instead of becoming a dynamic-dispatch cutoff.
 
 ### Only bindable signatures are used
 
-A declaration that carries an optional, rest, keyword or block parameter describes a call the frontends do not
-translate, because the adapter refuses those parameters in the source too. Such a method becomes
-`cutoff.unsupported_syntax` with the signature named in the message. Binding the leading required parameters anyway
-would line the declared list up against a shorter parameter list and produce a confidently wrong type, which is worse
-than a cutoff.
+`required`, `optional` and `keyword` parameters are bound: a default value is evaluated at call time, so inside the
+body an optional parameter already has its declared type, and a keyword parameter is passed by name rather than by
+position. A `rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so such a
+method becomes `cutoff.unsupported_syntax` with the signature named.
+
+A signature is also refused when it disagrees with the source on the number of parameters. Binding a stale signature
+would line the declared list up against the wrong locals and produce a confidently wrong type, which is worse than a
+cutoff, and the mismatch is the cheapest evidence that a producer has drifted from the code.
 
 ### Declarations do not enter the certificate identity separately
 

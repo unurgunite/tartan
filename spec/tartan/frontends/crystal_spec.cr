@@ -76,11 +76,19 @@ describe Tartan::Frontends::Crystal::Frontend do
     span.start_line.should eq(1)
   end
 
+  it "keeps a branch whose condition is neither is_a? nor nil?" do
+    method = single_method("def f(flag : Bool) : Int32\n  if flag\n    1\n  else\n    2\n  end\nend")
+    body = method.body.as(Tartan::IR::Branch)
+    body.predicate.should eq(Tartan::IR::Predicate::Truthy)
+    body.test_type.should be_nil
+    # Both sides are Int, so the union collapses once it is normalized.
+    method.body.static_type.normalize.should eq(Tartan::IR::Type::IntTy.new)
+  end
+
   it "turns constructs outside the supported subset into per-method cutoffs" do
     sources = {
-      "def f(x : Int32 = 1) : Int32\n  x\nend"                                  => /default parameter/,
-      "def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend"              => /blocks/,
-      "def f(flag : Bool) : Int32\n  if flag\n    1\n  else\n    2\n  end\nend" => /condition/,
+      "def f(x : Int32 = 1) : Int32\n  x\nend"                     => /default parameter/,
+      "def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend" => /blocks/,
     }
     sources.each do |source, message|
       result = translate_source(source)

@@ -20,18 +20,25 @@ module Tartan
           @provider : String = "crystal",
           @untyped_params : Bool = false,
           @declarations : Contracts::Declarations::Set? = nil,
+          @constants : Hash(String, IR::Type) = {} of String => IR::Type,
         )
           @locals = Hash(String, IR::Type).new
+          # Instance variables written by this method, so a write followed by a
+          # read is typed.  A call that may mutate the receiver clears it.
+          @ivars = Hash(String, IR::Type).new
           @cutoffs = [] of IR::CutoffEvent
           @hypotheses = [] of IR::Hypothesis
           @parameters = [] of IR::Parameter
           @symbol = ""
           @declared = nil.as(IR::Type?)
           @declaration = nil.as(Contracts::Declarations::Signature?)
+          @used_declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
         getter hypotheses : Array(IR::Hypothesis)
+        # The imported signature this method was proved against, if any.
+        getter used_declaration : Contracts::Declarations::Signature?
 
         def translate(node : DefNode, owner : String? = nil) : IR::Method
           @symbol = node.name
@@ -40,6 +47,7 @@ module Tartan
           body = node.body
           raise abstract_method(node) unless body
           @declaration = @declarations.try(&.lookup(owner, node.name, node.class_method?))
+          @used_declaration = @declaration
           @declared = node.return_type || declared_return(node)
           bind_params(node)
           expr = translate_expr(body)
@@ -48,6 +56,15 @@ module Tartan
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
             owner, node.class_method?,
           )
+        end
+
+        # Types a file-level constant initializer.  A value the translator
+        # cannot type leaves the constant unknown instead of failing the file.
+        def type_of(node : Node, symbol : String) : IR::Type
+          @symbol = symbol
+          translate_expr(node).static_type.normalize
+        rescue Unsupported | InternalError
+          IR::Type::Top.new
         end
 
         # An annotation wins over an imported signature, because the source is
@@ -79,16 +96,25 @@ module Tartan
           end
         end
 
-        # A signature with an optional, rest, keyword or block parameter
-        # describes a call the frontends cannot translate, so the method is a
-        # cutoff instead of being bound positionally and silently misaligned.
+        # A signature with a rest, keyword-rest or block parameter describes a
+        # call the frontends cannot translate, so the method is a cutoff instead
+        # of being bound positionally and silently misaligned.  A signature with
+        # a different number of parameters is stale, and binding it positionally
+        # would line the declared list up against the wrong locals.
         private def reject_unbindable_signature(node : DefNode) : Nil
           declaration = @declaration
           return unless declaration
-          return if declaration.bindable?
+          unless declaration.bindable?
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "declared signature of #{declaration.symbol} has rest, keyword-rest or block parameters",
+              node.span,
+            )
+          end
+          return if declaration.params.size == node.params.size
           raise Unsupported.new(
             IR::CutoffReason::UnsupportedSyntax,
-            "declared signature of #{declaration.symbol} has optional, rest, keyword or block parameters",
+            "declared signature of #{declaration.symbol} has #{declaration.params.size} parameters, the source has #{node.params.size}",
             node.span,
           )
         end
@@ -115,12 +141,16 @@ module Tartan
 
         private def translate_expr(node : Node) : IR::Expr
           case node
-          when SeqNode    then translate_seq(node)
-          when IfNode     then translate_if(node)
-          when IsANode    then translate_test(node)
-          when AssignNode then translate_assign(node)
-          when CallNode   then translate_call(node)
-          else                 translate_leaf(node)
+          when SeqNode           then translate_seq(node)
+          when IvarReadNode      then translate_ivar_read(node)
+          when IvarWriteNode     then translate_ivar_write(node)
+          when ConstantReadNode  then translate_constant_read(node)
+          when ConstantWriteNode then raise constant_inside_method(node)
+          when IfNode            then translate_if(node)
+          when IsANode           then translate_test(node)
+          when AssignNode        then translate_assign(node)
+          when CallNode          then translate_call(node)
+          else                        translate_leaf(node)
           end
         end
 
@@ -150,15 +180,20 @@ module Tartan
 
         private def translate_if(node : IfNode) : IR::Expr
           condition = node.cond
-          raise non_test_condition(node) unless condition.is_a?(IsANode)
+          return translate_test_if(node, condition) if condition.is_a?(IsANode)
+          translate_truthy_if(node, condition)
+        end
+
+        # `x.is_a?(C)` and `x.nil?` refine the tested local, so each branch
+        # knows a narrower type than the local had before the test.
+        private def translate_test_if(node : IfNode, condition : IsANode) : IR::Expr
           subject = translate_expr(condition.subject)
           saved = @locals.dup
           narrow(condition, negated: false)
           then_branch = translate_expr(node.then_node)
           @locals = saved.dup
           narrow(condition, negated: true)
-          else_node = node.else_node
-          else_branch = else_node ? translate_expr(else_node) : IR::Literal.new(nil)
+          else_branch = translate_else(node)
           @locals = saved
           IR::Branch.new(
             predicate(condition),
@@ -169,12 +204,27 @@ module Tartan
           ).with_span(node.span)
         end
 
-        private def non_test_condition(node : IfNode) : Unsupported
-          Unsupported.new(
-            IR::CutoffReason::UnsupportedSyntax,
-            "only is_a? and nil? conditions are supported",
-            node.span,
-          )
+        # Any other condition selects a branch but refines nothing, so the
+        # branch takes the union of both sides and assignments made inside a
+        # branch are rolled back because it may not run.
+        private def translate_truthy_if(node : IfNode, condition : Node) : IR::Expr
+          subject = translate_expr(condition)
+          saved = @locals.dup
+          then_branch = translate_expr(node.then_node)
+          @locals = saved.dup
+          else_branch = translate_else(node)
+          @locals = saved
+          IR::Branch.new(
+            IR::Predicate::Truthy,
+            subject,
+            then_branch,
+            else_branch,
+          ).with_span(node.span)
+        end
+
+        private def translate_else(node : IfNode) : IR::Expr
+          else_node = node.else_node
+          else_node ? translate_expr(else_node) : IR::Literal.new(nil)
         end
 
         # Refines the type of the tested local inside a branch.  The runtime
@@ -231,12 +281,53 @@ module Tartan
         private def translate_call(node : CallNode) : IR::Expr
           receiver = node.receiver.try { |child| translate_expr(child) }
           args = node.args.map { |arg| translate_expr(arg) }
+          call_purity = purity(node, receiver)
+          # A pure or read-only call cannot change what an instance variable
+          # holds; anything else may, so what was written before it is dropped.
+          @ivars.clear unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
           IR::Call.new(
             callee(node, receiver),
             args,
             call_return_type(node, receiver),
-            purity(node, receiver),
+            call_purity,
           ).with_span(node.span)
+        end
+
+        private def translate_ivar_read(node : IvarReadNode) : IR::Expr
+          IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new).with_span(node.span)
+        end
+
+        # A constant written at file level has one value, so its type is known.
+        # That the value survives until the read is not proved here: it becomes
+        # a named premise of the generated theorem instead of a silent guess.
+        private def translate_constant_read(node : ConstantReadNode) : IR::Expr
+          type = @constants[node.name]?
+          return IR::ConstantRead.new(node.name, IR::Type::Top.new).with_span(node.span) unless type
+          premise(type, node.name)
+          IR::ConstantRead.new(node.name, type.normalize).with_span(node.span)
+        end
+
+        private def premise(type : IR::Type, name : String) : Nil
+          proposition = %(Tartan.ConstantValue #{name.inspect} (#{type.normalize.to_lean}))
+          return if @hypotheses.any? { |hypothesis| hypothesis.lean_prop == proposition }
+          contract = "constant #{name} -> #{type.normalize.to_lean}"
+          @hypotheses << IR::Hypothesis.new(@provider, name, contract, proposition)
+        end
+
+        # A constant assigned inside a method is a reassignment: the file-level
+        # value is not what the read sees, so the method stays a cutoff.
+        private def constant_inside_method(node : ConstantWriteNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "constant #{node.name} is assigned inside a method",
+            node.span,
+          )
+        end
+
+        private def translate_ivar_write(node : IvarWriteNode) : IR::Expr
+          value = translate_expr(node.value)
+          @ivars[node.name] = value.static_type.normalize
+          IR::IvarWrite.new(node.name, value).with_span(node.span)
         end
 
         private def callee(node : CallNode, receiver : IR::Expr?) : String

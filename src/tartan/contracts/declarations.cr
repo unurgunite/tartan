@@ -19,10 +19,16 @@ module Tartan
 
       SCHEMA_VERSION = 1
 
-      # A parameter as the producer saw it.  Only `required` is bindable today,
-      # because the frontends do not translate optional, rest, keyword or block
-      # parameters; a signature that carries one makes the method a cutoff
-      # rather than a guess.
+      # Parameter kinds a local can be bound from.
+      BINDABLE_KINDS = [Kind::Required, Kind::Optional, Kind::Keyword]
+
+      # A parameter as the producer saw it.  `required`, `optional` and
+      # `keyword` parameters are bindable: a default value is evaluated at call
+      # time, so inside the body the parameter already has its declared type,
+      # and a keyword parameter is passed by name rather than by position.  A
+      # `rest`, `keyword_rest` or `block` parameter changes the calling
+      # convention the IR does not model, so a signature that carries one makes
+      # the method a cutoff rather than a guess.
       enum Kind
         Required
         Optional
@@ -93,11 +99,11 @@ module Tartan
           class_method? ? "#{owner}.#{method}" : "#{owner}##{method}"
         end
 
-        # Whether every parameter can be bound to a local.  A signature with an
-        # optional or keyword parameter describes a call the frontends cannot
-        # translate, so the method becomes a cutoff.
+        # Whether every parameter can be bound to a local.  A rest, keyword-rest
+        # or block parameter describes a call the frontends cannot translate, so
+        # the method becomes a cutoff.
         def bindable? : Bool
-          params.all?(&.kind.required?)
+          params.all? { |param| BINDABLE_KINDS.includes?(param.kind) }
         end
 
         def canonical_json : String

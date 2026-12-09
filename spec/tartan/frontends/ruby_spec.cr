@@ -14,8 +14,16 @@ private def int_type
   Tartan::IR::Type::IntTy.new
 end
 
+private def string_type
+  Tartan::IR::Type::StringTy.new
+end
+
 private def top_type
   Tartan::IR::Type::Top.new
+end
+
+private def string_type
+  Tartan::IR::Type::StringTy.new
 end
 
 describe Tartan::Frontends::Ruby::Frontend do
@@ -117,6 +125,25 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.first.symbol.should eq("each_one")
   end
 
+  it "records a cutoff for a destructuring parameter and keeps the neighbours" do
+    source = <<-RUBY
+      class Points
+        def move((x, y))
+          x
+        end
+
+        def fine
+          1 + 2
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    # The parameter has no name of its own, so the body would read a local the
+    # binder never created.  That is unsupported, not a frontend bug.
+    result.methods.map(&.name).should eq(["fine"])
+    result.cutoffs.map(&.message).should eq(["destructuring parameters are not supported"])
+  end
+
   it "records a cutoff for a rest parameter" do
     result = translate_source("def label(*args)\n  1\nend")
     result.methods.should be_empty
@@ -149,6 +176,58 @@ private def translate_declared(source : String, entries : String) : Tartan::Fron
 end
 
 describe Tartan::Frontends::Ruby::Frontend do
+  it "types an instance variable written earlier in the same method" do
+    method = single_method("class Counter\n  def start\n    @count = 1\n    @count + 1\n  end\nend")
+    method.return_type.should eq(int_type)
+    method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::IvarWrite).name.should eq("@count")
+  end
+
+  it "leaves a read with no preceding write at Top" do
+    method = single_method("class Counter\n  def peek\n    @count\n  end\nend")
+    # Nothing in this method says what the instance variable holds.
+    method.body.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "forgets a write when a call that may mutate intervenes" do
+    method = single_method("class Counter\n  def bump(value)\n    @count = 1\n    value.frob\n    @count\n  end\nend")
+    last = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::IvarRead)
+    last.static_type.should eq(top_type)
+  end
+
+  it "types a constant the file assigns once and records why" do
+    source = <<-RUBY
+      class Limits
+        MAX_SIZE = 10
+
+        def cap
+          MAX_SIZE
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(int_type)
+    method.body.as(Tartan::IR::ConstantRead).static_type.should eq(int_type)
+    # The value holding at runtime is not proved from the source, so it is a
+    # named premise rather than a silent assumption.
+    method.hypotheses.map(&.lean_prop).should eq([%(Tartan.ConstantValue "MAX_SIZE" (Tartan.Ty.intTy))])
+  end
+
+  it "leaves a constant the file assigns twice unknown" do
+    source = <<-RUBY
+      class Limits
+        TWICE = 1
+        TWICE = 2
+
+        def amb
+          TWICE
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(top_type)
+    method.hypotheses.should be_empty
+  end
+
   it "takes a parameter type from the declared signature" do
     source = "class Calc\n  def bump(value)\n    value + 1\n  end\nend"
     entries = <<-JSON
@@ -175,22 +254,97 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.body.static_type.should eq(int_type)
   end
 
+  it "keeps a branch whose condition is neither is_a? nor nil?" do
+    source = %(class Calc\n  def sign(value)\n    if value > 0\n      1\n    else\n      "neg"\n    end\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "sign", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "Int|String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    body = method.body.as(Tartan::IR::Branch)
+    # Nothing refines the local, so the branch is the union of both sides.
+    body.predicate.should eq(Tartan::IR::Predicate::Truthy)
+    body.test_type.should be_nil
+    method.body.static_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
+  end
+
+  it "reports the signatures this file did not use" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "params": [], "return_type": "Int"},
+      {"owner": "Other", "method": "label", "params": [], "return_type": "String"}
+      JSON
+    # A document may describe several files, so an unused signature is news,
+    # not a failure.
+    translate_declared(source, entries).unused_declarations.map(&.symbol).should eq(["Other#label"])
+  end
+
+  it "reports no unused signature when every one was used" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = %({"owner": "Calc", "method": "label", "params": [], "return_type": "Int"})
+    translate_declared(source, entries).unused_declarations.should be_empty
+  end
+
   it "ignores a signature for a method the class does not define" do
     source = "class Calc\n  def label\n    1\n  end\nend"
     entries = %({"owner": "Other", "method": "label", "params": [], "return_type": "String"})
     translate_declared(source, entries).methods.first.return_type.should eq(int_type)
   end
 
-  it "records a cutoff when the declared signature cannot be bound" do
-    source = "class Calc\n  def label(value)\n    value\n  end\nend"
+  it "binds an optional parameter to its declared type" do
+    source = "class Calc\n  def bump(value, step = 1)\n    value + step\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "bump", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"},
+                  {"name": "step", "type": "Int", "kind": "optional"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    # A default is evaluated at call time, so inside the body the parameter
+    # already has its declared type.
+    method.params.map(&.type).should eq([int_type, int_type])
+    method.body.should be_a(Tartan::IR::Call)
+  end
+
+  it "binds a keyword parameter to its declared type" do
+    source = %(class Calc\n  def wrap(text, width: "80")\n    text\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "wrap", "class_method": false,
+       "params": [{"name": "text", "type": "String", "kind": "required"},
+                  {"name": "width", "type": "String", "kind": "keyword"}],
+       "return_type": "String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.params.map(&.type).should eq([string_type, string_type])
+    method.return_type.should eq(string_type)
+  end
+
+  it "records a cutoff when a rest parameter makes the signature unbindable" do
+    source = "class Calc\n  def label(*values)\n    values\n  end\nend"
     entries = <<-JSON
       {"owner": "Calc", "method": "label", "class_method": false,
-       "params": [{"name": "value", "type": "Int", "kind": "optional"}],
+       "params": [{"name": "values", "type": "Int", "kind": "rest"}],
        "return_type": "Int"}
       JSON
     result = translate_declared(source, entries)
     result.methods.should be_empty
     result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+  end
+
+  it "records a cutoff when the source and the signature disagree on arity" do
+    source = "class Calc\n  def bump(value, step)\n    value + step\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "bump", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    result = translate_declared(source, entries)
+    # A stale signature would otherwise line the declared list up against the
+    # wrong locals.
+    result.methods.should be_empty
+    result.cutoffs.first.message.should contain("1 parameters")
+    result.cutoffs.first.message.should contain("2")
   end
 
   it "matches a singleton method only through its class-method flag" do

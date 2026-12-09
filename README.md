@@ -394,7 +394,8 @@ struct layouts.
 
 Ruby has no type annotations, so the frontend makes two different assumptions than the Crystal one:
 
-- A parameter with no declared type is `Top`. Nothing is assumed about it, and any call on it stays a cutoff.
+- A parameter with no declared type is `Top`. Nothing is assumed about it, and any call on it stays a cutoff. A
+  parameter type from a declarations file replaces that `Top`.
 - A method with no declared return type is proved against the type inferred from its body. That theorem is true by
   construction, so it finds nothing; it is what you get when nothing declared a type.
 
@@ -407,18 +408,27 @@ signature says `String` is then a refutation instead of a tautology. `--declarat
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
 - Modules and classes, walked for method definitions; `def self.foo` keeps the class-method flag.
-- Methods with required positional parameters only.
+- Methods with required, optional and keyword parameters. A rest or block parameter is a cutoff, because it changes
+  the calling convention the IR does not model.
 - Integer, float, string, symbol, boolean, and `nil` literals.
 - Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
-- `if` and `unless` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
+- Instance variables written and read in the same method, with a call that may mutate the receiver in between dropping
+  what was written. A read with nothing written before it is `Top`, because another method may have set it.
+- `if` and `unless` with any condition. An `is_a?` or `nil?` test narrows the tested local in each branch; any other
+  condition keeps the branch and takes the union of both sides, since nothing is known about the tested value.
+- Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
+  not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
+  which shows up in the manifest and makes the verdict conditional. A constant assigned twice, or not at all, stays
+  `Top`.
 - Calls whose receiver type resolves through the primitive contract set.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
 
-Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or keyword parameters, constant
-references, `and`/`or`, `begin`/`rescue`, and every other node prism can produce. The reason is
-`unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a proof.
+Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or block parameters, destructuring
+parameters like `def move((x, y))`, nested constant paths, `and`/`or`, `case`, `begin`/`rescue`, and every other node
+prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a
+proof.
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they

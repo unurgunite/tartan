@@ -8,6 +8,9 @@ module Tartan
     enum Predicate
       IsA
       IsNil
+      # Any other condition.  It selects a branch but refines no local, so the
+      # branch type is the union of both sides.
+      Truthy
 
       def to_lean : String
         case self
@@ -15,6 +18,8 @@ module Tartan
           "Tartan.IR.Predicate.IsA"
         when IsNil
           "Tartan.IR.Predicate.IsNil"
+        when Truthy
+          "Tartan.IR.Predicate.Truthy"
         end
       end
     end
@@ -286,6 +291,22 @@ module Tartan
 
       def purity : Purity
         Purity.combine(@value.purity, Purity::Stateful)
+      end
+    end
+
+    # A read of a constant.  The type comes from the constant's single
+    # assignment in the file, and the generated theorem carries a premise that
+    # the constant holds that type at runtime (ADR 0002).
+    class ConstantRead < Expr
+      getter name : String
+      getter static_type : Type
+
+      def initialize(@name : String, @static_type : Type)
+        raise ArgumentError.new("constant name must not be empty") if @name.empty?
+      end
+
+      def purity : Purity
+        Purity::ReadOnly
       end
     end
 

@@ -66,27 +66,39 @@ module Tartan
         # Nodes that bind or transfer control.
         private def statement(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
           case node.name
-          when "StatementsNode"         then sequence(node, span)
-          when "LocalVariableWriteNode" then convert_assign(node, span)
-          when "IfNode"                 then convert_if(node, span)
-          when "UnlessNode"             then convert_unless(node, span)
-          when "ReturnNode"             then convert_return(node, span)
+          when "StatementsNode"            then sequence(node, span)
+          when "LocalVariableWriteNode"    then convert_assign(node, span)
+          when "InstanceVariableWriteNode" then convert_ivar_write(node, span)
+          when "ConstantWriteNode"         then convert_constant_write(node, span)
+          when "IfNode"                    then convert_if(node, span)
+          when "UnlessNode"                then convert_unless(node, span)
+          when "ReturnNode"                then convert_return(node, span)
           end
         end
 
         # Value-producing nodes.
         private def expression(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
           case node.name
-          when "CallNode"              then convert_call(node, span)
-          when "LocalVariableReadNode" then Syntax::VarNode.new(node.string?("name") || "", span)
-          when "ParenthesesNode"       then convert(node.fetch_node("body"))
-          when "IntegerNode"           then Syntax::LitNode.new(node.int?("value"), span)
-          when "FloatNode"             then Syntax::LitNode.new(node.float?("value"), span)
-          when "StringNode"            then Syntax::LitNode.new(node.string?("unescaped"), span)
-          when "SymbolNode"            then symbol(node, span)
-          when "TrueNode"              then Syntax::LitNode.new(true, span)
-          when "FalseNode"             then Syntax::LitNode.new(false, span)
-          when "NilNode"               then Syntax::LitNode.new(nil, span)
+          when "CallNode"                 then convert_call(node, span)
+          when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
+          when "InstanceVariableReadNode" then convert_ivar_read(node, span)
+          when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
+          when "ParenthesesNode"          then convert(node.fetch_node("body"))
+          when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
+               "TrueNode", "FalseNode", "NilNode"
+            literal(node, span)
+          end
+        end
+
+        private def literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
+          case node.name
+          when "IntegerNode" then Syntax::LitNode.new(node.int?("value"), span)
+          when "FloatNode"   then Syntax::LitNode.new(node.float?("value"), span)
+          when "StringNode"  then Syntax::LitNode.new(node.string?("unescaped"), span)
+          when "SymbolNode"  then symbol(node, span)
+          when "TrueNode"    then Syntax::LitNode.new(true, span)
+          when "FalseNode"   then Syntax::LitNode.new(false, span)
+          when "NilNode"     then Syntax::LitNode.new(nil, span)
           end
         end
 
@@ -143,28 +155,66 @@ module Tartan
           )
         end
 
-        # Only positional parameters are supported: a rest, keyword or block
-        # parameter changes the calling convention, which the IR does not model.
+        # A required, optional or keyword parameter can be bound from a declared
+        # type.  A rest, keyword-rest or block parameter changes the calling
+        # convention, which the IR does not model.
         private def parameter_problem(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::UnsupportedNode?
           return if node.nil?
-          return if node.fetch_nodes("optionals").empty? &&
-                    node.fetch_nodes("posts").empty? &&
-                    node.fetch_nodes("keywords").empty? &&
-                    node.node?("rest").nil? &&
-                    node.node?("keyword_rest").nil? &&
-                    node.node?("block").nil?
+          return destructuring_parameters(span) if destructuring?(node)
+          return if node.node?("rest").nil? && node.node?("keyword_rest").nil? && node.node?("block").nil?
           Syntax::UnsupportedNode.new(
             IR::CutoffReason::UnsupportedSyntax,
-            "only required positional parameters are supported",
+            "rest, keyword-rest and block parameters are not supported",
             span,
           )
         end
 
+        # A destructuring parameter has no name of its own: `def f((a, b))`
+        # binds `a` and `b` to parts of one argument, which the IR does not
+        # model.  Binding it as an unnamed parameter loses the names the body
+        # reads, so the method is a cutoff instead.
+        private def destructuring?(node : Serializer::Node) : Bool
+          %w[requireds optionals posts keywords].any? do |field|
+            node.fetch_nodes(field).any? { |param| param.string?("name").nil? }
+          end
+        end
+
+        private def destructuring_parameters(span : IR::SourceSpan?) : Syntax::UnsupportedNode
+          Syntax::UnsupportedNode.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "destructuring parameters are not supported",
+            span,
+          )
+        end
+
+        # Parameters in source order: requireds, optionals, posts, keywords.
         private def params_of(node : Serializer::Node?) : Array(Syntax::ParamNode)
           return [] of Syntax::ParamNode unless node
-          node.fetch_nodes("requireds").map do |param|
-            Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
+          %w[requireds optionals posts keywords].flat_map do |field|
+            node.fetch_nodes(field).map do |param|
+              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
+            end
           end
+        end
+
+        private def convert_constant_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::ConstantWriteNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
+        end
+
+        private def convert_ivar_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::IvarReadNode.new(node.string?("name") || "", span)
+        end
+
+        private def convert_ivar_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::IvarWriteNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
         end
 
         private def convert_call(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
