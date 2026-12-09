@@ -418,8 +418,11 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   condition keeps the branch and takes the union of both sides, since nothing is known about the tested value.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
-  which shows up in the manifest and makes the verdict conditional. A constant assigned twice, or not at all, stays
-  `Top`.
+  which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,
+  with three additions: an array or hash literal has the nominal type `Array` or `Hash` with no element type, a call
+  through the contract set keeps its declared return type, and a constant whose initializer reads another constant is
+  typed after it, so `FIRST = SECOND` resolves whatever order the two are written in. A cycle resolves to nothing, so
+  it stays `Top`. A constant assigned twice, or not at all, stays `Top` as well.
 - Calls whose receiver type resolves through the primitive contract set.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the

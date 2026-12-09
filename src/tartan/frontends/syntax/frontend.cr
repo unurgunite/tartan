@@ -125,6 +125,11 @@ module Tartan
         # The type of every constant the file assigns exactly once, keyed by
         # name.  Two assignments of one name say nothing stable, so the name is
         # left out and a read of it stays `Top`.
+        #
+        # An initializer may read another constant, so the names are typed in
+        # dependency order: a name whose initializer reads a constant that is
+        # not typed yet waits for the next pass.  A cycle never makes progress
+        # and stays `Top`, which is the honest answer for it.
         private def constant_types(
           tree : Node,
           table : SymbolTable,
@@ -134,13 +139,45 @@ module Tartan
         ) : Hash(String, IR::Type)
           writes = Hash(String, Array(Node)).new
           collect_constants(tree, writes)
-          result = Hash(String, IR::Type).new
-          writes.each do |name, values|
-            next unless values.size == 1
-            translator = Translator.new(table, file, contracts, provider)
-            result[name] = translator.type_of(values.first, name)
+          single = Hash(String, Node).new
+          writes.each { |name, values| single[name] = values.first if values.size == 1 }
+          resolve_constants(single, table, file, contracts, provider)
+        end
+
+        private def resolve_constants(
+          single : Hash(String, Node),
+          table : SymbolTable,
+          file : String,
+          contracts : Contracts::Registry,
+          provider : String,
+        ) : Hash(String, IR::Type)
+          resolved = Hash(String, IR::Type).new
+          pending = single.keys
+          loop do
+            progressed = pending.any? { |name| resolve_constant(name, single, resolved, table, file, contracts, provider) }
+            pending = pending.reject { |name| resolved.has_key?(name) }
+            break if pending.empty? || !progressed
           end
-          result
+          resolved
+        end
+
+        # Types one constant, unless its initializer reads a constant this file
+        # assigns but has not resolved yet.  Returns whether it made progress.
+        private def resolve_constant(
+          name : String,
+          single : Hash(String, Node),
+          resolved : Hash(String, IR::Type),
+          table : SymbolTable,
+          file : String,
+          contracts : Contracts::Registry,
+          provider : String,
+        ) : Bool
+          translator = Translator.new(table, file, contracts, provider, constants: resolved)
+          type = translator.type_of(single[name], name)
+          return false if translator.unresolved_constants.any? { |read| single.has_key?(read) && !resolved.has_key?(read) }
+
+          resolved[name] = type
+          true
         end
 
         # Constant assignments anywhere but inside a method.  A method body is
