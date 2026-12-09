@@ -250,6 +250,23 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.body.static_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
   end
 
+  it "reports the signatures this file did not use" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "params": [], "return_type": "Int"},
+      {"owner": "Other", "method": "label", "params": [], "return_type": "String"}
+      JSON
+    # A document may describe several files, so an unused signature is news,
+    # not a failure.
+    translate_declared(source, entries).unused_declarations.map(&.symbol).should eq(["Other#label"])
+  end
+
+  it "reports no unused signature when every one was used" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = %({"owner": "Calc", "method": "label", "params": [], "return_type": "Int"})
+    translate_declared(source, entries).unused_declarations.should be_empty
+  end
+
   it "ignores a signature for a method the class does not define" do
     source = "class Calc\n  def label\n    1\n  end\nend"
     entries = %({"owner": "Other", "method": "label", "params": [], "return_type": "String"})

@@ -278,6 +278,7 @@ module Tartan
       input = options.input
       return ir_error(error, "missing input path") unless input
       result = translate_file(input, declarations(options.declarations))
+      report_unused_declarations(result, error)
       report_cutoffs(result.cutoffs, result.file_cutoffs, error)
       write_ir(result, options.output, output)
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
@@ -300,6 +301,8 @@ module Tartan
     # the body.
     private def self.declarations(path : String?) : Contracts::Declarations::Set?
       return unless path
+      # `-` reads the document from stdin, so a producer can pipe it in.
+      return Contracts::Declarations.from_json(STDIN.gets_to_end) if path == "-"
       Contracts::Declarations.load(path)
     end
 
@@ -329,6 +332,17 @@ module Tartan
         File.write(path, json + "\n")
       else
         output.puts json
+      end
+    end
+
+    # A declarations document may cover several files, so a signature this run
+    # did not use is a warning.  It never changes the verdict or the exit code.
+    private def self.report_unused_declarations(
+      result : Frontends::Syntax::Result,
+      error : IO,
+    ) : Nil
+      result.unused_declarations.each do |signature|
+        error.puts "tartan: warning: declaration for #{signature.symbol} was not used"
       end
     end
 
@@ -707,13 +721,13 @@ module Tartan
       input = options.input
       return verify_error(error, "missing input path") unless input
       return verify_error(error, "unknown format #{format}") unless format == "text" || format == "json"
-      verify_payload(input, options, output)
+      verify_payload(input, options, output, error)
     rescue ex
       verify_failure(ex, options.format, output)
     end
 
-    private def self.verify_payload(input : String, options : VerifyOptions, output : IO) : Int32
-      return verify_source(input, options, output) if input != "-" && source?(input)
+    private def self.verify_payload(input : String, options : VerifyOptions, output : IO, error : IO) : Int32
+      return verify_source(input, options, output, error) if input != "-" && source?(input)
       payload = input == "-" ? STDIN.gets_to_end : File.read(input)
       method = IR::Serializer.load_method(payload)
       # Emission runs before the toolchain lookup so an emitter limitation is
@@ -734,8 +748,9 @@ module Tartan
     # Every method of a source file, reported one report per method.  The exit
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
-    private def self.verify_source(path : String, options : VerifyOptions, output : IO) : Int32
+    private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO) : Int32
       result = translate_file(path, declarations(options.declarations))
+      report_unused_declarations(result, error)
       # The toolchain is looked up per method, so a refutable obligation is
       # reported without Lean and a file of cutoffs needs none at all.
       reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)

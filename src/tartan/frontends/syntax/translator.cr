@@ -32,10 +32,13 @@ module Tartan
           @symbol = ""
           @declared = nil.as(IR::Type?)
           @declaration = nil.as(Contracts::Declarations::Signature?)
+          @used_declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
         getter hypotheses : Array(IR::Hypothesis)
+        # The imported signature this method was proved against, if any.
+        getter used_declaration : Contracts::Declarations::Signature?
 
         def translate(node : DefNode, owner : String? = nil) : IR::Method
           @symbol = node.name
@@ -44,6 +47,7 @@ module Tartan
           body = node.body
           raise abstract_method(node) unless body
           @declaration = @declarations.try(&.lookup(owner, node.name, node.class_method?))
+          @used_declaration = @declaration
           @declared = node.return_type || declared_return(node)
           bind_params(node)
           expr = translate_expr(body)
