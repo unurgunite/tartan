@@ -22,6 +22,10 @@ private def top_type
   Tartan::IR::Type::Top.new
 end
 
+private def string_type
+  Tartan::IR::Type::StringTy.new
+end
+
 describe Tartan::Frontends::Ruby::Frontend do
   it "translates a method and infers its return type" do
     method = single_method("def label\n  1 + 2\nend")
@@ -200,16 +204,59 @@ describe Tartan::Frontends::Ruby::Frontend do
     translate_declared(source, entries).methods.first.return_type.should eq(int_type)
   end
 
-  it "records a cutoff when the declared signature cannot be bound" do
-    source = "class Calc\n  def label(value)\n    value\n  end\nend"
+  it "binds an optional parameter to its declared type" do
+    source = "class Calc\n  def bump(value, step = 1)\n    value + step\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "bump", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"},
+                  {"name": "step", "type": "Int", "kind": "optional"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    # A default is evaluated at call time, so inside the body the parameter
+    # already has its declared type.
+    method.params.map(&.type).should eq([int_type, int_type])
+    method.body.should be_a(Tartan::IR::Call)
+  end
+
+  it "binds a keyword parameter to its declared type" do
+    source = %(class Calc\n  def wrap(text, width: "80")\n    text\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "wrap", "class_method": false,
+       "params": [{"name": "text", "type": "String", "kind": "required"},
+                  {"name": "width", "type": "String", "kind": "keyword"}],
+       "return_type": "String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.params.map(&.type).should eq([string_type, string_type])
+    method.return_type.should eq(string_type)
+  end
+
+  it "records a cutoff when a rest parameter makes the signature unbindable" do
+    source = "class Calc\n  def label(*values)\n    values\n  end\nend"
     entries = <<-JSON
       {"owner": "Calc", "method": "label", "class_method": false,
-       "params": [{"name": "value", "type": "Int", "kind": "optional"}],
+       "params": [{"name": "values", "type": "Int", "kind": "rest"}],
        "return_type": "Int"}
       JSON
     result = translate_declared(source, entries)
     result.methods.should be_empty
     result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+  end
+
+  it "records a cutoff when the source and the signature disagree on arity" do
+    source = "class Calc\n  def bump(value, step)\n    value + step\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "bump", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    result = translate_declared(source, entries)
+    # A stale signature would otherwise line the declared list up against the
+    # wrong locals.
+    result.methods.should be_empty
+    result.cutoffs.first.message.should contain("1 parameters")
+    result.cutoffs.first.message.should contain("2")
   end
 
   it "matches a singleton method only through its class-method flag" do

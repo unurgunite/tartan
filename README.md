@@ -394,7 +394,8 @@ struct layouts.
 
 Ruby has no type annotations, so the frontend makes two different assumptions than the Crystal one:
 
-- A parameter with no declared type is `Top`. Nothing is assumed about it, and any call on it stays a cutoff.
+- A parameter with no declared type is `Top`. Nothing is assumed about it, and any call on it stays a cutoff. A
+  parameter type from a declarations file replaces that `Top`.
 - A method with no declared return type is proved against the type inferred from its body. That theorem is true by
   construction, so it finds nothing; it is what you get when nothing declared a type.
 
@@ -407,7 +408,8 @@ signature says `String` is then a refutation instead of a tautology. `--declarat
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
 - Modules and classes, walked for method definitions; `def self.foo` keeps the class-method flag.
-- Methods with required positional parameters only.
+- Methods with required, optional and keyword parameters. A rest or block parameter is a cutoff, because it changes
+  the calling convention the IR does not model.
 - Integer, float, string, symbol, boolean, and `nil` literals.
 - Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
 - `if` and `unless` with any condition. An `is_a?` or `nil?` test narrows the tested local in each branch; any other

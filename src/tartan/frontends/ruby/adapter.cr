@@ -143,27 +143,26 @@ module Tartan
           )
         end
 
-        # Only positional parameters are supported: a rest, keyword or block
-        # parameter changes the calling convention, which the IR does not model.
+        # A required, optional or keyword parameter can be bound from a declared
+        # type.  A rest, keyword-rest or block parameter changes the calling
+        # convention, which the IR does not model.
         private def parameter_problem(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::UnsupportedNode?
           return if node.nil?
-          return if node.fetch_nodes("optionals").empty? &&
-                    node.fetch_nodes("posts").empty? &&
-                    node.fetch_nodes("keywords").empty? &&
-                    node.node?("rest").nil? &&
-                    node.node?("keyword_rest").nil? &&
-                    node.node?("block").nil?
+          return if node.node?("rest").nil? && node.node?("keyword_rest").nil? && node.node?("block").nil?
           Syntax::UnsupportedNode.new(
             IR::CutoffReason::UnsupportedSyntax,
-            "only required positional parameters are supported",
+            "rest, keyword-rest and block parameters are not supported",
             span,
           )
         end
 
+        # Parameters in source order: requireds, optionals, posts, keywords.
         private def params_of(node : Serializer::Node?) : Array(Syntax::ParamNode)
           return [] of Syntax::ParamNode unless node
-          node.fetch_nodes("requireds").map do |param|
-            Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
+          %w[requireds optionals posts keywords].flat_map do |field|
+            node.fetch_nodes(field).map do |param|
+              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
+            end
           end
         end
 

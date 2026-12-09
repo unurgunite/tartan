@@ -79,16 +79,25 @@ module Tartan
           end
         end
 
-        # A signature with an optional, rest, keyword or block parameter
-        # describes a call the frontends cannot translate, so the method is a
-        # cutoff instead of being bound positionally and silently misaligned.
+        # A signature with a rest, keyword-rest or block parameter describes a
+        # call the frontends cannot translate, so the method is a cutoff instead
+        # of being bound positionally and silently misaligned.  A signature with
+        # a different number of parameters is stale, and binding it positionally
+        # would line the declared list up against the wrong locals.
         private def reject_unbindable_signature(node : DefNode) : Nil
           declaration = @declaration
           return unless declaration
-          return if declaration.bindable?
+          unless declaration.bindable?
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "declared signature of #{declaration.symbol} has rest, keyword-rest or block parameters",
+              node.span,
+            )
+          end
+          return if declaration.params.size == node.params.size
           raise Unsupported.new(
             IR::CutoffReason::UnsupportedSyntax,
-            "declared signature of #{declaration.symbol} has optional, rest, keyword or block parameters",
+            "declared signature of #{declaration.symbol} has #{declaration.params.size} parameters, the source has #{node.params.size}",
             node.span,
           )
         end
