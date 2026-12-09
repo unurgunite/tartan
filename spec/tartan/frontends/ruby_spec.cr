@@ -14,6 +14,10 @@ private def int_type
   Tartan::IR::Type::IntTy.new
 end
 
+private def string_type
+  Tartan::IR::Type::StringTy.new
+end
+
 private def top_type
   Tartan::IR::Type::Top.new
 end
@@ -173,6 +177,21 @@ describe Tartan::Frontends::Ruby::Frontend do
     # The goal is the promise, not the inference: the body still says Int.
     method.return_type.should eq(Tartan::IR::Type::StringTy.new)
     method.body.static_type.should eq(int_type)
+  end
+
+  it "keeps a branch whose condition is neither is_a? nor nil?" do
+    source = %(class Calc\n  def sign(value)\n    if value > 0\n      1\n    else\n      "neg"\n    end\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "sign", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "Int|String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    body = method.body.as(Tartan::IR::Branch)
+    # Nothing refines the local, so the branch is the union of both sides.
+    body.predicate.should eq(Tartan::IR::Predicate::Truthy)
+    body.test_type.should be_nil
+    method.body.static_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
   end
 
   it "ignores a signature for a method the class does not define" do

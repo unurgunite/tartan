@@ -441,6 +441,8 @@ module Tartan
           "is_a"
         when Predicate::IsNil
           "is_nil"
+        when Predicate::Truthy
+          "truthy"
         else
           raise ArgumentError.new("unknown predicate: #{predicate}")
         end
@@ -452,6 +454,8 @@ module Tartan
           Predicate::IsA
         when "is_nil"
           Predicate::IsNil
+        when "truthy"
+          Predicate::Truthy
         else
           raise ArgumentError.new("unknown predicate: #{token}")
         end
