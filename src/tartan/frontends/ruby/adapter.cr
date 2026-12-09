@@ -66,27 +66,37 @@ module Tartan
         # Nodes that bind or transfer control.
         private def statement(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
           case node.name
-          when "StatementsNode"         then sequence(node, span)
-          when "LocalVariableWriteNode" then convert_assign(node, span)
-          when "IfNode"                 then convert_if(node, span)
-          when "UnlessNode"             then convert_unless(node, span)
-          when "ReturnNode"             then convert_return(node, span)
+          when "StatementsNode"            then sequence(node, span)
+          when "LocalVariableWriteNode"    then convert_assign(node, span)
+          when "InstanceVariableWriteNode" then convert_ivar_write(node, span)
+          when "IfNode"                    then convert_if(node, span)
+          when "UnlessNode"                then convert_unless(node, span)
+          when "ReturnNode"                then convert_return(node, span)
           end
         end
 
         # Value-producing nodes.
         private def expression(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
           case node.name
-          when "CallNode"              then convert_call(node, span)
-          when "LocalVariableReadNode" then Syntax::VarNode.new(node.string?("name") || "", span)
-          when "ParenthesesNode"       then convert(node.fetch_node("body"))
-          when "IntegerNode"           then Syntax::LitNode.new(node.int?("value"), span)
-          when "FloatNode"             then Syntax::LitNode.new(node.float?("value"), span)
-          when "StringNode"            then Syntax::LitNode.new(node.string?("unescaped"), span)
-          when "SymbolNode"            then symbol(node, span)
-          when "TrueNode"              then Syntax::LitNode.new(true, span)
-          when "FalseNode"             then Syntax::LitNode.new(false, span)
-          when "NilNode"               then Syntax::LitNode.new(nil, span)
+          when "CallNode"                 then convert_call(node, span)
+          when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
+          when "InstanceVariableReadNode" then convert_ivar_read(node, span)
+          when "ParenthesesNode"          then convert(node.fetch_node("body"))
+          when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
+               "TrueNode", "FalseNode", "NilNode"
+            literal(node, span)
+          end
+        end
+
+        private def literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
+          case node.name
+          when "IntegerNode" then Syntax::LitNode.new(node.int?("value"), span)
+          when "FloatNode"   then Syntax::LitNode.new(node.float?("value"), span)
+          when "StringNode"  then Syntax::LitNode.new(node.string?("unescaped"), span)
+          when "SymbolNode"  then symbol(node, span)
+          when "TrueNode"    then Syntax::LitNode.new(true, span)
+          when "FalseNode"   then Syntax::LitNode.new(false, span)
+          when "NilNode"     then Syntax::LitNode.new(nil, span)
           end
         end
 
@@ -165,6 +175,18 @@ module Tartan
           node.fetch_nodes("requireds").map do |param|
             Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
           end
+        end
+
+        private def convert_ivar_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::IvarReadNode.new(node.string?("name") || "", span)
+        end
+
+        private def convert_ivar_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::IvarWriteNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
         end
 
         private def convert_call(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
