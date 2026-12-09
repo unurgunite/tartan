@@ -159,15 +159,20 @@ module Tartan
 
         private def translate_if(node : IfNode) : IR::Expr
           condition = node.cond
-          raise non_test_condition(node) unless condition.is_a?(IsANode)
+          return translate_test_if(node, condition) if condition.is_a?(IsANode)
+          translate_truthy_if(node, condition)
+        end
+
+        # `x.is_a?(C)` and `x.nil?` refine the tested local, so each branch
+        # knows a narrower type than the local had before the test.
+        private def translate_test_if(node : IfNode, condition : IsANode) : IR::Expr
           subject = translate_expr(condition.subject)
           saved = @locals.dup
           narrow(condition, negated: false)
           then_branch = translate_expr(node.then_node)
           @locals = saved.dup
           narrow(condition, negated: true)
-          else_node = node.else_node
-          else_branch = else_node ? translate_expr(else_node) : IR::Literal.new(nil)
+          else_branch = translate_else(node)
           @locals = saved
           IR::Branch.new(
             predicate(condition),
@@ -178,12 +183,27 @@ module Tartan
           ).with_span(node.span)
         end
 
-        private def non_test_condition(node : IfNode) : Unsupported
-          Unsupported.new(
-            IR::CutoffReason::UnsupportedSyntax,
-            "only is_a? and nil? conditions are supported",
-            node.span,
-          )
+        # Any other condition selects a branch but refines nothing, so the
+        # branch takes the union of both sides and assignments made inside a
+        # branch are rolled back because it may not run.
+        private def translate_truthy_if(node : IfNode, condition : Node) : IR::Expr
+          subject = translate_expr(condition)
+          saved = @locals.dup
+          then_branch = translate_expr(node.then_node)
+          @locals = saved.dup
+          else_branch = translate_else(node)
+          @locals = saved
+          IR::Branch.new(
+            IR::Predicate::Truthy,
+            subject,
+            then_branch,
+            else_branch,
+          ).with_span(node.span)
+        end
+
+        private def translate_else(node : IfNode) : IR::Expr
+          else_node = node.else_node
+          else_node ? translate_expr(else_node) : IR::Literal.new(nil)
         end
 
         # Refines the type of the tested local inside a branch.  The runtime

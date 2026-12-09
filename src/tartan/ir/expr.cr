@@ -8,6 +8,9 @@ module Tartan
     enum Predicate
       IsA
       IsNil
+      # Any other condition.  It selects a branch but refines no local, so the
+      # branch type is the union of both sides.
+      Truthy
 
       def to_lean : String
         case self
@@ -15,6 +18,8 @@ module Tartan
           "Tartan.IR.Predicate.IsA"
         when IsNil
           "Tartan.IR.Predicate.IsNil"
+        when Truthy
+          "Tartan.IR.Predicate.Truthy"
         end
       end
     end
