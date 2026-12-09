@@ -33,6 +33,10 @@ ANSI = /\e\[[0-9;]*m/
 def normalise_line(line)
   line = line.gsub(ANSI, "").gsub(/0x[0-9a-f]+/, "0xADDR")
   line = line.gsub(/Finished in .*$/, "Finished in TIME")
+  line = line.gsub(%r{[\d.]+ (?:tests|assertions)/s}, "RATE")
+  line = line.gsub(/\bpid \d+/, "pid PID")
+  line = line.gsub(/\d{4}-\d\d-\d\dT[\d:.]+/, "TIMESTAMP")
+  line = line.gsub(/#\d+/, "#PID")
   line = line.gsub(/\d+\.\d+ (?:seconds?|s)\b/, "TIME seconds")
   line = line.gsub(/\b(?:seed|SEED)[ =:]+\d+/, "seed SEED")
   line = line.gsub(%r{/[\w.\-]+(?:/[\w.\-]+)*\.rb:\d+}, "PATH.rb:LINE")
@@ -471,8 +475,11 @@ class SuitePilot
     nil
   end
 
+  # A suite may print bytes that are not valid UTF-8, and normalising a line
+  # with such bytes raises. Replacing them keeps the comparison running; two
+  # engines emitting the same bytes still compare equal.
   def read(path)
-    File.read(path)
+    File.read(path).scrub("?")
   rescue StandardError
     ""
   end
@@ -507,6 +514,7 @@ class SuitePilot
     text.lines.reverse_each do |line|
       return line.strip if line.match?(/^\d+ examples?, \d+ failures?/)
       return line.strip if line.match?(/^\d+ runs?, \d+ assertions?/)
+      return line.strip if line.match?(/^\d+ tests?, \d+ assertions?, \d+ failures?/)
     end
     "no summary"
   end
