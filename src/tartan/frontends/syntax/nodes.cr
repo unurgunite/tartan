@@ -71,6 +71,26 @@ module Tartan
         end
       end
 
+      # A read of `@name`.  The type comes from a write earlier in the same
+      # method, so a read with nothing written before it is `Top`.
+      class IvarReadNode < Node
+        getter name : String
+
+        def initialize(@name : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A write to `@name`.
+      class IvarWriteNode < Node
+        getter name : String
+        getter value : Node
+
+        def initialize(@name : String, @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       # Expressions evaluated in order.
       class SeqNode < Node
         getter nodes : Array(Node)
