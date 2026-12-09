@@ -1,26 +1,108 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 #
-# Run the same program under every engine of one Ruby version and compare what
-# the program observed: the class and value it produced, or the exception it
-# raised, or that the process died. A difference is a lead, not a verdict - the
-# point is to find where two engines disagree about one program.
+# Run the same thing under every engine of one Ruby version and compare what
+# came out. Two modes:
 #
-# Two things keep a green run meaningful:
+#   program mode  one program, compared by the class and value it produced, the
+#                 exception it raised, or the fact that the process died
+#   suite mode    an external command such as a test suite, compared by exit
+#                 status, the set of failing tests, and normalised output
+#
+# A difference is a lead, not a verdict. Two things keep a green run meaningful:
 #
 #   * Engines are grouped by version. Comparing 3.4 against 4.0 would mix JIT
 #     behaviour with release differences and call the result a finding.
-#   * Every run reports compiled_iseq_count. Without it, "the engines agree"
-#     may mean nothing more than "the JIT never compiled anything", and the
-#     comparison would be YARV against YARV.
+#   * Every program run reports compiled_iseq_count. Without it, "the engines
+#     agree" may mean nothing more than "the JIT never compiled anything", and
+#     the comparison would be YARV against YARV.
 #
-# Observations are normalised before comparison, because a raw inspect carries
-# object addresses and would differ between two runs of the same engine.
-require "open3"
+# Observations are normalised before comparison, because raw output carries
+# object addresses, timings and seeds that differ between two runs of the same
+# engine.
+require "digest"
 require "json"
+require "open3"
 require "optparse"
 require "tempfile"
 require "timeout"
+
+ANSI = /\e\[[0-9;]*m/
+
+# Remove what cannot be compared between two processes, keep what can.
+def normalise_line(line)
+  line = line.gsub(ANSI, "").gsub(/0x[0-9a-f]+/, "0xADDR")
+  line = line.gsub(/Finished in .*$/, "Finished in TIME")
+  line = line.gsub(/\d+\.\d+ (?:seconds?|s)\b/, "TIME seconds")
+  line = line.gsub(/\b(?:seed|SEED)[ =:]+\d+/, "seed SEED")
+  line = line.gsub(%r{/[\w.\-]+(?:/[\w.\-]+)*\.rb:\d+}, "PATH.rb:LINE")
+  # Temporary directories are per-run by construction.
+  line = line.gsub(%r{(?:/private)?/var/folders/\S+|/tmp/\S+}, "TMPPATH")
+  line = line.gsub(/\bd\d{8}-\d+-\w+/, "TMPDIR")
+  line.rstrip
+end
+
+def normalise_output(text)
+  text.lines.map { |line| normalise_line(line) }.join("\n")
+end
+
+# Group engines by Ruby version, because engines from different versions are
+# not comparable. A version without a binary is skipped, not failed.
+module Engines
+  module_function
+
+  def build(options, mode)
+    groups = []
+    collect("3.4", options[:ruby34], %w[yjit], mode) { |group| groups << group }
+    collect("4.0", options[:ruby40], %w[yjit zjit], mode) { |group| groups << group }
+    groups
+  end
+
+  def collect(label, bin, flags, mode)
+    return if bin.nil? || !File.executable?(bin)
+
+    engines = [engine("yarv-#{label}", bin, mode, nil)]
+    flags.each do |flag|
+      next unless supported?(bin, flag, mode)
+
+      engines << engine("#{flag}-#{label}", bin, mode, flag)
+    end
+    yield({ version: label, engines: engines })
+  end
+
+  def engine(name, bin, mode, flag)
+    # A suite spawns its own processes, so the engine is selected by an
+    # environment variable that every child inherits, not by a command flag.
+    return { name: name, bin: bin, env: flag ? { "RUBY_#{flag.upcase}_ENABLE" => "1" } : {} } if mode == :suite
+
+    flags = ["--disable-gems"]
+    if flag
+      flags << "--#{flag}"
+      threshold = "--#{flag}-call-threshold=2"
+      flags << threshold if supported?(bin, threshold, mode)
+    end
+    { name: name, bin: bin, flags: flags }
+  end
+
+  def supported?(bin, flag, mode)
+    return flag_supported?(bin, flag) if mode == :suite
+
+    _, _, status = Open3.capture3(bin, flag, "-e", "0")
+    status.success?
+  rescue StandardError
+    false
+  end
+
+  def flag_supported?(bin, flag)
+    const = flag.upcase
+    probe = "print((defined?(RubyVM::#{const}) && RubyVM::#{const}.respond_to?(:enabled?) && " \
+            "RubyVM::#{const}.enabled?) ? 'yes' : 'no')"
+    out, _, _ = Open3.capture3({ "RUBY_#{const}_ENABLE" => "1" }, bin, "-e", probe)
+    out.strip == "yes"
+  rescue StandardError
+    false
+  end
+end
 
 Observation = Struct.new(:engine, :exit_code, :signal, :timed_out, :ok,
                          :result_class, :result_inspect, :error_class,
@@ -90,7 +172,7 @@ CONTROLS = {
 class Pilot
   def initialize(options)
     @options = options
-    @groups = build_groups
+    @groups = Engines.build(options, :program)
   end
 
   def run
@@ -99,29 +181,52 @@ class Pilot
       return 2
     end
     cases = collect_cases
-    warn "engines: #{@groups.map { |g| "#{g[:version]}=#{g[:engines].map { |e| e[:name] }.join("/")}" }.join(" ")}"
+    warn "engines: #{describe}"
 
     findings = []
+    blind = []
     inactive = 0
     cases.each do |name, code|
       @groups.each do |group|
         observations = group[:engines].map { |engine| observe(engine, code) }
-        inactive += 1 if observations.none? { |o| o.compiled.to_i.positive? } && !control?(name)
+        # A control exists to disagree. Agreement there means the comparison is
+        # blind, which is a worse result than a finding: it makes every other
+        # case meaningless.
+        if control?(name)
+          # A control naming an engine that this version does not have cannot
+          # disagree, so it is skipped rather than reported blind.
+          next if group[:engines].none? { |engine| engine[:name].start_with?(control_engine(name)) }
+
+          blind << { case: name, version: group[:version], observations: observations } unless diverged?(observations)
+          next
+        end
+        inactive += 1 if observations.none? { |o| o.compiled.to_i.positive? }
         next unless diverged?(observations)
 
         findings << { case: name, version: group[:version], observations: observations }
         print_case(name, group[:version], observations, "[DIFF]") unless @options[:json]
       end
     end
+    blind.each { |b| print_case(b[:case], b[:version], b[:observations], "[BLIND]") unless @options[:json] }
 
-    report(cases.size, findings, inactive)
-    @options[:fail_on_diff] && !findings.empty? ? 1 : 0
+    report(cases.size, findings, inactive, blind)
+    return 1 if @options[:fail_on_diff] && !(findings.empty? && blind.empty?)
+
+    0
   end
 
   private
 
+  def describe
+    @groups.map { |g| "#{g[:version]}=#{g[:engines].map { |e| e[:name] }.join("/")}" }.join(" ")
+  end
+
   def control?(name)
     name.start_with?("control:")
+  end
+
+  def control_engine(name)
+    name.delete_prefix("control:").split("_").first
   end
 
   def diverged?(observations)
@@ -129,47 +234,20 @@ class Pilot
     observations.any? { |observation| observation.fingerprint != baseline.fingerprint }
   end
 
-  def report(total, findings, inactive)
+  def report(total, findings, inactive, blind)
     if @options[:json]
       puts JSON.pretty_generate(
         cases: total,
         engines: @groups.flat_map { |g| g[:engines].map { |e| e[:name] } },
         discrepancies: findings.map do |f|
           { case: f[:case], version: f[:version], results: f[:observations].map(&:to_h) }
-        end
+        end,
+        blind_controls: blind.map { |b| { case: b[:case], version: b[:version] } }
       )
       return
     end
-    puts "\ncases=#{total} groups=#{@groups.size} discrepancies=#{findings.size} runs_without_compilation=#{inactive}"
-  end
-
-  def build_groups
-    groups = []
-    version("3.4", @options[:ruby34], %w[yjit]) { |engines, bin| groups << { version: "3.4", engines: engines } }
-    version("4.0", @options[:ruby40], %w[yjit zjit]) { |engines, _| groups << { version: "4.0", engines: engines } }
-    groups
-  end
-
-  def version(label, bin, flags)
-    return if bin.nil? || !File.executable?(bin)
-
-    engines = [{ name: "yarv-#{label}", bin: bin, flags: %w[--disable-gems] }]
-    flags.each do |flag|
-      next unless supported?(bin, "--#{flag}")
-
-      engine_flags = ["--disable-gems", "--#{flag}"]
-      threshold = "--#{flag}-call-threshold=2"
-      engine_flags << threshold if supported?(bin, threshold)
-      engines << { name: "#{flag}-#{label}", bin: bin, flags: engine_flags }
-    end
-    yield engines, bin
-  end
-
-  def supported?(bin, flag)
-    _, _, status = Open3.capture3(bin, flag, "-e", "0")
-    status.success?
-  rescue StandardError
-    false
+    puts "\ncases=#{total} groups=#{@groups.size} discrepancies=#{findings.size} " \
+         "blind_controls=#{blind.size} runs_without_compilation=#{inactive}"
   end
 
   def collect_cases
@@ -189,11 +267,15 @@ class Pilot
     Tempfile.create(["jit_diff_", ".rb"]) do |file|
       file.write(format(WRAPPER, payload: code))
       file.flush
-      started = capture(engine, file.path)
-      return started if started.is_a?(Observation)
+      captured = capture(engine, file.path)
+      return captured if captured.is_a?(Observation)
 
-      out, err, status = started
-      parsed = (JSON.parse(out.lines.last.to_s) rescue nil)
+      out, err, status = captured
+      parsed = begin
+        JSON.parse(out.lines.last.to_s)
+      rescue StandardError
+        nil
+      end
       unless parsed
         return Observation.new(engine: engine[:name], exit_code: status&.exitstatus, signal: status&.termsig,
                                ok: false, error_class: "VM_CRASH_OR_NO_OUTPUT", stderr_tail: err.lines.last(6).join)
@@ -207,17 +289,13 @@ class Pilot
 
   # Returns the process output, or a TIMEOUT observation when it had to be cut.
   def capture(engine, path)
-    out = +""
-    err = +""
-    status = nil
     begin
       Timeout.timeout(@options[:timeout]) do
-        out, err, status = Open3.capture3(engine[:bin], *engine[:flags], path)
+        return Open3.capture3(engine[:bin], *engine[:flags], path)
       end
     rescue Timeout::Error
-      return Observation.new(engine: engine[:name], timed_out: true, ok: false, error_class: "TIMEOUT")
+      Observation.new(engine: engine[:name], timed_out: true, ok: false, error_class: "TIMEOUT")
     end
-    [out, err, status]
   end
 
   def print_case(name, version, observations, tag)
@@ -230,14 +308,198 @@ class Pilot
   end
 end
 
-options = { ruby34: nil, ruby40: nil, corpus_dir: nil, timeout: 5, json: false, fail_on_diff: false }
+SuiteRun = Struct.new(:engine, :exit_code, :timed_out, :failures, :counts,
+                      :output_digest, :output, :duration, keyword_init: true) do
+  def fingerprint
+    [timed_out, exit_code, failures.sort]
+  end
+
+  def summary
+    return "TIMEOUT after #{duration}" if timed_out
+
+    "exit=#{exit_code} #{counts} failures=#{failures.size} (#{duration})"
+  end
+end
+
+# Runs an external command such as a test suite under every engine of one
+# version and compares the pass/fail sets. A test that passes on YARV and fails
+# on YJIT is the finding this exists for.
+class SuitePilot
+  def initialize(options)
+    @options = options
+    @groups = Engines.build(options, :suite)
+    @outputs = {}
+  end
+
+  def run
+    if @groups.empty?
+      warn "no Ruby binary given: pass --ruby34 PATH and/or --ruby40 PATH"
+      return 2
+    end
+    warn "engines: #{@groups.map { |g| "#{g[:version]}=#{g[:engines].map { |e| e[:name] }.join("/")}" }.join(" ")}"
+    warn "command: #{@options[:suite_cmd]}#{" (in #{@options[:suite_dir]})" if @options[:suite_dir]}"
+
+    findings = []
+    notes = []
+    @groups.each do |group|
+      runs = group[:engines].map { |engine| run_suite(engine) }
+      problems, differences = compare(runs)
+      notes.concat(differences)
+      next if problems.empty? && differences.empty?
+
+      findings << { version: group[:version], runs: runs, problems: problems } unless problems.empty?
+      print_findings(group, runs, problems, differences) unless @options[:json]
+    end
+
+    report(findings, notes)
+    return 1 if @options[:fail_on_diff] && !findings.empty?
+    return 1 if @options[:strict_output] && !notes.empty?
+
+    0
+  end
+
+  private
+
+  def report(findings, notes)
+    if @options[:json]
+      puts JSON.pretty_generate(
+        command: @options[:suite_cmd],
+        notes: notes,
+        discrepancies: findings.map do |f|
+          {
+            version: f[:version],
+            problems: f[:problems],
+            runs: f[:runs].map { |r| r.to_h.slice(:engine, :exit_code, :timed_out, :failures, :counts, :duration) }
+          }
+        end
+      )
+      return
+    end
+    puts "\nsuite=#{@options[:suite_cmd]} groups=#{@groups.size} discrepancies=#{findings.size} " \
+         "output_notes=#{notes.size}"
+  end
+
+  # Behavioural divergence (a different verdict, a different failing set) and
+  # textual divergence (different log output) are separated on purpose: a suite
+  # that passes everywhere but logs a different path is not a bug, and letting
+  # that fail the gate would train everyone to ignore it.
+  def compare(runs)
+    baseline = runs.first
+    problems = []
+    notes = []
+    if runs.any? { |r| r.exit_code != baseline.exit_code }
+      problems << "status: #{baseline.engine}=#{baseline.exit_code} " \
+                  "#{runs[1..].map { |r| "#{r.engine}=#{r.exit_code}" }.join(" ")}"
+    end
+
+    added = runs[1..].flat_map { |run| (run.failures - baseline.failures).map { |f| "#{f} (#{run.engine})" } }
+    gone = runs[1..].flat_map { |run| (baseline.failures - run.failures).map { |f| "#{f} (#{run.engine})" } }
+    problems << "fails only on #{added.join(", ")}" unless added.empty?
+    problems << "passes only on #{gone.join(", ")}" unless gone.empty?
+    problems << "counts differ: #{runs.map { |r| "#{r.engine}=#{r.counts}" }.join(" ")}" if runs.any? { |r| r.counts != baseline.counts }
+
+    runs[1..].each do |run|
+      next if run.output_digest == baseline.output_digest
+
+      notes << "output differs (#{run.engine}): #{first_difference(baseline.engine, run.engine)}"
+    end
+    [problems, notes]
+  end
+
+  def first_difference(left_engine, right_engine)
+    left = @outputs[left_engine].to_s.lines
+    right = @outputs[right_engine].to_s.lines
+    index = left.each_index.find { |i| left[i] != right[i] }
+    return "one output is longer" if index.nil?
+
+    "#{left_engine}: #{left[index].to_s.strip[0, 120].inspect} " \
+      "#{right_engine}: #{right[index].to_s.strip[0, 120].inspect}"
+  end
+
+  def run_suite(engine)
+    env = engine[:env].merge("PATH" => "#{File.dirname(engine[:bin])}:#{ENV["PATH"]}")
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    out = +""
+    err = +""
+    status = nil
+    opts = {}
+    opts[:chdir] = @options[:suite_dir] if @options[:suite_dir]
+    begin
+      Timeout.timeout(@options[:suite_timeout]) do
+        out, err, status = Open3.capture3(env, @options[:suite_cmd], **opts)
+      end
+    rescue Timeout::Error
+      return SuiteRun.new(engine: engine[:name], timed_out: true, failures: [], duration: "timeout")
+    end
+    text = "#{out}\n#{err}"
+    normalised = normalise_output(text)
+    @outputs[engine[:name]] = normalised
+    # Failures are read from the raw text: normalising paths would erase the
+    # "spec/foo_spec.rb:12" identity this comparison is about.
+    SuiteRun.new(engine: engine[:name], exit_code: status.exitstatus, failures: failures_of(text),
+                 counts: counts_of(normalised), output_digest: Digest::SHA256.hexdigest(normalised),
+                 output: normalised, duration: format("%.1fs", Process.clock_gettime(Process::CLOCK_MONOTONIC) - started))
+  end
+
+  # Failing test identities, in the two shapes this repository and most Ruby
+  # projects produce: rspec's "rspec ./spec/foo_spec.rb:12" and minitest's
+  # numbered "Failure:" block naming Class#test.
+  def failures_of(text)
+    found = []
+    pending = false
+    text.each_line do |line|
+      if line.match?(/^\s*\d+\) (?:Failure|Error):/)
+        pending = true
+        next
+      end
+      if pending
+        if (match = line.match(/^\s*(\S+#\S+)\s*[\[(]/) || (match = line.match(/^\s*(\S+#\S+)\s*$/)))
+          found << match[1]
+          pending = false
+        elsif !line.strip.empty?
+          pending = false
+        end
+        next
+      end
+      found << Regexp.last_match(1) if (pattern = @options[:fail_pattern]) && line =~ pattern
+      found << Regexp.last_match(1) if line.match(/^rspec (\.\/\S+:\d+)/)
+    end
+    found.compact.uniq
+  end
+
+  def counts_of(text)
+    text.lines.reverse_each do |line|
+      return line.strip if line.match?(/^\d+ examples?, \d+ failures?/)
+      return line.strip if line.match?(/^\d+ runs?, \d+ assertions?/)
+    end
+    "no summary"
+  end
+
+  def print_findings(group, runs, problems, notes)
+    puts "\n[#{problems.empty? ? "NOTE" : "DIFF"}] #{@options[:suite_cmd]} (#{group[:version]})"
+    runs.each { |run| puts "  #{run.engine.ljust(10)} #{run.summary}" }
+    problems.each { |problem| puts "  -> #{problem}" }
+    notes.each { |note| puts "  .. #{note}" }
+  end
+end
+
+options = {
+  ruby34: nil, ruby40: nil, corpus_dir: nil, suite_cmd: nil, suite_dir: nil, fail_pattern: nil,
+  timeout: 5, suite_timeout: 900, json: false, fail_on_diff: false, strict_output: false
+}
 OptionParser.new do |opts|
-  opts.banner = "Usage: jit_diff_pilot.rb [--ruby34 PATH] [--ruby40 PATH] [--corpus-dir DIR]"
+  opts.banner = "Usage: jit_diff_pilot.rb (--corpus-dir DIR | --suite-cmd CMD) [--ruby34 PATH] [--ruby40 PATH]"
   opts.on("--ruby34 PATH", "Ruby 3.4 binary: YARV against YJIT") { |value| options[:ruby34] = value }
   opts.on("--ruby40 PATH", "Ruby 4.0 binary: YARV against YJIT and ZJIT") { |value| options[:ruby40] = value }
   opts.on("--corpus-dir DIR", "Directory of .rb programs to run") { |value| options[:corpus_dir] = value }
-  opts.on("--timeout SECONDS", Integer, "Per-run timeout (default 5)") { |value| options[:timeout] = value }
+  opts.on("--suite-cmd CMD", "Run CMD under every engine and compare pass/fail sets") { |value| options[:suite_cmd] = value }
+  opts.on("--suite-dir DIR", "Directory to run the suite in") { |value| options[:suite_dir] = value }
+  opts.on("--fail-pattern REGEX", "Extra regex naming a failing test") { |value| options[:fail_pattern] = Regexp.new(value) }
+  opts.on("--timeout SECONDS", Integer, "Per-program timeout (default 5)") { |value| options[:timeout] = value }
+  opts.on("--suite-timeout SECONDS", Integer, "Per-suite timeout (default 900)") { |value| options[:suite_timeout] = value }
   opts.on("--json", "Print a JSON report") { options[:json] = true }
   opts.on("--fail-on-diff", "Exit 1 when an engine disagrees") { options[:fail_on_diff] = true }
+  opts.on("--strict-output", "Exit 1 when only the output text differs") { options[:strict_output] = true }
 end.parse!
-exit Pilot.new(options).run
+
+exit((options[:suite_cmd] ? SuitePilot : Pilot).new(options).run)
