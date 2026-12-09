@@ -105,6 +105,10 @@ branch produced this obligation" when Lean only names a line of generated code.
 | `tartan.io_error` | The input path could not be read. | 2 |
 | `tartan.internal_error` | An unexpected failure. | 2 |
 
+`tartan.internal_error` is a bug in a frontend or the translator, not a property of the source. It aborts the whole file
+with exit code `2` instead of becoming a cutoff on one method: a cutoff says "the source is outside the supported
+subset", and reporting a TARTAN bug in that vocabulary would hide it among legitimate gaps.
+
 ## Exit codes
 
 - `0`: `proven`, or `conditional` without a strict flag.

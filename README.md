@@ -419,9 +419,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
 
-Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or block parameters, constant
-references, instance variables, `and`/`or`, `case`, `begin`/`rescue`, and every other node prism can produce. The reason
-is `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a proof.
+Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or block parameters, destructuring
+parameters like `def move((x, y))`, constant references, instance variables, `and`/`or`, `case`, `begin`/`rescue`, and
+every other node prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs
+instead of a proof.
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
