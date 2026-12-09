@@ -50,6 +50,7 @@ module Tartan
         --strict               Exit 3 when premises are left undischarged
         --deny-assumptions     Same as --strict
         --max-hypotheses N     Exit 3 when more than N premises stay open
+        --declarations PATH    Read declared signatures from PATH
         -h, --help             Show this help
 
       Use `-` as the input path to read the payload from stdin.  A `.cr` or
@@ -79,6 +80,7 @@ module Tartan
       property format : String = "text"
       property? strict = false
       property max_hypotheses : Int32?
+      property declarations : String?
     end
 
     IR_USAGE = <<-TEXT
@@ -89,6 +91,7 @@ module Tartan
 
       Options:
         -o PATH, --output PATH   Write the JSON to PATH instead of stdout
+        --declarations PATH      Read declared signatures from PATH
         -h, --help               Show this help
 
       Constructs outside the supported subset are reported on stderr as
@@ -100,6 +103,7 @@ module Tartan
     class IrOptions
       property input : String?
       property output : String?
+      property declarations : String?
     end
 
     COVERAGE_USAGE = <<-TEXT
@@ -118,6 +122,7 @@ module Tartan
         --max-refuted N              Fail when more than N methods are refuted
         --timeout SECONDS            Wall-clock cap for one Lean run (default: 120 for a
                                      file, 60 for a single method)
+        --declarations PATH          Read declared signatures from PATH
         -h, --help                   Show this help
 
       The report and the baseline are the same JSON document (schema 3), so
@@ -151,6 +156,7 @@ module Tartan
       property min_effective_ratio : Float64?
       property max_refuted : Int32?
       property timeout : Float64?
+      property declarations : String?
     end
 
     CERT_USAGE = <<-TEXT
@@ -224,28 +230,54 @@ module Tartan
       index = 0
       while index < args.size
         arg = args[index]
-        case arg
-        when "--help", "-h"
-          output.print IR_USAGE
-          return EXIT_OK
-        when "--output", "-o"
-          index += 1
-          return ir_error(error, "--output requires a value") if index >= args.size
-          options.output = args[index]
-        else
-          return ir_error(error, "unknown option #{arg}") if arg.starts_with?('-')
-          return ir_error(error, "expected one input path") if options.input
-          options.input = arg
-        end
-        index += 1
+        value = ir_option_value(arg, args, index)
+        code = parse_ir_option(arg, value, options, output, error)
+        return code if code
+        index += value ? 2 : 1
       end
       run_ir(options, output, error)
+    end
+
+    # Options that consume the following argument.
+    private def self.ir_option_value(arg : String, args : Array(String), index : Int32) : String?
+      return unless arg == "--output" || arg == "-o" || arg == "--declarations"
+      args[index + 1]?
+    end
+
+    private def self.parse_ir_option(
+      arg : String,
+      value : String?,
+      options : IrOptions,
+      output : IO,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--help", "-h"
+        output.print IR_USAGE
+        return EXIT_OK
+      when "--output", "-o"
+        return ir_error(error, "--output requires a value") unless value
+        options.output = value
+      when "--declarations"
+        return ir_error(error, "--declarations requires a value") unless value
+        options.declarations = value
+      else
+        return parse_ir_positional(arg, options, error)
+      end
+      nil
+    end
+
+    private def self.parse_ir_positional(arg : String, options : IrOptions, error : IO) : Int32?
+      return ir_error(error, "unknown option #{arg}") if arg.starts_with?('-')
+      return ir_error(error, "expected one input path") if options.input
+      options.input = arg
+      nil
     end
 
     private def self.run_ir(options : IrOptions, output : IO, error : IO) : Int32
       input = options.input
       return ir_error(error, "missing input path") unless input
-      result = translate_file(input)
+      result = translate_file(input, declarations(options.declarations))
       report_cutoffs(result.cutoffs, result.file_cutoffs, error)
       write_ir(result, options.output, output)
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
@@ -255,9 +287,20 @@ module Tartan
 
     # Picks the frontend from the file extension.  A source file is a source
     # file: the command names the path, not the language.
-    private def self.translate_file(path : String) : Frontends::Syntax::Result
-      return Frontends::Ruby::Frontend.translate_file(path) if path.ends_with?(".rb")
-      Frontends::Crystal::Frontend.translate_file(path)
+    private def self.translate_file(
+      path : String,
+      declarations : Contracts::Declarations::Set? = nil,
+    ) : Frontends::Syntax::Result
+      return Frontends::Ruby::Frontend.translate_file(path, declarations) if path.ends_with?(".rb")
+      Frontends::Crystal::Frontend.translate_file(path, declarations)
+    end
+
+    # Declared signatures are optional: without them a language with no
+    # annotations has nothing to prove against and every goal is inferred from
+    # the body.
+    private def self.declarations(path : String?) : Contracts::Declarations::Set?
+      return unless path
+      Contracts::Declarations.load(path)
     end
 
     # One message for every failure a source run can hit, so the rescue list
@@ -441,7 +484,7 @@ module Tartan
         when "--help", "-h"
           output.print COVERAGE_USAGE
           return EXIT_OK
-        when "--format", "--write-baseline", "--baseline", "--min-effective-ratio", "--max-refuted", "--timeout"
+        when "--format", "--write-baseline", "--baseline", "--min-effective-ratio", "--max-refuted", "--timeout", "--declarations"
           index += 1
           return coverage_error(error, "#{arg} requires a value") if index >= args.size
           code = coverage_option(arg, args[index], options, error)
@@ -469,6 +512,8 @@ module Tartan
         options.max_refuted = value.to_i? || coverage_number(error, arg, value)
       when "--timeout"
         options.timeout = value.to_f? || coverage_number(error, arg, value)
+      when "--declarations"
+        options.declarations = value
       end
       nil
     end
@@ -488,7 +533,7 @@ module Tartan
       files = expansion(options.inputs)
       return coverage_error(error, "no .cr files found") if files.empty?
 
-      report = coverage_report(files, lake, Coverage::Timeouts.of(options.timeout))
+      report = coverage_report(files, lake, Coverage::Timeouts.of(options.timeout), declarations(options.declarations))
 
       if path = options.write_baseline_path
         write_baseline(path, report, output)
@@ -502,14 +547,19 @@ module Tartan
     end
 
     # Translates and proves every file, then folds the verdicts into one report.
-    private def self.coverage_report(files : Array(String), lake : String, timeouts : Coverage::Timeouts) : Coverage::Report
+    private def self.coverage_report(
+      files : Array(String),
+      lake : String,
+      timeouts : Coverage::Timeouts,
+      declarations : Contracts::Declarations::Set? = nil,
+    ) : Coverage::Report
       entries = [] of Coverage::Entry
       events = [] of IR::CutoffEvent
       file_events = [] of IR::CutoffEvent
       verifier = Coverage::BatchVerifier.new(lake)
       files.each do |file|
         label = coverage_label(file)
-        result = translate_file(file)
+        result = translate_file(file, declarations)
         entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
         events.concat(result.cutoffs)
         file_events.concat(result.file_cutoffs)
@@ -599,7 +649,7 @@ module Tartan
 
     # Options that consume the following argument.
     private def self.verify_option_value(arg : String, args : Array(String), index : Int32) : String?
-      return unless arg == "--format" || arg == "--max-hypotheses"
+      return unless arg == "--format" || arg == "--max-hypotheses" || arg == "--declarations"
       args[index + 1]?
     end
 
@@ -616,7 +666,7 @@ module Tartan
         return EXIT_OK
       when "--strict", "--deny-assumptions"
         options.strict = true
-      when "--format", "--max-hypotheses"
+      when "--format", "--max-hypotheses", "--declarations"
         return parse_verify_value_option(arg, value, options, error)
       else
         return parse_verify_positional(arg, options, error)
@@ -633,6 +683,10 @@ module Tartan
       return verify_error(error, "#{arg} requires a value") unless value
       if arg == "--format"
         options.format = value
+        return
+      end
+      if arg == "--declarations"
+        options.declarations = value
         return
       end
       limit = value.to_i?
@@ -681,13 +735,10 @@ module Tartan
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO) : Int32
-      result = translate_file(path)
-      lake = Process.find_executable("lake")
-      # A file of cutoffs has nothing to compile, so it needs no toolchain.
-      if lake.nil? && !result.methods.empty?
-        return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
-      end
-      reports = lake ? verify_methods(result.methods, options, lake, output) : [] of Diagnostics::Report
+      result = translate_file(path, declarations(options.declarations))
+      # The toolchain is looked up per method, so a refutable obligation is
+      # reported without Lean and a file of cutoffs needs none at all.
+      reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)
       report_cutoffs(result.cutoffs, result.file_cutoffs, output)
       worst = reports.max_of?(&.exit_code)
       return worst if worst
@@ -697,7 +748,7 @@ module Tartan
     private def self.verify_methods(
       methods : Array(IR::Method),
       options : VerifyOptions,
-      lake : String,
+      lake : String?,
       output : IO,
     ) : Array(Diagnostics::Report)
       methods.compact_map do |method|
@@ -709,11 +760,11 @@ module Tartan
     private def self.verify_method(
       method : IR::Method,
       options : VerifyOptions,
-      lake : String,
+      lake : String?,
       output : IO,
     ) : Diagnostics::Report
       lean = Backends::Lean4::Emitter.new.emit(method)
-      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
+      report = lake ? Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean) : toolchain_report
       print_report(report, options.format, output)
       report
     rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
@@ -738,12 +789,21 @@ module Tartan
       diagnostic = Diagnostics::Diagnostic.new(
         "tartan.refuted_obligation",
         "error",
-        ex.message || "the inferred type is not below the declared type",
+        refutation_message(method, ex),
         method.span.try(&.file),
         method.span.try(&.start_line),
         method.span.try(&.start_column),
       )
       Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
+    end
+
+    # Two different primitive types are disjoint, so the message can name the
+    # reason instead of repeating the emitter's inability to prove it.
+    private def self.refutation_message(method : IR::Method, ex : Exception) : String
+      inferred = method.body.static_type.normalize.to_lean
+      declared = method.return_type.normalize.to_lean
+      return ex.message || "the inferred type is not below the declared type" if inferred == declared
+      "#{inferred} is not below #{declared}: they are different primitive types, which are disjoint"
     end
 
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
@@ -782,6 +842,12 @@ module Tartan
       return if open.zero?
       return if limit && open <= limit
       EXIT_UNPROVEN_ASSUMPTIONS
+    end
+
+    private def self.toolchain_report : Diagnostics::Report
+      Diagnostics::Report.new(
+        [Diagnostics::Diagnostic.new("tartan.toolchain_error", "error", "lake not found on PATH")],
+      )
     end
 
     private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32

@@ -1,0 +1,206 @@
+require "digest/sha256"
+require "json"
+
+require "../ir"
+require "./entry"
+require "./loader"
+
+module Tartan
+  module Contracts
+    # Declared method signatures, imported from an external type checker.
+    #
+    # TARTAN does not parse RBS or Sorbet.  A producer outside this repository
+    # turns those files into this document, and the frontend uses it as the
+    # declared type of a method.  Without it a language with no annotations has
+    # nothing to prove against: the goal would be the type inferred from the
+    # body, which is true by construction and finds nothing.
+    module Declarations
+      extend self
+
+      SCHEMA_VERSION = 1
+
+      # A parameter as the producer saw it.  Only `required` is bindable today,
+      # because the frontends do not translate optional, rest, keyword or block
+      # parameters; a signature that carries one makes the method a cutoff
+      # rather than a guess.
+      enum Kind
+        Required
+        Optional
+        Rest
+        Keyword
+        KeywordRest
+        Block
+
+        def self.from_token(token : String) : Kind
+          case token
+          when "required"     then Required
+          when "optional"     then Optional
+          when "rest"         then Rest
+          when "keyword"      then Keyword
+          when "keyword_rest" then KeywordRest
+          when "block"        then Block
+          else                     raise Error.new("unknown parameter kind #{token.inspect}")
+          end
+        end
+
+        def to_token : String
+          case self
+          in Required    then "required"
+          in Optional    then "optional"
+          in Rest        then "rest"
+          in Keyword     then "keyword"
+          in KeywordRest then "keyword_rest"
+          in Block       then "block"
+          end
+        end
+      end
+
+      # One declared parameter.
+      struct Parameter
+        getter name : String
+        getter type : IR::Type
+        getter kind : Kind
+
+        def initialize(@name : String, @type : IR::Type, @kind : Kind)
+        end
+
+        def canonical_json : String
+          %({"name":#{name.inspect},"type":#{type.to_lean.inspect},"kind":#{kind.to_token.inspect}})
+        end
+      end
+
+      # One declared method.
+      struct Signature
+        getter owner : String?
+        getter method : String
+        getter? class_method : Bool
+        getter params : Array(Parameter)
+        getter return_type : IR::Type
+
+        def initialize(
+          @owner : String?,
+          @method : String,
+          @class_method : Bool,
+          @params : Array(Parameter),
+          @return_type : IR::Type,
+        )
+        end
+
+        # The symbol the IR uses: `A#b` for an instance method, `A.b` for one
+        # defined on the singleton.
+        def symbol : String
+          return method unless owner
+          class_method? ? "#{owner}.#{method}" : "#{owner}##{method}"
+        end
+
+        # Whether every parameter can be bound to a local.  A signature with an
+        # optional or keyword parameter describes a call the frontends cannot
+        # translate, so the method becomes a cutoff.
+        def bindable? : Bool
+          params.all?(&.kind.required?)
+        end
+
+        def canonical_json : String
+          String.build do |io|
+            io << %({"owner":) << (owner ? owner.inspect : "null")
+            io << %(,"method":) << method.inspect
+            io << %(,"class_method":) << class_method?
+            io << %(,"params":[)
+            params.each_with_index do |param, index|
+              io << ", " if index.positive?
+              io << param.canonical_json
+            end
+            io << %(],"return_type":) << return_type.to_lean.inspect
+            io << '}'
+          end
+        end
+      end
+
+      # A declaration set loaded from one document.
+      class Set
+        getter source : String
+        getter source_version : String
+        getter signatures : Array(Signature)
+
+        def initialize(
+          @source : String,
+          @source_version : String,
+          @signatures : Array(Signature),
+        )
+        end
+
+        def lookup(owner : String?, method : String, class_method : Bool) : Signature?
+          @signatures.find do |signature|
+            signature.owner == owner && signature.method == method && signature.class_method? == class_method
+          end
+        end
+
+        # Digest over the canonically sorted set, so the document may list
+        # signatures in any order and still identify the same claims.
+        def digest : String
+          rendered = @signatures.map(&.canonical_json)
+          rendered.sort!
+          Digest::SHA256.hexdigest(rendered.join('\n'))
+        end
+
+        def size : Int32
+          @signatures.size
+        end
+      end
+
+      # One signature as it appears in JSON.
+      private struct RawSignature
+        include JSON::Serializable
+
+        getter owner : String?
+        getter method : String
+        getter? class_method : Bool = false
+        getter params : Array(RawParameter)
+        getter return_type : String
+      end
+
+      private struct RawParameter
+        include JSON::Serializable
+
+        getter name : String
+        getter type : String
+        getter kind : String = "required"
+      end
+
+      private struct Document
+        include JSON::Serializable
+
+        getter schema_version : Int32
+        getter source : String = "unknown"
+        getter source_version : String = "unknown"
+        getter methods : Array(RawSignature)
+      end
+
+      def load(path : String) : Set
+        from_json(File.read(path))
+      rescue ex : File::Error
+        raise Error.new("cannot read declarations #{path}: #{ex.message}")
+      end
+
+      def from_json(text : String) : Set
+        document = Document.from_json(text)
+        unless document.schema_version == SCHEMA_VERSION
+          raise Error.new("unsupported declarations schema #{document.schema_version}")
+        end
+        Set.new(document.source, document.source_version, document.methods.map { |raw| signature(raw) })
+      rescue ex : JSON::ParseException
+        raise Error.new("cannot parse declarations: #{ex.message}")
+      end
+
+      private def signature(raw : RawSignature) : Signature
+        Signature.new(
+          raw.owner,
+          raw.method,
+          raw.class_method?,
+          raw.params.map { |param| Parameter.new(param.name, TypeParser.parse(param.type), Kind.from_token(param.kind)) },
+          TypeParser.parse(raw.return_type),
+        )
+      end
+    end
+  end
+end

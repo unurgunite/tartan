@@ -137,3 +137,67 @@ describe Tartan::Frontends::Ruby::Frontend do
     span.start_column.should eq(3)
   end
 end
+
+private def declarations_for(entries : String) : Tartan::Contracts::Declarations::Set
+  Tartan::Contracts::Declarations.from_json(<<-JSON)
+    {"schema_version": 1, "source": "rbs", "source_version": "rbs 4.1.3", "methods": [#{entries}]}
+    JSON
+end
+
+private def translate_declared(source : String, entries : String) : Tartan::Frontends::Syntax::Result
+  Tartan::Frontends::Ruby::Frontend.translate(source, "sample.rb", declarations: declarations_for(entries))
+end
+
+describe Tartan::Frontends::Ruby::Frontend do
+  it "takes a parameter type from the declared signature" do
+    source = "class Calc\n  def bump(value)\n    value + 1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "bump", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.params.first.type.should eq(int_type)
+    method.return_type.should eq(int_type)
+    method.body.should be_a(Tartan::IR::Call)
+  end
+
+  it "proves against the declared return type instead of the body type" do
+    source = "class Calc\n  def label(value)\n    value + 1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    # The goal is the promise, not the inference: the body still says Int.
+    method.return_type.should eq(Tartan::IR::Type::StringTy.new)
+    method.body.static_type.should eq(int_type)
+  end
+
+  it "ignores a signature for a method the class does not define" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = %({"owner": "Other", "method": "label", "params": [], "return_type": "String"})
+    translate_declared(source, entries).methods.first.return_type.should eq(int_type)
+  end
+
+  it "records a cutoff when the declared signature cannot be bound" do
+    source = "class Calc\n  def label(value)\n    value\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "optional"}],
+       "return_type": "Int"}
+      JSON
+    result = translate_declared(source, entries)
+    result.methods.should be_empty
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+  end
+
+  it "matches a singleton method only through its class-method flag" do
+    source = "class Calc\n  def self.build\n    42\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "build", "class_method": true, "params": [], "return_type": "String"}
+      JSON
+    translate_declared(source, entries).methods.first.return_type.should eq(Tartan::IR::Type::StringTy.new)
+  end
+end
