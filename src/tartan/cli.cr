@@ -736,12 +736,9 @@ module Tartan
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO) : Int32
       result = translate_file(path, declarations(options.declarations))
-      lake = Process.find_executable("lake")
-      # A file of cutoffs has nothing to compile, so it needs no toolchain.
-      if lake.nil? && !result.methods.empty?
-        return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
-      end
-      reports = lake ? verify_methods(result.methods, options, lake, output) : [] of Diagnostics::Report
+      # The toolchain is looked up per method, so a refutable obligation is
+      # reported without Lean and a file of cutoffs needs none at all.
+      reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)
       report_cutoffs(result.cutoffs, result.file_cutoffs, output)
       worst = reports.max_of?(&.exit_code)
       return worst if worst
@@ -751,7 +748,7 @@ module Tartan
     private def self.verify_methods(
       methods : Array(IR::Method),
       options : VerifyOptions,
-      lake : String,
+      lake : String?,
       output : IO,
     ) : Array(Diagnostics::Report)
       methods.compact_map do |method|
@@ -763,11 +760,11 @@ module Tartan
     private def self.verify_method(
       method : IR::Method,
       options : VerifyOptions,
-      lake : String,
+      lake : String?,
       output : IO,
     ) : Diagnostics::Report
       lean = Backends::Lean4::Emitter.new.emit(method)
-      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
+      report = lake ? Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean) : toolchain_report
       print_report(report, options.format, output)
       report
     rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
@@ -845,6 +842,12 @@ module Tartan
       return if open.zero?
       return if limit && open <= limit
       EXIT_UNPROVEN_ASSUMPTIONS
+    end
+
+    private def self.toolchain_report : Diagnostics::Report
+      Diagnostics::Report.new(
+        [Diagnostics::Diagnostic.new("tartan.toolchain_error", "error", "lake not found on PATH")],
+      )
     end
 
     private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32
