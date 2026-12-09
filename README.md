@@ -455,6 +455,22 @@ mirrors that shape: it parses with prism, maps prism nodes onto the same neutral
 directly, so a Ruby file reaches a compiled Lean theorem. What Ruby still lacks is declared types, which arrive with
 RBS and Sorbet contracts.
 
+## JIT differential
+
+`scripts/jit_diff_pilot.rb` runs one program under every engine of one Ruby version and compares what the program
+observed: the class and value it produced, the exception it raised, or that the process died. A difference is a lead,
+not a verdict.
+
+```shell
+ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus/jit
+ruby scripts/jit_diff_pilot.rb --ruby40 ~/.rbenv/versions/4.0.3/bin/ruby --corpus-dir corpus/jit
+```
+
+Two rules keep a green run meaningful. Engines are grouped by version, because comparing 3.4 against 4.0 would mix JIT
+behaviour with release differences. Every run also reports `compiled_iseq_count`, because without it "the engines agree"
+may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so CI compares YARV
+against YJIT and ZJIT stays a local run.
+
 ## Development
 
 ```shell
