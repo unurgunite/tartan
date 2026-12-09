@@ -22,6 +22,10 @@ private def top_type
   Tartan::IR::Type::Top.new
 end
 
+private def nominal_type(name : String)
+  Tartan::IR::Type::Nominal.new(name)
+end
+
 private def string_type
   Tartan::IR::Type::StringTy.new
 end
@@ -226,6 +230,77 @@ describe Tartan::Frontends::Ruby::Frontend do
     method = single_method(source)
     method.return_type.should eq(top_type)
     method.hypotheses.should be_empty
+  end
+
+  it "types a collection literal constant by its class" do
+    source = <<-RUBY
+      class Registry
+        NAMES = ["a", "b"]
+        AGES = { "a" => 1 }
+
+        def names
+          NAMES
+        end
+
+        def ages
+          AGES
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    result.methods.map(&.return_type).should eq([nominal_type("Array"), nominal_type("Hash")])
+    result.methods.first.hypotheses.map(&.lean_prop)
+      .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" []))])
+  end
+
+  it "types a constant from another constant whatever the order" do
+    source = <<-RUBY
+      class Chain
+        FIRST = SECOND
+        SECOND = 5
+
+        def first
+          FIRST
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(int_type)
+    method.hypotheses.map(&.lean_prop).should eq([%(Tartan.ConstantValue "FIRST" (Tartan.Ty.intTy))])
+  end
+
+  it "leaves a cycle of constants unknown" do
+    source = <<-RUBY
+      class Loop
+        LEFT = RIGHT
+        RIGHT = LEFT
+
+        def left
+          LEFT
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(top_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "refuses a collection literal inside a method body and keeps the neighbours" do
+    result = translate_source(<<-RUBY)
+      class Mixed
+        def list
+          [1, 2]
+        end
+
+        def fine
+          7
+        end
+      end
+      RUBY
+    result.methods.map(&.name).should eq(["fine"])
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    result.cutoffs.first.symbol.should eq("list")
+    result.cutoffs.first.message.should contain("Array literals are not modelled")
   end
 
   it "takes a parameter type from the declared signature" do
