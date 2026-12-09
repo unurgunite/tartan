@@ -67,7 +67,12 @@ module Engines
 
     engines = [engine("yarv-#{label}", bin, mode, nil)]
     flags.each do |flag|
-      next unless supported?(bin, flag, mode)
+      unless supported?(bin, flag, mode)
+        # A silently missing engine would turn the whole comparison into an
+        # interpreter compared against itself, which looks exactly like a pass.
+        warn "engine #{flag} is not available on #{bin}; skipping it"
+        next
+      end
 
       engines << engine("#{flag}-#{label}", bin, mode, flag)
     end
@@ -91,7 +96,7 @@ module Engines
   def supported?(bin, flag, mode)
     return flag_supported?(bin, flag) if mode == :suite
 
-    _, _, status = Open3.capture3(bin, flag, "-e", "0")
+    _, _, status = Open3.capture3(bin, "--#{flag}", "-e", "0")
     status.success?
   rescue StandardError
     false
@@ -182,6 +187,13 @@ class Pilot
   def run
     if @groups.empty?
       warn "no Ruby binary given: pass --ruby34 PATH and/or --ruby40 PATH"
+      return 2
+    end
+    lonely = @groups.select { |group| group[:engines].size < 2 }
+    unless lonely.empty?
+      # One engine is not a comparison, and it fails in the direction that looks
+      # like success: every case agrees with itself.
+      warn "nothing to compare for #{lonely.map { |g| g[:version] }.join(", ")}: only one engine is available"
       return 2
     end
     cases = collect_cases

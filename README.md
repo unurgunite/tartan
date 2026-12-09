@@ -479,6 +479,9 @@ path is not a bug. Output goes to a file rather than a pipe and the suite runs i
 that leaves a daemon behind keeps an inherited pipe open and would hang a pipe-based reader forever. Leftover processes
 are reported and killed, so one engine cannot talk to the previous engine's server.
 
+A run with only one engine is refused rather than reported as a pass, because a single engine agrees with itself on
+every case.
+
 Two rules keep a green run meaningful. Engines are grouped by version, because comparing 3.4 against 4.0 would mix JIT
 behaviour with release differences. Every program run also reports `compiled_iseq_count`, because without it "the
 engines agree" may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so CI
