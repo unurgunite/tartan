@@ -740,7 +740,9 @@ module Tartan
       # reported without Lean and a file of cutoffs needs none at all.
       reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)
       report_cutoffs(result.cutoffs, result.file_cutoffs, output)
-      worst = reports.max_of?(&.exit_code)
+      # A source run answers to the same strict policy as an IR payload, which
+      # the report's own exit code does not carry.
+      worst = reports.max_of? { |report| strict_exit(report, options) || report.exit_code }
       return worst if worst
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
     end

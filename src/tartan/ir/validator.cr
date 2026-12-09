@@ -126,6 +126,8 @@ module Tartan
           check_name(expr.name, "ivar")
         when IvarWrite
           check_name(expr.name, "ivar")
+        when ConstantRead
+          check_name(expr.name, "constant")
         end
       end
 

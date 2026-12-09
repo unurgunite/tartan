@@ -20,6 +20,7 @@ module Tartan
           @provider : String = "crystal",
           @untyped_params : Bool = false,
           @declarations : Contracts::Declarations::Set? = nil,
+          @constants : Hash(String, IR::Type) = {} of String => IR::Type,
         )
           @locals = Hash(String, IR::Type).new
           # Instance variables written by this method, so a write followed by a
@@ -51,6 +52,15 @@ module Tartan
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
             owner, node.class_method?,
           )
+        end
+
+        # Types a file-level constant initializer.  A value the translator
+        # cannot type leaves the constant unknown instead of failing the file.
+        def type_of(node : Node, symbol : String) : IR::Type
+          @symbol = symbol
+          translate_expr(node).static_type.normalize
+        rescue Unsupported | InternalError
+          IR::Type::Top.new
         end
 
         # An annotation wins over an imported signature, because the source is
@@ -127,14 +137,16 @@ module Tartan
 
         private def translate_expr(node : Node) : IR::Expr
           case node
-          when SeqNode       then translate_seq(node)
-          when IvarReadNode  then translate_ivar_read(node)
-          when IvarWriteNode then translate_ivar_write(node)
-          when IfNode        then translate_if(node)
-          when IsANode       then translate_test(node)
-          when AssignNode    then translate_assign(node)
-          when CallNode      then translate_call(node)
-          else                    translate_leaf(node)
+          when SeqNode           then translate_seq(node)
+          when IvarReadNode      then translate_ivar_read(node)
+          when IvarWriteNode     then translate_ivar_write(node)
+          when ConstantReadNode  then translate_constant_read(node)
+          when ConstantWriteNode then raise constant_inside_method(node)
+          when IfNode            then translate_if(node)
+          when IsANode           then translate_test(node)
+          when AssignNode        then translate_assign(node)
+          when CallNode          then translate_call(node)
+          else                        translate_leaf(node)
           end
         end
 
@@ -279,6 +291,33 @@ module Tartan
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr
           IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new).with_span(node.span)
+        end
+
+        # A constant written at file level has one value, so its type is known.
+        # That the value survives until the read is not proved here: it becomes
+        # a named premise of the generated theorem instead of a silent guess.
+        private def translate_constant_read(node : ConstantReadNode) : IR::Expr
+          type = @constants[node.name]?
+          return IR::ConstantRead.new(node.name, IR::Type::Top.new).with_span(node.span) unless type
+          premise(type, node.name)
+          IR::ConstantRead.new(node.name, type.normalize).with_span(node.span)
+        end
+
+        private def premise(type : IR::Type, name : String) : Nil
+          proposition = %(Tartan.ConstantValue #{name.inspect} (#{type.normalize.to_lean}))
+          return if @hypotheses.any? { |hypothesis| hypothesis.lean_prop == proposition }
+          contract = "constant #{name} -> #{type.normalize.to_lean}"
+          @hypotheses << IR::Hypothesis.new(@provider, name, contract, proposition)
+        end
+
+        # A constant assigned inside a method is a reassignment: the file-level
+        # value is not what the read sees, so the method stays a cutoff.
+        private def constant_inside_method(node : ConstantWriteNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "constant #{node.name} is assigned inside a method",
+            node.span,
+          )
         end
 
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr

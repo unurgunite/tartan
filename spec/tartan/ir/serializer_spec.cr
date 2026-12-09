@@ -23,6 +23,7 @@ describe Tartan::IR::Serializer do
       Tartan::IR::RespondsTo.new(Tartan::IR::Var.new("x", int), "to_s"),
       Tartan::IR::IvarRead.new("@value", int),
       Tartan::IR::IvarWrite.new("@value", Tartan::IR::Literal.new(1)),
+      Tartan::IR::ConstantRead.new("MAX_SIZE", int),
       Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom")),
       Tartan::IR::Rescue.new(
         Tartan::IR::Literal.new(1),

@@ -194,6 +194,40 @@ describe Tartan::Frontends::Ruby::Frontend do
     last.static_type.should eq(top_type)
   end
 
+  it "types a constant the file assigns once and records why" do
+    source = <<-RUBY
+      class Limits
+        MAX_SIZE = 10
+
+        def cap
+          MAX_SIZE
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(int_type)
+    method.body.as(Tartan::IR::ConstantRead).static_type.should eq(int_type)
+    # The value holding at runtime is not proved from the source, so it is a
+    # named premise rather than a silent assumption.
+    method.hypotheses.map(&.lean_prop).should eq([%(Tartan.ConstantValue "MAX_SIZE" (Tartan.Ty.intTy))])
+  end
+
+  it "leaves a constant the file assigns twice unknown" do
+    source = <<-RUBY
+      class Limits
+        TWICE = 1
+        TWICE = 2
+
+        def amb
+          TWICE
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(top_type)
+    method.hypotheses.should be_empty
+  end
+
   it "takes a parameter type from the declared signature" do
     source = "class Calc\n  def bump(value)\n    value + 1\n  end\nend"
     entries = <<-JSON
