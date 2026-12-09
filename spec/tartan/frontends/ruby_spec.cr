@@ -176,6 +176,24 @@ private def translate_declared(source : String, entries : String) : Tartan::Fron
 end
 
 describe Tartan::Frontends::Ruby::Frontend do
+  it "types an instance variable written earlier in the same method" do
+    method = single_method("class Counter\n  def start\n    @count = 1\n    @count + 1\n  end\nend")
+    method.return_type.should eq(int_type)
+    method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::IvarWrite).name.should eq("@count")
+  end
+
+  it "leaves a read with no preceding write at Top" do
+    method = single_method("class Counter\n  def peek\n    @count\n  end\nend")
+    # Nothing in this method says what the instance variable holds.
+    method.body.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "forgets a write when a call that may mutate intervenes" do
+    method = single_method("class Counter\n  def bump(value)\n    @count = 1\n    value.frob\n    @count\n  end\nend")
+    last = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::IvarRead)
+    last.static_type.should eq(top_type)
+  end
+
   it "takes a parameter type from the declared signature" do
     source = "class Calc\n  def bump(value)\n    value + 1\n  end\nend"
     entries = <<-JSON
