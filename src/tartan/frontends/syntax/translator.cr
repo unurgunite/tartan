@@ -19,6 +19,7 @@ module Tartan
           @contracts : Contracts::Registry = Contracts.default,
           @provider : String = "crystal",
           @untyped_params : Bool = false,
+          @declarations : Contracts::Declarations::Set? = nil,
         )
           @locals = Hash(String, IR::Type).new
           @cutoffs = [] of IR::CutoffEvent
@@ -26,6 +27,7 @@ module Tartan
           @parameters = [] of IR::Parameter
           @symbol = ""
           @declared = nil.as(IR::Type?)
+          @declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
@@ -37,14 +39,23 @@ module Tartan
           raise_problem(problem) if problem
           body = node.body
           raise abstract_method(node) unless body
-          @declared = node.return_type
+          @declaration = @declarations.try(&.lookup(owner, node.name, node.class_method?))
+          @declared = node.return_type || declared_return(node)
           bind_params(node)
           expr = translate_expr(body)
-          declared = node.return_type || expr.static_type.normalize
+          declared = @declared || expr.static_type.normalize
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
             owner, node.class_method?,
           )
+        end
+
+        # An annotation wins over an imported signature, because the source is
+        # closer to the code than the file that described it.
+        private def declared_return(node : DefNode) : IR::Type?
+          return unless @declaration
+          return unless @declaration.try(&.bindable?)
+          @declaration.try(&.return_type)
         end
 
         private def abstract_method(node : DefNode) : Unsupported
@@ -60,11 +71,30 @@ module Tartan
         end
 
         private def bind_params(node : DefNode) : Nil
-          node.params.each do |param|
-            type = param.type || untyped_param(param)
+          reject_unbindable_signature(node)
+          node.params.each_with_index do |param, index|
+            type = param.type || declared_param(index) || untyped_param(param)
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
           end
+        end
+
+        # A signature with an optional, rest, keyword or block parameter
+        # describes a call the frontends cannot translate, so the method is a
+        # cutoff instead of being bound positionally and silently misaligned.
+        private def reject_unbindable_signature(node : DefNode) : Nil
+          declaration = @declaration
+          return unless declaration
+          return if declaration.bindable?
+          raise Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "declared signature of #{declaration.symbol} has optional, rest, keyword or block parameters",
+            node.span,
+          )
+        end
+
+        private def declared_param(index : Int32) : IR::Type?
+          @declaration.try(&.params[index]?).try(&.type)
         end
 
         # A language without annotations (Ruby) cannot declare a parameter

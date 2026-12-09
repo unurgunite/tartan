@@ -107,3 +107,50 @@ describe "tartan ir on Ruby" do
     end
   end
 end
+
+private def with_declarations(entries : String, &)
+  dir = File.join(Dir.tempdir, "tartan-decl-#{Process.pid}-#{Random.rand(1_000_000)}")
+  path = File.join(dir, "signatures.json")
+  Dir.mkdir(dir)
+  File.write(path, %({"schema_version":1,"source":"rbs","source_version":"rbs 4.1.3","methods":[#{entries}]}))
+  yield path
+ensure
+  File.delete(path) if path && File.exists?(path)
+  Dir.delete(dir) if dir && Dir.exists?(dir)
+end
+
+describe "tartan ir --declarations" do
+  source = "class Calc\n  def bump(value)\n    value + 1\n  end\nend"
+  entries = <<-JSON
+    {"owner":"Calc","method":"bump","class_method":false,
+     "params":[{"name":"value","type":"Int","kind":"required"}],"return_type":"String"}
+    JSON
+
+  it "binds the declared parameter and return types" do
+    with_ir_ruby_source(source) do |path|
+      with_declarations(entries) do |declarations|
+        code, output, error = run_ir_cli([path, "--declarations", declarations])
+
+        code.should eq(0)
+        error.should be_empty
+        output.should contain(%("params":[{"name":"value","type":{"kind":"int"}}]))
+        output.should contain(%("return_type":{"kind":"string"}))
+      end
+    end
+  end
+
+  it "stops on a declarations file that does not load" do
+    with_ir_ruby_source(source) do |path|
+      code, _output, error = run_ir_cli([path, "--declarations", "/nonexistent/signatures.json"])
+
+      code.should eq(2)
+      error.should contain("cannot read declarations")
+    end
+  end
+
+  it "requires a value" do
+    code, _output, error = run_ir_cli(["sample.rb", "--declarations"])
+    code.should eq(2)
+    error.should contain("--declarations requires a value")
+  end
+end

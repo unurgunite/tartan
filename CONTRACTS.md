@@ -3,6 +3,10 @@
 The frontend does not hardcode method result types. Every stdlib method it resolves comes from a declarative manifest,
 so the trusted path holds data rather than heuristics and the digest of that data enters the certificate identity.
 
+The same document format also carries *declared* signatures, imported from a type checker that ran elsewhere. That is a
+second input and a different question: a stdlib manifest says what `String#upcase` returns, while a declarations file
+says what `Foo#bar` promised to return. Both are described here because they share the type language.
+
 ## Layout
 
 ```
@@ -65,18 +69,69 @@ so the second and third locations both work. A missing or malformed manifest is 
 Entries must be sorted by receiver, then method, then arity. The registry sorts before hashing anyway, so an unsorted
 file still produces the same `contracts_sha256`, but a sorted file diffs cleanly.
 
+## Declared signatures
+
+A file passed with `--declarations PATH` supplies the declared types of the methods under test. TARTAN does not parse
+RBS or Sorbet: a producer outside this repository turns those files into this document. Without it, a language with no
+annotations has nothing to prove against, and the goal becomes the type inferred from the body, which is true by
+construction.
+
+```json
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "rbs 4.1.3",
+  "methods": [
+    {
+      "owner": "Calc",
+      "method": "bump",
+      "class_method": false,
+      "params": [{ "name": "value", "type": "Int", "kind": "required" }],
+      "return_type": "Int"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `owner` | Enclosing module or class, nested as `Outer::Inner`. `null` for a top-level method. |
+| `method` | Method name. |
+| `class_method` | `true` for a method defined on the singleton, matching the IR's own field. |
+| `params[].name` | Parameter name, which must match the source for the binding to line up. |
+| `params[].type` | Declared parameter type. |
+| `params[].kind` | `required`, `optional`, `rest`, `keyword`, `keyword_rest` or `block`. |
+| `return_type` | Declared result type. This becomes the theorem goal. |
+| `source` | Where the claims came from, such as `rbs` or `sorbet`. |
+| `source_version` | Version of the producer, so a reader can tell which claim it was. |
+
+A signature is matched by owner, name and the class-method flag, so `Calc#bump` and `Calc.bump` are different
+declarations. An annotation in the source wins over an imported signature, because the source is closer to the code.
+
+Only `required` parameters are bound. A signature that carries an optional, rest, keyword or block parameter describes
+a call the frontends do not translate, so the method becomes a cutoff instead of being bound positionally and silently
+misaligned. `--declarations` is accepted by `tartan ir`, `tartan verify` and `tartan coverage`.
+
+Declarations are matched against the source, so a stale file is not an error: a signature for a method the class does
+not define is simply unused, and a method with no signature keeps the weaker treatment.
+
 ## Type language
 
 The result type is a small language, not a general expression:
 
-- Primitives: `Int`, `Float`, `String`, `Bool`, `Symbol`, `Nil`.
+- Primitives: `Int`, `Float`, `String`, `Bool`, `Symbol`, `Nil`, plus the spellings `bool` and `nil`.
 - Unions joined with `|`, for example `String | Nil`.
+- A nilable suffix, so `String?` is `String | Nil`.
 - Generics written with parentheses, for example `Array(Int)`.
+- Tuples written as `Tuple(Int, String)`, split on commas at the top level only.
+- `untyped`, `void` and `self` all become `Top`: none of them promises a type the body has to satisfy, so claiming
+  anything more would be a false obligation.
 - Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.
 
 The grammar has no escaping and no nesting beyond parentheses, so a manifest cannot express anything the IR cannot hold.
 A misspelled primitive is the sharp edge: `Intt` parses as a nominal type named `Intt` rather than failing, so the entry
-has to be read as written.
+has to be read as written. `tartan ir` printing the type is how such a typo is caught, which is one reason the IR is
+the artifact worth reading when a verdict surprises you.
 
 ## Trust levels
 

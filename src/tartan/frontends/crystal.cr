@@ -18,16 +18,17 @@ module Tartan
       module Frontend
         extend self
 
-        def translate_file(path : String) : Result
-          translate(File.read(path), path)
+        def translate_file(path : String, declarations : Contracts::Declarations::Set? = nil) : Result
+          translate(File.read(path), path, declarations: declarations)
         end
 
         def translate(
           source : String,
           file : String,
           contracts : Contracts::Registry = Contracts.default,
+          declarations : Contracts::Declarations::Set? = nil,
         ) : Result
-          Syntax::Frontend.translate(Adapter.parse(source, file), file, contracts)
+          Syntax::Frontend.translate(Adapter.parse(source, file), file, contracts, declarations: declarations)
         end
       end
     end
