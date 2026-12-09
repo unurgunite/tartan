@@ -251,6 +251,25 @@ jobs:
         continue-on-error: true
         run: ./bin/tartan coverage src
 
+  jit-diff:
+    name: JIT differential
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+
+      # YARV against YJIT on a corpus of programs that provoke guards. Seconds
+      # to run and deterministic, so it may hold up a merge. ZJIT is not in the
+      # Linux builds of Ruby 4.0 yet, so it stays a local run:
+      #   ruby scripts/jit_diff_pilot.rb --ruby40 PATH --corpus-dir corpus/jit
+      - name: Compare engines
+        run: ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+
   versions:
     name: Versions
     runs-on: ubuntu-latest
@@ -291,6 +310,7 @@ jobs:
       - lean
       - corpus
       - coverage
+      - jit-diff
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -300,4 +320,5 @@ jobs:
           test "${{ needs.lean.result }}" = "success"
           test "${{ needs.corpus.result }}" = "success"
           test "${{ needs.coverage.result }}" = "success"
+          test "${{ needs.jit-diff.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"
