@@ -125,6 +125,25 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.first.symbol.should eq("each_one")
   end
 
+  it "records a cutoff for a destructuring parameter and keeps the neighbours" do
+    source = <<-RUBY
+      class Points
+        def move((x, y))
+          x
+        end
+
+        def fine
+          1 + 2
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    # The parameter has no name of its own, so the body would read a local the
+    # binder never created.  That is unsupported, not a frontend bug.
+    result.methods.map(&.name).should eq(["fine"])
+    result.cutoffs.map(&.message).should eq(["destructuring parameters are not supported"])
+  end
+
   it "records a cutoff for a rest parameter" do
     result = translate_source("def label(*args)\n  1\nend")
     result.methods.should be_empty

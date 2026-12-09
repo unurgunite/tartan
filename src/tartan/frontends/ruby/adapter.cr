@@ -148,10 +148,29 @@ module Tartan
         # convention, which the IR does not model.
         private def parameter_problem(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::UnsupportedNode?
           return if node.nil?
+          return destructuring_parameters(span) if destructuring?(node)
           return if node.node?("rest").nil? && node.node?("keyword_rest").nil? && node.node?("block").nil?
           Syntax::UnsupportedNode.new(
             IR::CutoffReason::UnsupportedSyntax,
             "rest, keyword-rest and block parameters are not supported",
+            span,
+          )
+        end
+
+        # A destructuring parameter has no name of its own: `def f((a, b))`
+        # binds `a` and `b` to parts of one argument, which the IR does not
+        # model.  Binding it as an unnamed parameter loses the names the body
+        # reads, so the method is a cutoff instead.
+        private def destructuring?(node : Serializer::Node) : Bool
+          %w[requireds optionals posts keywords].any? do |field|
+            node.fetch_nodes(field).any? { |param| param.string?("name").nil? }
+          end
+        end
+
+        private def destructuring_parameters(span : IR::SourceSpan?) : Syntax::UnsupportedNode
+          Syntax::UnsupportedNode.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "destructuring parameters are not supported",
             span,
           )
         end
