@@ -69,6 +69,7 @@ module Tartan
           when "StatementsNode"            then sequence(node, span)
           when "LocalVariableWriteNode"    then convert_assign(node, span)
           when "InstanceVariableWriteNode" then convert_ivar_write(node, span)
+          when "ConstantWriteNode"         then convert_constant_write(node, span)
           when "IfNode"                    then convert_if(node, span)
           when "UnlessNode"                then convert_unless(node, span)
           when "ReturnNode"                then convert_return(node, span)
@@ -81,6 +82,7 @@ module Tartan
           when "CallNode"                 then convert_call(node, span)
           when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
+          when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
           when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
                "TrueNode", "FalseNode", "NilNode"
@@ -175,6 +177,14 @@ module Tartan
           node.fetch_nodes("requireds").map do |param|
             Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
           end
+        end
+
+        private def convert_constant_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::ConstantWriteNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
         end
 
         private def convert_ivar_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node

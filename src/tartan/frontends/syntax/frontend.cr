@@ -56,8 +56,9 @@ module Tartan
           each_def(tree, defs, file_cutoffs)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
+          constants = constant_types(tree, table, file, contracts, provider)
           defs.each do |node, owner|
-            translate_def(node, owner, table, file, contracts, provider, untyped_params, declarations, methods, cutoffs)
+            translate_def(node, owner, table, file, contracts, provider, untyped_params, declarations, constants, methods, cutoffs)
           end
           Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size)
         end
@@ -71,14 +72,51 @@ module Tartan
           provider : String,
           untyped_params : Bool,
           declarations : Contracts::Declarations::Set?,
+          constants : Hash(String, IR::Type),
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
         ) : Nil
-          translator = Translator.new(table, file, contracts, provider, untyped_params, declarations)
+          translator = Translator.new(table, file, contracts, provider, untyped_params, declarations, constants)
           methods << translator.translate(node, owner)
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
         rescue ex : Unsupported
           cutoffs << IR::CutoffEvent.new(ex.reason, node.name, ex.detail, ex.span || node.span)
+        end
+
+        # The type of every constant the file assigns exactly once, keyed by
+        # name.  Two assignments of one name say nothing stable, so the name is
+        # left out and a read of it stays `Top`.
+        private def constant_types(
+          tree : Node,
+          table : SymbolTable,
+          file : String,
+          contracts : Contracts::Registry,
+          provider : String,
+        ) : Hash(String, IR::Type)
+          writes = Hash(String, Array(Node)).new
+          collect_constants(tree, writes)
+          result = Hash(String, IR::Type).new
+          writes.each do |name, values|
+            next unless values.size == 1
+            translator = Translator.new(table, file, contracts, provider)
+            result[name] = translator.type_of(values.first, name)
+          end
+          result
+        end
+
+        # Constant assignments anywhere but inside a method.  A method body is
+        # walked by the translator, which refuses a constant assignment there.
+        private def collect_constants(node : Node?, writes : Hash(String, Array(Node))) : Nil
+          case node
+          when Nil, DefNode
+            nil
+          when ModuleNode, ClassNode
+            collect_constants(node.body, writes)
+          when SeqNode
+            node.nodes.each { |child| collect_constants(child, writes) }
+          when ConstantWriteNode
+            (writes[node.name] ||= [] of Node) << node.value
+          end
         end
 
         private def contracted(defs : Array(Tuple(DefNode, String?))) : Int32
