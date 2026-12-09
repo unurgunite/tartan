@@ -309,7 +309,7 @@ class Pilot
 end
 
 SuiteRun = Struct.new(:engine, :exit_code, :timed_out, :failures, :counts,
-                      :output_digest, :output, :duration, keyword_init: true) do
+                      :output_digest, :output, :duration, :leftovers, keyword_init: true) do
   def fingerprint
     [timed_out, exit_code, failures.sort]
   end
@@ -317,7 +317,8 @@ SuiteRun = Struct.new(:engine, :exit_code, :timed_out, :failures, :counts,
   def summary
     return "TIMEOUT after #{duration}" if timed_out
 
-    "exit=#{exit_code} #{counts} failures=#{failures.size} (#{duration})"
+    leftovers_text = leftovers ? " left-processes=yes" : ""
+    "exit=#{exit_code} #{counts} failures=#{failures.size} (#{duration})#{leftovers_text}"
   end
 end
 
@@ -329,6 +330,8 @@ class SuitePilot
     @options = options
     @groups = Engines.build(options, :suite)
     @outputs = {}
+    @stdout_path = File.join(Dir.tmpdir, "jit_diff_stdout.#{Process.pid}")
+    @stderr_path = File.join(Dir.tmpdir, "jit_diff_stderr.#{Process.pid}")
   end
 
   def run
@@ -398,6 +401,9 @@ class SuitePilot
     problems << "passes only on #{gone.join(", ")}" unless gone.empty?
     problems << "counts differ: #{runs.map { |r| "#{r.engine}=#{r.counts}" }.join(" ")}" if runs.any? { |r| r.counts != baseline.counts }
 
+    leftovers = runs.select(&:leftovers).map(&:engine)
+    notes << "processes outlived the suite: #{leftovers.join(", ")}" unless leftovers.empty?
+
     runs[1..].each do |run|
       next if run.output_digest == baseline.output_digest
 
@@ -416,29 +422,59 @@ class SuitePilot
       "#{right_engine}: #{right[index].to_s.strip[0, 120].inspect}"
   end
 
+  # Output goes to files, not pipes, and the child runs in its own process
+  # group.  A suite that leaves a daemon behind keeps an inherited pipe open
+  # forever, which hangs a pipe-based reader long after the suite exited; a
+  # file has no such problem, and a timeout can kill the whole group instead of
+  # orphaning it.
   def run_suite(engine)
     env = engine[:env].merge("PATH" => "#{File.dirname(engine[:bin])}:#{ENV["PATH"]}")
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    out = +""
-    err = +""
-    status = nil
-    opts = {}
+    opts = { pgroup: true, out: @stdout_path, err: @stderr_path }
     opts[:chdir] = @options[:suite_dir] if @options[:suite_dir]
-    begin
-      Timeout.timeout(@options[:suite_timeout]) do
-        out, err, status = Open3.capture3(env, @options[:suite_cmd], **opts)
-      end
-    rescue Timeout::Error
-      return SuiteRun.new(engine: engine[:name], timed_out: true, failures: [], duration: "timeout")
-    end
-    text = "#{out}\n#{err}"
+    pid = Process.spawn(env, @options[:suite_cmd], **opts)
+    status = wait_for(pid)
+    return SuiteRun.new(engine: engine[:name], timed_out: true, failures: [], duration: "timeout") unless status
+
+    text = "#{read(@stdout_path)}\n#{read(@stderr_path)}"
     normalised = normalise_output(text)
     @outputs[engine[:name]] = normalised
+    # A suite that leaves a daemon behind would otherwise let the next engine
+    # talk to the previous engine's server, so the leftovers are killed once
+    # their existence has been recorded.
+    leftovers = reap(pid)
     # Failures are read from the raw text: normalising paths would erase the
     # "spec/foo_spec.rb:12" identity this comparison is about.
     SuiteRun.new(engine: engine[:name], exit_code: status.exitstatus, failures: failures_of(text),
                  counts: counts_of(normalised), output_digest: Digest::SHA256.hexdigest(normalised),
-                 output: normalised, duration: format("%.1fs", Process.clock_gettime(Process::CLOCK_MONOTONIC) - started))
+                 output: normalised, leftovers: leftovers,
+                 duration: format("%.1fs", Process.clock_gettime(Process::CLOCK_MONOTONIC) - started))
+  end
+
+  # Whether anything outlived the suite, killing it either way.
+  def reap(pid)
+    Process.kill(0, -pid)
+    Process.kill("KILL", -pid)
+    true
+  rescue Errno::ESRCH, Errno::EPERM
+    false
+  end
+
+  # The child's status, or nil when the deadline passed and its group was killed.
+  def wait_for(pid)
+    Timeout.timeout(@options[:suite_timeout]) { Process.wait2(pid).last }
+  rescue Timeout::Error
+    Process.kill("KILL", -pid)
+    Process.wait(pid)
+    nil
+  rescue Errno::ESRCH
+    nil
+  end
+
+  def read(path)
+    File.read(path)
+  rescue StandardError
+    ""
   end
 
   # Failing test identities, in the two shapes this repository and most Ruby

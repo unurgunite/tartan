@@ -466,10 +466,23 @@ ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus
 ruby scripts/jit_diff_pilot.rb --ruby40 ~/.rbenv/versions/4.0.3/bin/ruby --corpus-dir corpus/jit
 ```
 
+A whole test suite can be compared instead of one program, which is where a guard that lies actually shows up:
+
+```shell
+ruby scripts/jit_diff_pilot.rb --ruby40 ~/.rbenv/versions/4.0.3/bin/ruby \
+  --suite-cmd "bundle exec rspec" --suite-dir ../docscribe
+```
+
+Suite mode compares the exit status and the set of failing tests, which is the behavioural part, and separately the
+normalised output, which is a note rather than a failure: a suite that passes everywhere and logs a different temporary
+path is not a bug. Output goes to a file rather than a pipe and the suite runs in its own process group, because a suite
+that leaves a daemon behind keeps an inherited pipe open and would hang a pipe-based reader forever. Leftover processes
+are reported and killed, so one engine cannot talk to the previous engine's server.
+
 Two rules keep a green run meaningful. Engines are grouped by version, because comparing 3.4 against 4.0 would mix JIT
-behaviour with release differences. Every run also reports `compiled_iseq_count`, because without it "the engines agree"
-may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so CI compares YARV
-against YJIT and ZJIT stays a local run.
+behaviour with release differences. Every program run also reports `compiled_iseq_count`, because without it "the
+engines agree" may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so CI
+compares YARV against YJIT and ZJIT stays a local run.
 
 ## Development
 
