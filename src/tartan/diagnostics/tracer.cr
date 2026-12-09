@@ -36,6 +36,8 @@ module Tartan
           line(lines, depth, "responds_to #{expr.method_name} -> #{type(expr)}")
         when IR::IvarRead
           line(lines, depth, "read @#{expr.name}: #{type(expr)}")
+        when IR::ConstantRead
+          line(lines, depth, "read #{expr.name}: #{type(expr)}")
         else
           line(lines, depth, "unknown #{expr.class}")
         end

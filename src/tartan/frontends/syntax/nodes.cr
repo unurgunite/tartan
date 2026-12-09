@@ -91,6 +91,26 @@ module Tartan
         end
       end
 
+      # A read of a constant.
+      class ConstantReadNode < Node
+        getter name : String
+
+        def initialize(@name : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # An assignment to a constant.  The frontend types it before translating
+      # the methods, so a write inside a method is not supported.
+      class ConstantWriteNode < Node
+        getter name : String
+        getter value : Node
+
+        def initialize(@name : String, @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       # Expressions evaluated in order.
       class SeqNode < Node
         getter nodes : Array(Node)
