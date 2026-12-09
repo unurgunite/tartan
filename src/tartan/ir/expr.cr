@@ -294,6 +294,22 @@ module Tartan
       end
     end
 
+    # A read of a constant.  The type comes from the constant's single
+    # assignment in the file, and the generated theorem carries a premise that
+    # the constant holds that type at runtime (ADR 0002).
+    class ConstantRead < Expr
+      getter name : String
+      getter static_type : Type
+
+      def initialize(@name : String, @static_type : Type)
+        raise ArgumentError.new("constant name must not be empty") if @name.empty?
+      end
+
+      def purity : Purity
+        Purity::ReadOnly
+      end
+    end
+
     # Raising an exception.  The node never returns normally, so its static
     # type is `Bot`; raising is a control effect and is classified `Stateful`.
     class Raise < Expr

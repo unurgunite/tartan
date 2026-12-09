@@ -250,6 +250,8 @@ module Tartan
           "ivar_read"
         when IvarWrite
           "ivar_write"
+        when ConstantRead
+          "constant_read"
         when Raise
           "raise"
         when Rescue
@@ -267,7 +269,7 @@ module Tartan
           write_control_expr(json, expr)
         when Phi, EqLiteral, RespondsTo
           write_extended_expr(json, expr)
-        when IvarRead, IvarWrite, Raise, Rescue, Loop
+        when IvarRead, IvarWrite, ConstantRead, Raise, Rescue, Loop
           write_state_expr(json, expr)
         end
       end
@@ -334,6 +336,9 @@ module Tartan
         when IvarWrite
           json.field "name", expr.name
           write_expr_field(json, "value", expr.value)
+        when ConstantRead
+          json.field "name", expr.name
+          write_type_field(json, "static_type", expr.static_type)
         when Raise
           write_expr_field(json, "value", expr.value)
         when Rescue
@@ -588,6 +593,8 @@ module Tartan
           IvarRead.new(field(any, "name").as_s, parse_type(field(any, "static_type")))
         when "ivar_write"
           IvarWrite.new(field(any, "name").as_s, parse_expr(field(any, "value")))
+        when "constant_read"
+          ConstantRead.new(field(any, "name").as_s, parse_type(field(any, "static_type")))
         when "raise"
           Raise.new(parse_expr(field(any, "value")))
         when "rescue"

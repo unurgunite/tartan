@@ -33,6 +33,15 @@ theorem User_greet_sound
 
 No axiom is introduced. A premise is a hypothesis the reader can see, count and eventually close.
 
+Two premise shapes exist today, both in `lean/Tartan/Hypotheses.lean` as inductives with no constructors, so nothing
+inside a proof can fabricate one:
+
+- `Tartan.CallTyping symbol ty` — the call with this symbol returns a value of type `ty`. A frontend records it when a
+  contract is declared `hypothesis`, or when a receiver is known but the method is not.
+- `Tartan.ConstantValue name ty` — the constant `name` holds a value of type `ty` for the whole run. A frontend records
+  it when it types a constant read from that constant's single assignment in the file. The file says what the value is;
+  it cannot say that nothing reassigns it later, so that part is stated instead of assumed.
+
 ### Hypothesis identity and discharging
 
 `hypothesis_id = "hyp:sha256:" + sha256(canonical_json{provider, symbol, arity, canonical_contract_signature})`.

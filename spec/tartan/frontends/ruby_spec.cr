@@ -176,6 +176,58 @@ private def translate_declared(source : String, entries : String) : Tartan::Fron
 end
 
 describe Tartan::Frontends::Ruby::Frontend do
+  it "types an instance variable written earlier in the same method" do
+    method = single_method("class Counter\n  def start\n    @count = 1\n    @count + 1\n  end\nend")
+    method.return_type.should eq(int_type)
+    method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::IvarWrite).name.should eq("@count")
+  end
+
+  it "leaves a read with no preceding write at Top" do
+    method = single_method("class Counter\n  def peek\n    @count\n  end\nend")
+    # Nothing in this method says what the instance variable holds.
+    method.body.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "forgets a write when a call that may mutate intervenes" do
+    method = single_method("class Counter\n  def bump(value)\n    @count = 1\n    value.frob\n    @count\n  end\nend")
+    last = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::IvarRead)
+    last.static_type.should eq(top_type)
+  end
+
+  it "types a constant the file assigns once and records why" do
+    source = <<-RUBY
+      class Limits
+        MAX_SIZE = 10
+
+        def cap
+          MAX_SIZE
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(int_type)
+    method.body.as(Tartan::IR::ConstantRead).static_type.should eq(int_type)
+    # The value holding at runtime is not proved from the source, so it is a
+    # named premise rather than a silent assumption.
+    method.hypotheses.map(&.lean_prop).should eq([%(Tartan.ConstantValue "MAX_SIZE" (Tartan.Ty.intTy))])
+  end
+
+  it "leaves a constant the file assigns twice unknown" do
+    source = <<-RUBY
+      class Limits
+        TWICE = 1
+        TWICE = 2
+
+        def amb
+          TWICE
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(top_type)
+    method.hypotheses.should be_empty
+  end
+
   it "takes a parameter type from the declared signature" do
     source = "class Calc\n  def bump(value)\n    value + 1\n  end\nend"
     entries = <<-JSON
@@ -215,6 +267,23 @@ describe Tartan::Frontends::Ruby::Frontend do
     body.predicate.should eq(Tartan::IR::Predicate::Truthy)
     body.test_type.should be_nil
     method.body.static_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
+  end
+
+  it "reports the signatures this file did not use" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "params": [], "return_type": "Int"},
+      {"owner": "Other", "method": "label", "params": [], "return_type": "String"}
+      JSON
+    # A document may describe several files, so an unused signature is news,
+    # not a failure.
+    translate_declared(source, entries).unused_declarations.map(&.symbol).should eq(["Other#label"])
+  end
+
+  it "reports no unused signature when every one was used" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = %({"owner": "Calc", "method": "label", "params": [], "return_type": "Int"})
+    translate_declared(source, entries).unused_declarations.should be_empty
   end
 
   it "ignores a signature for a method the class does not define" do
