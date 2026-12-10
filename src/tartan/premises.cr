@@ -187,8 +187,29 @@ module Tartan
         when IR::Type::SymbolTy then "value.is_a?(Symbol)"
         when IR::Type::Tuple    then "value.is_a?(Array)"
         when IR::Type::Proc     then "value.is_a?(Proc)"
-        when IR::Type::Nominal  then %(tartan_is_a?(value, #{type.name.inspect}))
+        when IR::Type::Nominal  then nominal(type)
         end
+      end
+
+      # A parameterised collection is checked through its elements, so an
+      # `Array(Int)` that holds a string is a violation rather than a type that
+      # only matches the container.
+      private def nominal(type : IR::Type::Nominal) : String
+        guard = %(tartan_is_a?(value, #{type.name.inspect}))
+        return guard unless type.name == "Array" || type.name == "Hash"
+        element = type.args.first?
+        return guard unless element
+        test = element_predicate(element)
+        return guard unless test
+        part = type.name == "Hash" ? "value.values" : "value"
+        %(#{guard} && #{part}.all? { |item| #{test} })
+      end
+
+      # The element is checked against `item`, so the expression is generated
+      # against that name rather than against `value`.
+      private def element_predicate(type : IR::Type) : String?
+        test = predicate(type)
+        test.try(&.gsub("value", "item"))
       end
 
       private def any_of(members : Array(IR::Type)) : String?

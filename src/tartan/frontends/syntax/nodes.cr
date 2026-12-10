@@ -128,8 +128,17 @@ module Tartan
         getter name : String
         getter args : Array(Node)
         getter type : IR::Type
+        # Which arguments determine the element type: every part of a list, only
+        # the values of a hash.  Empty when the type has no parameter.
+        getter element_indexes : Array(Int32)
 
-        def initialize(@name : String, @args : Array(Node), @type : IR::Type, span : IR::SourceSpan? = nil)
+        def initialize(
+          @name : String,
+          @args : Array(Node),
+          @type : IR::Type,
+          span : IR::SourceSpan? = nil,
+          @element_indexes : Array(Int32) = [] of Int32,
+        )
           super(span)
         end
       end
