@@ -421,8 +421,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   parameter like `def move((x, y))` is still a cutoff, because it binds names to parts of one argument.
 - Integer, float, string, symbol, boolean, and `nil` literals.
 - Array, hash, range, regular-expression and string-interpolation literals, which are typed by the value they build:
-  `Array`, `Hash`, `Range`, `Regexp` and `String`. The parts are walked, so a call inside a literal stays visible, but
-  the element type is not tracked yet.
+  `Array`, `Hash`, `Range`, `Regexp` and `String`. A list carries the union of its parts as its element type, so `[1, 2]`
+  is `Array(Int)` and `[1, "two"]` is `Array(Int | String)`, and a hash carries the union of its values. An empty
+  literal stays unparameterised: it says nothing about what will be written into it later, so it must not claim an
+  element type.
 - Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
 - Instance variables written and read in the same method, with a call that may mutate the receiver in between dropping
   what was written. A read with nothing written before it is `Top`, because another method may have set it.
@@ -458,7 +460,8 @@ it ran inline.
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
 actually has matches the type the theorem assumed. A premise that holds is evidence the frontend's inference is right;
-one that is violated is a bug found without a proof.
+one that is violated is a bug found without a proof. A parameterised collection is checked through its elements too, so
+an `Array(Int)` holding a string is a violation rather than a value that matches the container's class.
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they

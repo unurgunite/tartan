@@ -218,12 +218,22 @@ module Tartan
         # the type is what a proof needs, so it appears as a call whose callee
         # names the constructor and whose return type is the type it builds.
         private def translate_construct(node : ConstructNode) : IR::Expr
-          IR::Call.new(
-            node.name,
-            node.args.map { |arg| translate_expr(arg) },
-            node.type,
-            IR::Purity::Pure,
-          ).with_span(node.span)
+          args = node.args.map { |arg| translate_expr(arg) }
+          IR::Call.new(node.name, args, construct_type(node, args), IR::Purity::Pure).with_span(node.span)
+        end
+
+        # A list carries the union of its parts as its element type, and a hash
+        # the union of its values.  An empty list says nothing about its future
+        # elements, so it stays unparameterised rather than claiming `bot`.
+        private def construct_type(node : ConstructNode, args : Array(IR::Expr)) : IR::Type
+          indexes = node.element_indexes
+          return node.type if indexes.empty?
+          elements = indexes.compact_map { |index| args[index]? }.map(&.static_type)
+          element = elements.empty? ? nil : IR::Type::Union.new(elements).normalize
+          # `Top` says nothing about the elements, so it is not a parameter: an
+          # `Array(Top)` and an `Array` would have to be checked the same way.
+          return node.type if element.nil? || element.is_a?(IR::Type::Top)
+          IR::Type::Nominal.new(node.name, [element])
         end
 
         # `case`/`when` selects a branch, so it is a branch per arm.  Nothing is

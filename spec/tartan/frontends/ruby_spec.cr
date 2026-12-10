@@ -256,9 +256,12 @@ describe Tartan::Frontends::Ruby::Frontend do
       end
       RUBY
     result = translate_source(source)
-    result.methods.map(&.return_type).should eq([nominal_type("Array"), nominal_type("Hash")])
+    result.methods.map(&.return_type).should eq([
+      Tartan::IR::Type::Nominal.new("Array", [string_type]),
+      Tartan::IR::Type::Nominal.new("Hash", [int_type]),
+    ])
     result.methods.first.hypotheses.map(&.lean_prop)
-      .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" []))])
+      .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))])
   end
 
   it "types a constant from another constant whatever the order" do
@@ -293,8 +296,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.hypotheses.should be_empty
   end
 
-  # The type has no element type yet, but the parts are still walked, so a call
-  # inside the literal stays visible.
+  # The parts are still walked, so a call inside the literal stays visible.
   it "types a collection literal inside a method body" do
     result = translate_source(<<-RUBY)
       class Mixed
@@ -309,7 +311,7 @@ describe Tartan::Frontends::Ruby::Frontend do
       RUBY
     result.methods.map(&.name).should eq(["list", "fine"])
     result.cutoffs.should be_empty
-    result.methods.first.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
+    result.methods.first.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]))
   end
 
   it "takes a parameter type from the declared signature" do
@@ -484,7 +486,28 @@ describe Tartan::Frontends::Ruby::Frontend do
 
   it "translates a hash and an explicit hash argument as a Hash" do
     method = single_method("def label\n  {a: 1}\nend")
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
+    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]))
+  end
+
+  # A list carries the union of its parts, so a premise about it can be checked
+  # against the elements rather than only the container.
+  it "gives an array literal its element type" do
+    single_method("def label\n  [1, 2]\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]),
+    )
+    single_method("def label\n  [1, \"two\"]\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]]),
+    )
+    single_method("def label\n  {a: 1, b: 2}\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]),
+    )
+  end
+
+  # An empty list says nothing about what will be written into it later, so it
+  # stays unparameterised instead of claiming its element type is `bot`.
+  it "leaves an empty collection unparameterised" do
+    single_method("def label\n  []\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
+    single_method("def label\n  {}\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
   end
 
   it "matches a singleton method only through its class-method flag" do
