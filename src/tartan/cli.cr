@@ -52,7 +52,7 @@ module Tartan
         --strict               Exit 3 when premises are left undischarged
         --deny-assumptions     Same as --strict
         --max-hypotheses N     Exit 3 when more than N premises stay open
-        --declarations PATH    Read declared signatures from PATH
+        --declarations PATH    Read declared signatures from PATH, `-` for stdin
         -h, --help             Show this help
 
       Use `-` as the input path to read the payload from stdin.  A `.cr` or
@@ -93,7 +93,7 @@ module Tartan
 
       Options:
         -o PATH, --output PATH   Write the JSON to PATH instead of stdout
-        --declarations PATH      Read declared signatures from PATH
+        --declarations PATH      Read declared signatures from PATH, `-` for stdin
         -h, --help               Show this help
 
       Constructs outside the supported subset are reported on stderr as
@@ -124,7 +124,7 @@ module Tartan
         --max-refuted N              Fail when more than N methods are refuted
         --timeout SECONDS            Wall-clock cap for one Lean run (default: 120 for a
                                      file, 60 for a single method)
-        --declarations PATH          Read declared signatures from PATH
+        --declarations PATH          Read declared signatures from PATH, `-` for stdin
         -h, --help                   Show this help
 
       The report and the baseline are the same JSON document (schema 3), so
@@ -227,7 +227,7 @@ module Tartan
       property? check = false
     end
 
-    def self.run(argv : Array(String), output : IO = STDOUT, error : IO = STDERR) : Int32
+    def self.run(argv : Array(String), output : IO = STDOUT, error : IO = STDERR, input : IO = STDIN) : Int32
       case argv.first?
       when nil
         usage_error(error)
@@ -238,26 +238,26 @@ module Tartan
         output.puts "tartan #{Tartan::VERSION}"
         EXIT_OK
       else
-        dispatch(argv, output, error)
+        dispatch(argv, output, error, input)
       end
     end
 
-    private def self.dispatch(argv : Array(String), output : IO, error : IO) : Int32
+    private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
       when "doctor"          then doctor(output)
-      when "lean"            then lean(argv[1..], output, error)
-      when "verify"          then verify(argv[1..], output, error)
-      when "ir"              then ir(argv[1..], output, error)
-      when "coverage"        then coverage(argv[1..], output, error)
+      when "lean"            then lean(argv[1..], output, error, input)
+      when "verify"          then verify(argv[1..], output, error, input)
+      when "ir"              then ir(argv[1..], output, error, input)
+      when "coverage"        then coverage(argv[1..], output, error, input)
       when "corpus"          then corpus(argv[1..], output, error)
-      when "cert"            then cert(argv[1..], output, error)
+      when "cert"            then cert(argv[1..], output, error, input)
       when "premises"        then premises(argv[1..], output, error)
       when "server", "cache" then not_implemented(argv.first, error)
       else                        unknown_command(argv.first, error)
       end
     end
 
-    private def self.ir(args : Array(String), output : IO, error : IO) : Int32
+    private def self.ir(args : Array(String), output : IO, error : IO, input : IO) : Int32
       options = IrOptions.new
       index = 0
       while index < args.size
@@ -267,7 +267,7 @@ module Tartan
         return code if code
         index += value ? 2 : 1
       end
-      run_ir(options, output, error)
+      run_ir(options, output, error, input)
     end
 
     # Options that consume the following argument.
@@ -306,10 +306,10 @@ module Tartan
       nil
     end
 
-    private def self.run_ir(options : IrOptions, output : IO, error : IO) : Int32
+    private def self.run_ir(options : IrOptions, output : IO, error : IO, input_io : IO) : Int32
       input = options.input
       return ir_error(error, "missing input path") unless input
-      result = translate_file(input, declarations(options.declarations))
+      result = translate_file(input, declarations(options.declarations, input_io))
       report_unused_declarations(result, error)
       report_cutoffs(result.cutoffs, result.file_cutoffs, error)
       write_ir(result, options.output, output)
@@ -331,11 +331,16 @@ module Tartan
     # Declared signatures are optional: without them a language with no
     # annotations has nothing to prove against and every goal is inferred from
     # the body.
-    private def self.declarations(path : String?) : Contracts::Declarations::Set?
+    private def self.declarations(path : String?, input : IO = STDIN) : Contracts::Declarations::Set?
       return unless path
       # `-` reads the document from stdin, so a producer can pipe it in.
-      return Contracts::Declarations.from_json(STDIN.gets_to_end) if path == "-"
+      return Contracts::Declarations.from_json(input.gets_to_end) if path == "-"
       Contracts::Declarations.load(path)
+    end
+
+    # `-` is stdin, so a document can be piped instead of written to a file.
+    private def self.read_payload(path : String, input : IO = STDIN) : String
+      path == "-" ? input.gets_to_end : File.read(path)
     end
 
     # One message for every failure a source run can hit, so the rescue list
@@ -402,7 +407,7 @@ module Tartan
       failed.zero? ? EXIT_OK : EXIT_REFUTED
     end
 
-    private def self.cert(args : Array(String), output : IO, error : IO) : Int32
+    private def self.cert(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
       options = CertOptions.new
       index = 0
       while index < args.size
@@ -412,7 +417,7 @@ module Tartan
         return code if code
         index += value ? 2 : 1
       end
-      run_cert(options, output, error)
+      run_cert(options, output, error, input_io)
     end
 
     private def self.parse_cert_option(
@@ -444,17 +449,17 @@ module Tartan
       nil
     end
 
-    private def self.run_cert(options : CertOptions, output : IO, error : IO) : Int32
+    private def self.run_cert(options : CertOptions, output : IO, error : IO, input_io : IO) : Int32
       input = options.input
       return cert_error(error, "missing input path") unless input
       return check_cert(input, output, error) if options.check?
-      write_cert(input, options, output, error)
+      write_cert(input, options, output, error, input_io)
     rescue ex
       cert_error(error, ex.message || ex.class.name)
     end
 
-    private def self.write_cert(input : String, options : CertOptions, output : IO, error : IO) : Int32
-      payload = input == "-" ? STDIN.gets_to_end : File.read(input)
+    private def self.write_cert(path : String, options : CertOptions, output : IO, error : IO, input_io : IO) : Int32
+      payload = read_payload(path, input_io)
       method = IR::Serializer.load_method(payload)
       # Emission runs first so an emitter limit is reported on machines that do
       # not have Lean installed.
@@ -631,7 +636,7 @@ module Tartan
       EXIT_ERROR
     end
 
-    private def self.coverage(args : Array(String), output : IO, error : IO) : Int32
+    private def self.coverage(args : Array(String), output : IO, error : IO, input : IO) : Int32
       options = CoverageOptions.new
       index = 0
       while index < args.size
@@ -651,7 +656,7 @@ module Tartan
         end
         index += 1
       end
-      run_coverage(options, output, error)
+      run_coverage(options, output, error, input)
     end
 
     private def self.coverage_option(arg : String, value : String, options : CoverageOptions, error : IO) : Int32?
@@ -678,7 +683,7 @@ module Tartan
       coverage_error(error, "#{option} requires a number, got #{value}")
     end
 
-    private def self.run_coverage(options : CoverageOptions, output : IO, error : IO) : Int32
+    private def self.run_coverage(options : CoverageOptions, output : IO, error : IO, input_io : IO) : Int32
       return coverage_error(error, "missing input path") if options.inputs.empty?
       format = options.format
       return coverage_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
@@ -689,7 +694,7 @@ module Tartan
       files = expansion(options.inputs)
       return coverage_error(error, "no .cr files found") if files.empty?
 
-      report = coverage_report(files, lake, Coverage::Timeouts.of(options.timeout), declarations(options.declarations))
+      report = coverage_report(files, lake, Coverage::Timeouts.of(options.timeout), declarations(options.declarations, input_io))
 
       if path = options.write_baseline_path
         write_baseline(path, report, output)
@@ -790,7 +795,7 @@ module Tartan
       EXIT_ERROR
     end
 
-    private def self.verify(args : Array(String), output : IO, error : IO) : Int32
+    private def self.verify(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
       options = VerifyOptions.new
       index = 0
       while index < args.size
@@ -800,7 +805,7 @@ module Tartan
         return code if code
         index += value ? 2 : 1
       end
-      run_verify(options, output, error)
+      run_verify(options, output, error, input_io)
     end
 
     # Options that consume the following argument.
@@ -858,19 +863,19 @@ module Tartan
       nil
     end
 
-    private def self.run_verify(options : VerifyOptions, output : IO, error : IO) : Int32
+    private def self.run_verify(options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
       format = options.format
       input = options.input
       return verify_error(error, "missing input path") unless input
       return verify_error(error, "unknown format #{format}") unless format == "text" || format == "json"
-      verify_payload(input, options, output, error)
+      verify_payload(input, options, output, error, input_io)
     rescue ex
       verify_failure(ex, options.format, output)
     end
 
-    private def self.verify_payload(input : String, options : VerifyOptions, output : IO, error : IO) : Int32
-      return verify_source(input, options, output, error) if input != "-" && source?(input)
-      payload = input == "-" ? STDIN.gets_to_end : File.read(input)
+    private def self.verify_payload(input : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
+      return verify_source(input, options, output, error, input_io) if input != "-" && source?(input)
+      payload = read_payload(input, input_io)
       method = IR::Serializer.load_method(payload)
       # Emission runs before the toolchain lookup so an emitter limitation is
       # reported as such even on a machine without Lean.
@@ -890,8 +895,8 @@ module Tartan
     # Every method of a source file, reported one report per method.  The exit
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
-    private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO) : Int32
-      result = translate_file(path, declarations(options.declarations))
+    private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
+      result = translate_file(path, declarations(options.declarations, input_io))
       report_unused_declarations(result, error)
       # The toolchain is looked up per method, so a refutable obligation is
       # reported without Lean and a file of cutoffs needs none at all.
@@ -1033,7 +1038,7 @@ module Tartan
       EXIT_ERROR
     end
 
-    private def self.lean(args : Array(String), output : IO, error : IO) : Int32
+    private def self.lean(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
       options = LeanOptions.new
       index = 0
       while index < args.size
@@ -1053,7 +1058,7 @@ module Tartan
         end
         index += 1
       end
-      run_lean(options, output, error)
+      run_lean(options, output, error, input_io)
     end
 
     private def self.parse_lean_positional(arg : String, options : LeanOptions, error : IO) : Int32?
@@ -1063,10 +1068,10 @@ module Tartan
       nil
     end
 
-    private def self.run_lean(options : LeanOptions, output : IO, error : IO) : Int32
+    private def self.run_lean(options : LeanOptions, output : IO, error : IO, input_io : IO) : Int32
       input = options.input
       return lean_error(error, "missing input path") unless input
-      payload = input == "-" ? STDIN.gets_to_end : File.read(input)
+      payload = read_payload(input, input_io)
       method = IR::Serializer.load_method(payload)
       lean = Backends::Lean4::Emitter.new.emit(method)
       if path = options.output
