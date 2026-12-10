@@ -353,7 +353,7 @@ describe "tartan verify on a source file" do
   end
 
   it "translates a Ruby file and reports its cutoffs without a toolchain" do
-    source = "def each_one\n  [1].each { |x| x }\nend\n"
+    source = "def split_up\n  first, second = 1, 2\nend\n"
     with_fake_lake("#!/bin/sh\nexit 0\n") do
       with_verify_source("sample.rb", source) do |path|
         code, output, _error = run_verify_path(path)

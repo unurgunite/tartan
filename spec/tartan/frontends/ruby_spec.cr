@@ -119,14 +119,87 @@ describe Tartan::Frontends::Ruby::Frontend do
 
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
-      def each_one
-        [1, 2].each { |value| value }
+      def split_up
+        first, second = 1, 2
       end
       RUBY
     result.methods.should be_empty
     result.cutoffs.size.should eq(1)
     result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
-    result.cutoffs.first.symbol.should eq("each_one")
+    result.cutoffs.first.symbol.should eq("split_up")
+  end
+
+  # The block parameter type comes from the receiver's element type, so the
+  # body is translated instead of being skipped.
+  it "binds a block parameter from the element type" do
+    method = single_method(<<-RUBY)
+      class Calc
+        NUMS = [1, 2, 3]
+
+        def doubled
+          NUMS.map { |n| n + 1 }
+        end
+      end
+      RUBY
+    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]))
+  end
+
+  it "takes the result of each and select from the receiver" do
+    source = <<-RUBY
+      class Calc
+        WORDS = ["a", "b"]
+
+        def walked
+          WORDS.each { |w| w }
+        end
+
+        def chosen
+          WORDS.select { |w| w }
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    result.methods.map(&.return_type.to_lean).should eq([
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]),
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]),
+    ])
+  end
+
+  # The block runs any number of times, so a local it changes afterwards holds
+  # either its old value or the one the block wrote.
+  it "keeps a local a block assigns" do
+    method = single_method(<<-RUBY)
+      class Calc
+        NUMS = [1, 2, 3]
+
+        def total
+          sum = 0
+          NUMS.each { |n| sum = sum + n }
+          sum
+        end
+      end
+      RUBY
+    method.return_type.to_lean.should eq("Tartan.Ty.intTy")
+  end
+
+  it "binds the index of each_with_index and the character of each_char" do
+    result = translate_source(<<-RUBY)
+      class Calc
+        NUMS = [1, 2, 3]
+
+        def indexed
+          NUMS.each_with_index { |n, i| n + i }
+        end
+
+        def letters
+          "ab".each_char { |c| c }
+        end
+      end
+      RUBY
+    result.methods.map(&.return_type.to_lean).should eq([
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]),
+      "Tartan.Ty.stringTy",
+    ])
   end
 
   it "records a cutoff for a destructuring parameter and keeps the neighbours" do

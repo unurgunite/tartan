@@ -438,24 +438,26 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,
-  with three additions: an array or hash literal has the nominal type `Array` or `Hash` with no element type, a call
-  through the contract set keeps its declared return type, and a constant whose initializer reads another constant is
-  typed after it, so `FIRST = SECOND` resolves whatever order the two are written in. A cycle resolves to nothing, so
-  it stays `Top`. A constant assigned twice, or not at all, stays `Top` as well.
+  with three additions: a collection literal keeps its element type, a call through the contract set keeps its declared
+  return type, and a constant whose initializer reads another constant is typed after it, so `FIRST = SECOND` resolves
+  whatever order the two are written in. A cycle resolves to nothing, so it stays `Top`. A constant assigned twice, or
+  not at all, stays `Top` as well.
 - Calls whose receiver type resolves through the primitive contract set.
+- Blocks. The body is translated rather than skipped, with the parameters bound from the receiver: `[1, 2].each { |x|
+  x + 1 }` knows `x` is an `Int`, `{a: 1}.each { |k, v| v }` knows the value is one, and `"ab".each_char { |c| c }`
+  knows `c` is a `String`. Where the receiver says nothing the parameter is `Top`, and the body still has to prove what
+  it claims. The call's result comes from the callee, not from the block: `each`, `select`, `sort_by` and
+  `each_with_index` return the receiver, `map` returns an array of what the block produced, and `find` returns an
+  element or `nil`. Since a block may run zero times, a local it assigns holds either its old type or the new one after
+  the call. A block parameter that destructures or splats, and a call whose callee is unknown, fall back to the
+  ordinary call rules.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
 
-Anything else becomes a cutoff on that method: a block passed to a call, `self.foo` calls, destructuring parameters
-like `def move((x, y))`, multiple assignment, nested constant paths, method aliases, global variables, singletons like
-`class << self`, and every other node prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of
-blocks reports cutoffs instead of a proof.
-
-A block is the one construct left that is a semantic decision rather than a mapping: the callee runs the body, so its
-type cannot be inferred without knowing the calling convention. The honest next step is to take the call's return type
-from the contract set and record a premise saying the block body was not checked, rather than to type the body as if
-it ran inline.
+Anything else becomes a cutoff on that method: `self.foo` calls, destructuring parameters like `def move((x, y))`,
+multiple assignment, nested constant paths, method aliases, global variables, singletons like `class << self`, `&blk`
+arguments, and every other node prism can produce. The reason is `unsupported_syntax`.
 
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program

@@ -233,8 +233,27 @@ module Tartan
         getter receiver : Node?
         getter name : String
         getter args : Array(Node)
+        getter block : BlockNode?
 
-        def initialize(@receiver : Node?, @name : String, @args : Array(Node), span : IR::SourceSpan? = nil)
+        def initialize(
+          @receiver : Node?,
+          @name : String,
+          @args : Array(Node),
+          @block : BlockNode? = nil,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
+        end
+      end
+
+      # A block attached to a call.  The parameters are names only: what they
+      # bind depends on the callee and on the receiver, so the translator
+      # decides their types rather than the parser.
+      class BlockNode < Node
+        getter params : Array(String)
+        getter body : Node
+
+        def initialize(@params : Array(String), @body : Node, span : IR::SourceSpan? = nil)
           super(span)
         end
       end

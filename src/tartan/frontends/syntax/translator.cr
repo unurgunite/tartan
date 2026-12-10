@@ -408,12 +408,132 @@ module Tartan
           # A pure or read-only call cannot change what an instance variable
           # holds; anything else may, so what was written before it is dropped.
           @ivars.clear unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+          block = node.block
+          return plain_call(node, receiver, args, call_purity) unless block
+          body = translate_block(block, node, receiver)
+          IR::Call.new(
+            callee(node, receiver),
+            args + [body],
+            block_return_type(node, receiver, body),
+            call_purity,
+          ).with_span(node.span)
+        end
+
+        private def plain_call(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr), call_purity : IR::Purity) : IR::Expr
           IR::Call.new(
             callee(node, receiver),
             args,
             call_return_type(node, receiver),
             call_purity,
           ).with_span(node.span)
+        end
+
+        # The block runs with its parameters bound, so its body is translated
+        # rather than skipped.  It may run any number of times, including none,
+        # so a local it assigns afterwards holds either the old type or the new
+        # one, and its own parameters never leak into the method.
+        private def translate_block(block : BlockNode, node : CallNode, receiver : IR::Expr?) : IR::Expr
+          saved = @locals.dup
+          block_param_types(node.name, receiver.try(&.static_type.normalize), block.params.size).each_with_index do |type, index|
+            name = block.params[index]?
+            @locals[name] = type if name
+          end
+          body = translate_expr(block.body)
+          saved.each do |name, before|
+            next if block.params.includes?(name)
+            after = @locals[name]?
+            @locals[name] = IR::Type::Union.new([before, after]).normalize if after
+          end
+          block.params.each do |name|
+            if before = saved[name]?
+              @locals[name] = before
+            else
+              @locals.delete(name)
+            end
+          end
+          body
+        end
+
+        # What a block parameter binds comes from the callee and the receiver:
+        # `[1, 2].each { |x| }` binds an `Int`, `"ab".each_char { |c| }` a
+        # `String`, and anything unrecognised binds nothing at all, so the
+        # parameter is `Top` and the body says nothing it cannot support.
+        private def block_param_types(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
+          return [] of IR::Type if count.zero?
+          first = block_param_type(name, type)
+          followed = name == "each_with_index" || name == "with_index"
+          (0...count).map do |index|
+            next first if index.zero?
+            followed && index == 1 ? IR::Type::IntTy.new : block_param_type(name, type)
+          end
+        end
+
+        private def block_param_type(name : String, type : IR::Type?) : IR::Type
+          case type
+          when IR::Type::Nominal
+            # A hash carries the type of its values, so `each_key` binds
+            # nothing it could support while `each_value` binds the value type.
+            return IR::Type::Top.new if type.name == "Hash" && name == "each_key"
+            collection_element(type)
+          when IR::Type::IntTy
+            %w[times upto downto step].includes?(name) ? IR::Type::IntTy.new : IR::Type::Top.new
+          when IR::Type::StringTy
+            %w[each_line each_char each_byte each_grapheme_cluster].includes?(name) ? IR::Type::StringTy.new : IR::Type::Top.new
+          else
+            IR::Type::Top.new
+          end
+        end
+
+        private def collection_element(type : IR::Type::Nominal) : IR::Type
+          type.args.first? || IR::Type::Top.new
+        end
+
+        # The result of a block call comes from the callee, not from the block:
+        # `each` and `select` return the receiver, `map` an array of what the
+        # block produced.  Anything not listed here falls back to the ordinary
+        # call rules, so the block costs nothing it cannot support.
+        private def block_return_type(node : CallNode, receiver : IR::Expr?, body : IR::Expr) : IR::Type
+          type = receiver.try(&.static_type.normalize)
+          resolved = type.try { |known| block_type_of(known, node.name, body) }
+          resolved || call_return_type(node, receiver)
+        end
+
+        private def block_type_of(type : IR::Type, name : String, body : IR::Expr) : IR::Type?
+          case type
+          when IR::Type::Nominal
+            case type.name
+            when "Array" then array_block_type(type, name, body)
+            when "Hash"  then hash_block_type(type, name, body)
+            when "Range"
+              return type if %w[each step].includes?(name)
+              collect_array(name, body)
+            end
+          when IR::Type::IntTy
+            %w[times upto downto step].includes?(name) ? type : nil
+          when IR::Type::StringTy
+            %w[each_line each_char each_byte each_grapheme_cluster].includes?(name) ? type : nil
+          end
+        end
+
+        private def array_block_type(type : IR::Type::Nominal, name : String, body : IR::Expr) : IR::Type?
+          return type if %w[each each_with_index each_entry reverse_each select reject filter sort sort_by uniq].includes?(name)
+          return IR::Type::Union.new([collection_element(type), IR::Type::NilTy.new]) if %w[find detect].includes?(name)
+          return IR::Type::Nominal.new("Array") if %w[flat_map filter_map].includes?(name)
+          collect_array(name, body)
+        end
+
+        private def hash_block_type(type : IR::Type::Nominal, name : String, body : IR::Expr) : IR::Type?
+          return type if %w[each each_pair each_key each_value select reject filter sort_by].includes?(name)
+          collect_array(name, body)
+        end
+
+        # `map` and its aliases return an array of what the block produced, so
+        # the element type is the block's own type.
+        private def collect_array(name : String, body : IR::Expr) : IR::Type?
+          return unless %w[map collect map!].includes?(name)
+          element = body.static_type.normalize
+          return IR::Type::Nominal.new("Array") if element.is_a?(IR::Type::Top)
+          IR::Type::Nominal.new("Array", [element])
         end
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr

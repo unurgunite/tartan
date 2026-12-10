@@ -362,9 +362,6 @@ module Tartan
           receiver = node.node?("receiver")
           test = convert_test(name, receiver, arguments, span)
           return test if test
-          if node.node?("block")
-            return unsupported("block passed to #{name}", span)
-          end
           if receiver.try(&.name) == "SelfNode"
             return unsupported("call on self: #{name}", span)
           end
@@ -372,8 +369,46 @@ module Tartan
             receiver.try { |child| convert(child) },
             name,
             arguments.map { |argument| convert(argument) },
+            convert_block(node.node?("block"), span),
             span,
           )
+        end
+
+        # A block is translated, not skipped: its parameter types come from the
+        # receiver, so `[1, 2].each { |x| x + 1 }` knows `x` is an `Int`.
+        private def convert_block(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::BlockNode?
+          return unless node
+          params = block_params(node.node?("parameters"))
+          return unless params
+          Syntax::BlockNode.new(params, branch(node.node?("body"), span), span)
+        end
+
+        # `|x|`, `|x, i|`, `_1`, `it`, or no parameters at all.  A destructured
+        # or splatted block parameter binds names to parts of one value, which
+        # the IR does not model, so the block stays a cutoff.
+        private def block_params(node : Serializer::Node?) : Array(String)?
+          return [] of String unless node
+          # `|x|` arrives wrapped: the block parameters carry shadowed locals
+          # next to the parameter list the body reads.
+          if node.name == "BlockParametersNode"
+            inner = node.node?("parameters")
+            return [] of String unless inner
+            return block_params(inner)
+          end
+          return numbered_params(node) if node.name == "NumberedParametersNode"
+          return ["it"] of String if node.name == "ItParametersNode"
+          names = node.fetch_nodes("requireds").map(&.string?("name"))
+          return if names.any?(Nil)
+          return unless node.fetch_nodes("optionals").empty? && node.fetch_nodes("rest").empty?
+          return unless node.node?("keyword_rest").nil? && node.node?("block").nil?
+          names.compact
+        end
+
+        private def numbered_params(node : Serializer::Node) : Array(String)?
+          count = node.int?("maximum")
+          return unless count
+          return ["_1"] if count < 1
+          (1..count).map { |index| "_#{index}" }
         end
 
         # `x.is_a?(String)` and `x.nil?` are the two runtime tests the IR
