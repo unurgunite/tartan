@@ -14,8 +14,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0004](0004-layered-type-algebras-and-refinement.md) | Layered type algebras (`Ty` and `LowTy`) and the binary `Refines` relation | Accepted | M2 / M6 |
 | [0005](0005-records-self-and-type-variables.md) | Records, `selfTy` and `typeVar` in `Ty` | Accepted | M2 / M3 |
 | [0006](0006-imported-declarations.md) | Imported declarations instead of a built-in type checker | Accepted | M3 |
+| [0007](0007-translated-subset-map.md) | The translated subset is an explicit map | Accepted | M3 |
 
-## Why these six
+## Why these seven
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -27,4 +28,6 @@ of things are true, and each of these ADRs pins one of them down:
   between them (0004);
 - the shape of the source algebra is decided once, including what it deliberately does not contain (0005);
 - the declared types a proof is graded against come from the checkers that already exist, arriving as data, so the
-  trusted base stays a reader rather than a second type checker (0006).
+  trusted base stays a reader rather than a second type checker (0006);
+- what the frontend does not translate is an enumerated decision rather than a class name in a log line, so the
+  remainder can be ranked and a new parser release cannot shrink the subset quietly (0007).

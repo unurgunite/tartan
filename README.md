@@ -455,9 +455,32 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
 
-Anything else becomes a cutoff on that method: `self.foo` calls, destructuring parameters like `def move((x, y))`,
-multiple assignment, nested constant paths, method aliases, global variables, singletons like `class << self`, `&blk`
-arguments, and every other node prism can produce. The reason is `unsupported_syntax`.
+Anything else becomes a cutoff on that method. Each one names the construct it stands for rather than the parser's
+node type, and the list is explicit in `src/tartan/frontends/ruby/subset.cr`: `multiple assignment is not modelled`,
+`method aliases are not modelled`, `super is not modelled`, and so on. A spec asserts that every node type prism 2.2.0
+can produce is either translated by the adapter or listed with a reason, so a new prism release fails a test instead of
+quietly shrinking what the frontend reads, and a node that gains support has to lose its stale entry.
+
+Ranking those cutoffs over 1,497 gem `lib` directories (91,037 files) gives the work order. The frontend reached 92,949
+methods there and recorded 145,264 cutoffs; the largest groups were:
+
+| Cutoffs | Construct |
+| --- | ---: |
+| 16,049 | a constant path (`File::SEPARATOR`, `Gem::X`) |
+| 10,289 | a call whose return type nothing declares (`[]`, `[]=`, `attributes`, `options`) |
+| 6,463 | multiple assignment |
+| 4,315 | `super` without arguments |
+| 4,216 | `@x \|\|= v` |
+| 3,698 | `self` as a value |
+| 3,337 | method aliases |
+| 3,156 | a splat argument |
+| 2,792 | `super` with arguments |
+| 2,156 | `class << self` |
+| 2,033 | `new` with no contract |
+| 2,017 | `yield` |
+
+That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
+construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
 
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program

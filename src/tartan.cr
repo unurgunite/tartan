@@ -8,6 +8,7 @@ require "./tartan/coverage"
 require "./tartan/coverage/differ"
 require "./tartan/coverage/batch_verifier"
 require "./tartan/frontends/ruby"
+require "./tartan/frontends/ruby/subset"
 
 module Tartan
 end

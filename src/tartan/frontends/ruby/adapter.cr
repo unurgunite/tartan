@@ -51,7 +51,7 @@ module Tartan
         def convert(node : Serializer::Node) : Syntax::Node
           span = span_of(node)
           declaration(node, span) || statement(node, span) || expression(node, span) ||
-            unsupported(node.name, span)
+            unsupported(Subset.reason(node.name), span)
         end
 
         # Nodes that introduce a scope or a method.
