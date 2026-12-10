@@ -244,6 +244,7 @@ tartan coverage source.cr
 tartan coverage source.cr --format json
 tartan corpus
 tartan corpus corpus/ruby
+tartan premises script.rb
 tartan cert method.json
 tartan cert --check <bundle|cert_id>
 tartan lean method.json
@@ -296,6 +297,13 @@ A premise is a call the frontend could not resolve: instead of a silent `Top` th
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
 exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are
 placeholders and return exit code `2`.
+
+`tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
+script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,
+`violated`, `missing` or `untyped` per premise. A premise that holds is a fact instead of an assumption; a violated one
+exits `1`, because the claim the theorem rests on is false. Only constant premises are checked today: a constant exists
+once the file is loaded, while a call premise would need a receiver and arguments. The constant is looked up the way Ruby
+looks it up, innermost scope first, so a read inside `A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
 
 ## Exit codes
 
@@ -418,8 +426,11 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   condition keeps the branch and takes the union of both sides, since nothing is known about the tested value.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
-  which shows up in the manifest and makes the verdict conditional. A constant assigned twice, or not at all, stays
-  `Top`.
+  which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,
+  with three additions: an array or hash literal has the nominal type `Array` or `Hash` with no element type, a call
+  through the contract set keeps its declared return type, and a constant whose initializer reads another constant is
+  typed after it, so `FIRST = SECOND` resolves whatever order the two are written in. A cycle resolves to nothing, so
+  it stays `Top`. A constant assigned twice, or not at all, stays `Top` as well.
 - Calls whose receiver type resolves through the primitive contract set.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
@@ -429,6 +440,11 @@ Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or
 parameters like `def move((x, y))`, nested constant paths, `and`/`or`, `case`, `begin`/`rescue`, and every other node
 prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a
 proof.
+
+A constant premise is also the one kind of premise that can be checked without inventing arguments, so
+`tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
+actually has matches the type the theorem assumed. A premise that holds is evidence the frontend's inference is right;
+one that is violated is a bug found without a proof.
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
@@ -454,6 +470,38 @@ premise instead of a silent `Top`, so the method is reported as `conditional` ra
 mirrors that shape: it parses with prism, maps prism nodes onto the same neutral tree, and the command line reads `.rb`
 directly, so a Ruby file reaches a compiled Lean theorem. What Ruby still lacks is declared types, which arrive with
 RBS and Sorbet contracts.
+
+## JIT differential
+
+`scripts/jit_diff_pilot.rb` runs one program under every engine of one Ruby version and compares what the program
+observed: the class and value it produced, the exception it raised, or that the process died. A difference is a lead,
+not a verdict.
+
+```shell
+ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus/jit
+ruby scripts/jit_diff_pilot.rb --ruby40 ~/.rbenv/versions/4.0.3/bin/ruby --corpus-dir corpus/jit
+```
+
+A whole test suite can be compared instead of one program, which is where a guard that lies actually shows up:
+
+```shell
+ruby scripts/jit_diff_pilot.rb --ruby40 ~/.rbenv/versions/4.0.3/bin/ruby \
+  --suite-cmd "bundle exec rspec" --suite-dir ../docscribe
+```
+
+Suite mode compares the exit status and the set of failing tests, which is the behavioural part, and separately the
+normalised output, which is a note rather than a failure: a suite that passes everywhere and logs a different temporary
+path is not a bug. Output goes to a file rather than a pipe and the suite runs in its own process group, because a suite
+that leaves a daemon behind keeps an inherited pipe open and would hang a pipe-based reader forever. Leftover processes
+are reported and killed, so one engine cannot talk to the previous engine's server.
+
+A run with only one engine is refused rather than reported as a pass, because a single engine agrees with itself on
+every case.
+
+Two rules keep a green run meaningful. Engines are grouped by version, because comparing 3.4 against 4.0 would mix JIT
+behaviour with release differences. Every program run also reports `compiled_iseq_count`, because without it "the
+engines agree" may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so CI
+compares YARV against YJIT and ZJIT stays a local run.
 
 ## Development
 

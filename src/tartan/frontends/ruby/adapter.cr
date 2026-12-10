@@ -84,10 +84,16 @@ module Tartan
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
           when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
+          when "ArrayNode"                then collection("Array", span)
+          when "HashNode"                 then collection("Hash", span)
           when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
                "TrueNode", "FalseNode", "NilNode"
             literal(node, span)
           end
+        end
+
+        private def collection(name : String, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::CollectionNode.new(name, span)
         end
 
         private def literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?

@@ -111,6 +111,23 @@ module Tartan
         end
       end
 
+      # An array or hash literal.
+      #
+      # The contents are not modelled, so the node carries the nominal type the
+      # literal has and nothing else.  Element types would need a parameterised
+      # `Array(T)`, which the type language does not have yet.
+      class CollectionNode < Node
+        getter name : String
+
+        def initialize(@name : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+
+        def type : IR::Type
+          IR::Type::Nominal.new(@name)
+        end
+      end
+
       # Expressions evaluated in order.
       class SeqNode < Node
         getter nodes : Array(Node)

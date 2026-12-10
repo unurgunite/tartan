@@ -1,5 +1,6 @@
 require "./ir"
 require "./contracts"
+require "./premises"
 require "./diagnostics"
 require "./coverage"
 require "./corpus"
@@ -26,6 +27,7 @@ module Tartan
         coverage Report how much of a Crystal file is covered
         corpus   Prove the soundness corpus and compare with expectations
         cert     Write or re-check a certificate bundle
+        premises Check the open premises against a running program
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
         cache    Manage the proof cache (not implemented)
@@ -189,6 +191,35 @@ module Tartan
       property? check = false
     end
 
+    # Parsed options for the `premises` command.
+    class PremisesOptions
+      property input : String?
+      property ruby : String?
+      property format : String = "text"
+      property timeout : Float64?
+    end
+
+    PREMISES_USAGE = <<-TEXT
+      Usage: tartan premises <source.rb> [options]
+
+      Translate a Ruby file, then check the premises it left open against the
+      values the program actually has.  A premise is a claim the frontend could
+      not prove, such as "this constant holds an Int".  Checking it turns an
+      assumption into a fact or into a counterexample.
+
+      Options:
+        --ruby PATH         Interpreter to run the checks with (default: ruby on PATH)
+        --format FORMAT     text or json (default: text)
+        --timeout SECONDS   Give up after this long (default: 60)
+        -h, --help          Show this help
+
+      Only constant premises are checked: a constant exists once the file is
+      loaded, while a call premise would need a receiver and arguments.
+
+      Exit codes: 0 every checked premise held, 1 a premise was violated,
+      2 execution limit.
+      TEXT
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -220,6 +251,7 @@ module Tartan
       when "coverage"        then coverage(argv[1..], output, error)
       when "corpus"          then corpus(argv[1..], output, error)
       when "cert"            then cert(argv[1..], output, error)
+      when "premises"        then premises(argv[1..], output, error)
       when "server", "cache" then not_implemented(argv.first, error)
       else                        unknown_command(argv.first, error)
       end
@@ -486,6 +518,116 @@ module Tartan
 
     private def self.ir_error(error : IO, message : String) : Int32
       error.puts "tartan ir: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.premises(args : Array(String), output : IO, error : IO) : Int32
+      options = PremisesOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        case arg
+        when "--help", "-h"
+          output.print PREMISES_USAGE
+          return EXIT_OK
+        when "--ruby", "--format", "--timeout"
+          index += 1
+          return premises_error(error, "#{arg} requires a value") if index >= args.size
+          code = premises_option(arg, args[index], options, error)
+          return code if code
+        else
+          code = premises_positional(arg, options, error)
+          return code if code
+        end
+        index += 1
+      end
+      run_premises(options, output, error)
+    end
+
+    private def self.premises_positional(arg : String, options : PremisesOptions, error : IO) : Int32?
+      return premises_error(error, "unknown option #{arg}") if arg.starts_with?('-')
+      return premises_error(error, "expected one input path") if options.input
+      options.input = arg
+      nil
+    end
+
+    private def self.premises_option(arg : String, value : String, options : PremisesOptions, error : IO) : Int32?
+      case arg
+      when "--ruby"   then options.ruby = value
+      when "--format" then options.format = value
+      when "--timeout"
+        seconds = value.to_f?
+        return premises_number(error, arg, value) unless seconds
+        options.timeout = seconds
+      end
+      nil
+    end
+
+    private def self.premises_number(error : IO, option : String, value : String) : Int32
+      premises_error(error, "#{option} requires a number, got #{value}")
+    end
+
+    private def self.run_premises(options : PremisesOptions, output : IO, error : IO) : Int32
+      input = options.input
+      return premises_error(error, "missing input path") unless input
+      format = options.format
+      return premises_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+
+      result = translate_file(input)
+      report_cutoffs(result.cutoffs, result.file_cutoffs, error)
+      if result.premises.empty?
+        output.puts "tartan premises: no open premises in #{input}"
+        return EXIT_OK
+      end
+
+      ruby = options.ruby || Process.find_executable("ruby")
+      return premises_error(error, "ruby not found on PATH") unless ruby
+
+      seconds = options.timeout
+      span = seconds ? seconds.seconds : Premises::Runner::DEFAULT_TIMEOUT
+      report = Premises::Runner.check(input, result.premises, ruby, span)
+      return premises_error(error, premises_failure(report)) unless report.status.zero?
+
+      output.puts(format == "json" ? premises_json(input, report) : premises_text(report))
+      report.violated.empty? ? EXIT_OK : EXIT_REFUTED
+    rescue ex
+      premises_error(error, frontend_failure(ex))
+    end
+
+    private def self.premises_failure(report : Premises::Runner::Report) : String
+      detail = report.error.lines.last? || report.output.lines.last? || "no output"
+      "the checked program failed (#{report.status}): #{detail.strip}"
+    end
+
+    private def self.premises_text(report : Premises::Runner::Report) : String
+      String.build do |io|
+        report.checks.each do |check|
+          io << check.premise.qualified.ljust(32) << ' '
+          io << check.premise.type_name.ljust(26) << ' '
+          io << check.outcome.to_token
+          io << " (#{check.actual})" unless check.actual.empty?
+          io << '\n'
+        end
+        counts = report.checks.map(&.outcome.to_token).tally
+        io << report.checks.size << " premises: "
+        io << counts.map { |token, count| "#{count} #{token}" }.join(", ")
+      end
+    end
+
+    private def self.premises_json(input : String, report : Premises::Runner::Report) : String
+      JSON.build do |json|
+        json.object do
+          json.field "file", input
+          json.field "violated", report.violated.size
+          json.field "premises" do
+            json.array { report.checks.each(&.to_json(json)) }
+          end
+        end
+      end
+    end
+
+    private def self.premises_error(error : IO, message : String) : Int32
+      error.puts "tartan premises: #{message}"
       EXIT_ERROR
     end
 

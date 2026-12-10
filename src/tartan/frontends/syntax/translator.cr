@@ -62,10 +62,19 @@ module Tartan
         # cannot type leaves the constant unknown instead of failing the file.
         def type_of(node : Node, symbol : String) : IR::Type
           @symbol = symbol
+          @unresolved_constants = [] of String
+          # shortcut: a collection is typed only as a constant initializer, add
+          # an IR expression when a method body needs one.
+          return node.type.normalize if node.is_a?(CollectionNode)
+
           translate_expr(node).static_type.normalize
         rescue Unsupported | InternalError
           IR::Type::Top.new
         end
+
+        # Constants this file assigns but whose value was not known yet when the
+        # initializer was typed.  The frontend retries them in dependency order.
+        getter unresolved_constants = [] of String
 
         # An annotation wins over an imported signature, because the source is
         # closer to the code than the file that described it.
@@ -160,9 +169,18 @@ module Tartan
           when LitNode         then IR::Literal.new(node.value).with_span(node.span)
           when ReturnNode      then IR::Return.new(translate_expr(node.value)).with_span(node.span)
           when NopNode         then IR::Literal.new(nil).with_span(node.span)
+          when CollectionNode  then raise collection_in_body(node)
           when UnsupportedNode then raise_problem(node)
           else                      raise unsupported_expression(node)
           end
+        end
+
+        private def collection_in_body(node : CollectionNode) : Unsupported
+          Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "#{node.name} literals are not modelled inside a method body",
+            node.span,
+          )
         end
 
         private def unsupported_expression(node : Node) : Unsupported
@@ -302,7 +320,10 @@ module Tartan
         # a named premise of the generated theorem instead of a silent guess.
         private def translate_constant_read(node : ConstantReadNode) : IR::Expr
           type = @constants[node.name]?
-          return IR::ConstantRead.new(node.name, IR::Type::Top.new).with_span(node.span) unless type
+          unless type
+            @unresolved_constants << node.name
+            return IR::ConstantRead.new(node.name, IR::Type::Top.new).with_span(node.span)
+          end
           premise(type, node.name)
           IR::ConstantRead.new(node.name, type.normalize).with_span(node.span)
         end
