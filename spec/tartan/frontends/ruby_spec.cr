@@ -148,10 +148,18 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.map(&.message).should eq(["destructuring parameters are not supported"])
   end
 
-  it "records a cutoff for a rest parameter" do
-    result = translate_source("def label(*args)\n  1\nend")
-    result.methods.should be_empty
-    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+  # A rest, keyword-rest or block parameter has a fixed type, so the method is
+  # translated instead of costing a cutoff.
+  it "binds a rest parameter as an Array" do
+    method = single_method("def label(*args)\n  args\nend")
+    method.params.map(&.type.to_lean).should eq([%(Tartan.Ty.nominal "Array" [])])
+  end
+
+  it "binds a keyword-rest parameter as a Hash and a block parameter as a Proc" do
+    method = single_method("def label(**options, &block)\n  block ? options : nil\nend")
+    method.params.map(&.type.to_lean).should eq([
+      %(Tartan.Ty.nominal "Hash" []), %(Tartan.Ty.nominal "Proc" []),
+    ])
   end
 
   it "raises on a syntax error" do
@@ -248,9 +256,12 @@ describe Tartan::Frontends::Ruby::Frontend do
       end
       RUBY
     result = translate_source(source)
-    result.methods.map(&.return_type).should eq([nominal_type("Array"), nominal_type("Hash")])
+    result.methods.map(&.return_type).should eq([
+      Tartan::IR::Type::Nominal.new("Array", [string_type]),
+      Tartan::IR::Type::Nominal.new("Hash", [int_type]),
+    ])
     result.methods.first.hypotheses.map(&.lean_prop)
-      .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" []))])
+      .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))])
   end
 
   it "types a constant from another constant whatever the order" do
@@ -285,7 +296,8 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.hypotheses.should be_empty
   end
 
-  it "refuses a collection literal inside a method body and keeps the neighbours" do
+  # The parts are still walked, so a call inside the literal stays visible.
+  it "types a collection literal inside a method body" do
     result = translate_source(<<-RUBY)
       class Mixed
         def list
@@ -297,10 +309,9 @@ describe Tartan::Frontends::Ruby::Frontend do
         end
       end
       RUBY
-    result.methods.map(&.name).should eq(["fine"])
-    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
-    result.cutoffs.first.symbol.should eq("list")
-    result.cutoffs.first.message.should contain("Array literals are not modelled")
+    result.methods.map(&.name).should eq(["list", "fine"])
+    result.cutoffs.should be_empty
+    result.methods.first.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]))
   end
 
   it "takes a parameter type from the declared signature" do
@@ -420,6 +431,83 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.should be_empty
     result.cutoffs.first.message.should contain("1 parameters")
     result.cutoffs.first.message.should contain("2")
+  end
+
+  # A case has as many arms as it has `when`s, and every arm contributes to the
+  # result type because any of them may run.
+  it "translates a case as the union of its arms" do
+    method = single_method(<<-RUBY)
+      def label(value)
+        case value
+        when 1 then "one"
+        when 2 then 2
+        else nil
+        end
+      end
+      RUBY
+    method.body.should be_a(Tartan::IR::Branch)
+    method.body.static_type.normalize.to_lean.should contain("nilTy")
+    method.body.static_type.normalize.to_lean.should contain("intTy")
+  end
+
+  # The rescue body may run instead of the body, so the value is either.
+  it "translates begin/rescue as the union of the body and the handler" do
+    method = single_method(<<-RUBY)
+      def label
+        begin
+          1 + 2
+        rescue => error
+          error
+        end
+      end
+      RUBY
+    method.body.should be_a(Tartan::IR::Rescue)
+    method.body.static_type.normalize.to_lean.should contain("intTy")
+    method.body.static_type.normalize.to_lean.should contain(%(Tartan.Ty.nominal "Exception" []))
+  end
+
+  it "translates begin without a rescue as its own body" do
+    method = single_method("def label\n  begin\n    1 + 2\n  ensure\n    3\n  end\nend")
+    method.return_type.should eq(int_type)
+  end
+
+  # `and`/`or` yield either side, so the result is the union of both.
+  it "translates and/or as the union of both sides" do
+    method = single_method("def label\n  1 && \"text\"\nend")
+    method.return_type.to_lean.should contain("stringTy")
+    method.return_type.to_lean.should contain("intTy")
+  end
+
+  it "types an interpolated string as a String" do
+    method = single_method("def label(value)\n  \"a\#{value}\".size\nend")
+    method.body.should be_a(Tartan::IR::Call)
+    method.return_type.should eq(int_type)
+  end
+
+  it "translates a hash and an explicit hash argument as a Hash" do
+    method = single_method("def label\n  {a: 1}\nend")
+    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]))
+  end
+
+  # A list carries the union of its parts, so a premise about it can be checked
+  # against the elements rather than only the container.
+  it "gives an array literal its element type" do
+    single_method("def label\n  [1, 2]\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]),
+    )
+    single_method("def label\n  [1, \"two\"]\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]]),
+    )
+    single_method("def label\n  {a: 1, b: 2}\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]),
+    )
+  end
+
+  # An empty list says nothing about what will be written into it later, so it
+  # stays unparameterised instead of claiming its element type is `bot`.
+  it "leaves an empty collection unparameterised" do
+    single_method("def label\n  []\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
+    single_method("def label\n  {}\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
   end
 
   it "matches a singleton method only through its class-method flag" do

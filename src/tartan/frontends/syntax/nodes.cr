@@ -65,8 +65,15 @@ module Tartan
       class ParamNode < Node
         getter name : String
         getter type : IR::Type?
+        # The default value, which may bind further locals before the body runs.
+        getter default : Node?
 
-        def initialize(@name : String, @type : IR::Type?, span : IR::SourceSpan? = nil)
+        def initialize(
+          @name : String,
+          @type : IR::Type?,
+          span : IR::SourceSpan? = nil,
+          @default : Node? = nil,
+        )
           super(span)
         end
       end
@@ -111,20 +118,72 @@ module Tartan
         end
       end
 
-      # An array or hash literal.
+      # A value built from parts, such as an array, a hash or an interpolated
+      # string.
       #
-      # The contents are not modelled, so the node carries the nominal type the
-      # literal has and nothing else.  Element types would need a parameterised
-      # `Array(T)`, which the type language does not have yet.
-      class CollectionNode < Node
+      # The IR tracks types rather than values, so a constructor appears as the
+      # parts it evaluates and the type it produces.  That is enough to type the
+      # method without claiming anything about the parts' contents.
+      class ConstructNode < Node
         getter name : String
+        getter args : Array(Node)
+        getter type : IR::Type
+        # Which arguments determine the element type: every part of a list, only
+        # the values of a hash.  Empty when the type has no parameter.
+        getter element_indexes : Array(Int32)
 
-        def initialize(@name : String, span : IR::SourceSpan? = nil)
+        def initialize(
+          @name : String,
+          @args : Array(Node),
+          @type : IR::Type,
+          span : IR::SourceSpan? = nil,
+          @element_indexes : Array(Int32) = [] of Int32,
+        )
           super(span)
         end
+      end
 
-        def type : IR::Type
-          IR::Type::Nominal.new(@name)
+      # A `case`/`when`, with an optional subject and an optional `else`.
+      class CaseNode < Node
+        getter subject : Node?
+        getter whens : Array(WhenNode)
+        getter else_node : Node?
+
+        def initialize(
+          @subject : Node?,
+          @whens : Array(WhenNode),
+          @else_node : Node?,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
+        end
+      end
+
+      # One `when` arm of a `case`.
+      class WhenNode < Node
+        getter conditions : Array(Node)
+        getter body : Node
+
+        def initialize(@conditions : Array(Node), @body : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # `begin`/`rescue`/`ensure`.  The body may raise, so the value is either
+      # the body's type or the rescue's.
+      class RescueNode < Node
+        getter body : Node
+        getter rescue_body : Node
+        # The variable `rescue => e` binds for the rescue body.
+        getter variable : String?
+
+        def initialize(
+          @body : Node,
+          @rescue_body : Node,
+          @variable : String? = nil,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
         end
       end
 

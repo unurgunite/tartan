@@ -72,6 +72,9 @@ module Tartan
           when "ConstantWriteNode"         then convert_constant_write(node, span)
           when "IfNode"                    then convert_if(node, span)
           when "UnlessNode"                then convert_unless(node, span)
+          when "AndNode", "OrNode"         then convert_boolean(node, span)
+          when "CaseNode"                  then convert_case(node, span)
+          when "BeginNode"                 then convert_begin(node, span)
           when "ReturnNode"                then convert_return(node, span)
           end
         end
@@ -84,16 +87,122 @@ module Tartan
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
           when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
-          when "ArrayNode"                then collection("Array", span)
-          when "HashNode"                 then collection("Hash", span)
+          else                                 value(node, span)
+          end
+        end
+
+        # Values a method can build or name directly.
+        private def value(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
+          case node.name
+          when "ArrayNode"              then convert_collection(node, "Array", span)
+          when "HashNode"               then convert_collection(node, "Hash", span)
+          when "KeywordHashNode"        then convert_collection(node, "Hash", span)
+          when "RangeNode"              then convert_collection(node, "Range", span)
+          when "InterpolatedStringNode" then construct("String", IR::Type::StringTy.new, span)
+          when "InterpolatedSymbolNode" then construct("Symbol", IR::Type::SymbolTy.new, span)
+          when "RegularExpressionNode"  then construct("Regexp", IR::Type::Nominal.new("Regexp"), span)
           when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
                "TrueNode", "FalseNode", "NilNode"
             literal(node, span)
           end
         end
 
-        private def collection(name : String, span : IR::SourceSpan?) : Syntax::Node
-          Syntax::CollectionNode.new(name, span)
+        # A literal list or hash.  The elements are kept so a body can be
+        # translated: the type has no element type, but the parts still have to
+        # be walked, because they may contain calls or unsupported nodes.
+        #
+        # shortcut: elements are typed but not stored, so `Array(Int)` and an
+        # empty array look the same; add a parameterised type when a premise
+        # needs to talk about element types.
+        private def convert_collection(
+          node : Serializer::Node,
+          name : String,
+          span : IR::SourceSpan?,
+        ) : Syntax::Node
+          parts = collection_parts(node)
+          indexes = element_indexes(node, parts.size)
+          construct(name, IR::Type::Nominal.new(name), span, parts, indexes)
+        end
+
+        # A list has one element type for all its parts.  A hash is a flat list of
+        # keys and values, so only the values describe the element type.
+        private def element_indexes(node : Serializer::Node, size : Int32) : Array(Int32)
+          return (0...size).to_a if node.name == "ArrayNode"
+          return [] of Int32 unless node.name == "HashNode" || node.name == "KeywordHashNode"
+          (0...size).select(&.odd?)
+        end
+
+        private def collection_parts(node : Serializer::Node) : Array(Serializer::Node)
+          case node.name
+          when "ArrayNode"       then node.fetch_nodes("elements")
+          when "HashNode"        then assoc_parts(node)
+          when "KeywordHashNode" then assoc_parts(node)
+          when "RangeNode"       then [node.node?("left"), node.node?("right")].compact
+          else                        [] of Serializer::Node
+          end
+        end
+
+        # A hash literal is a list of `key => value` pairs.
+        private def assoc_parts(node : Serializer::Node) : Array(Serializer::Node)
+          node.fetch_nodes("elements").flat_map do |pair|
+            next [] of Serializer::Node unless pair.name == "AssocNode"
+            [pair.node?("key"), pair.node?("value")].compact
+          end
+        end
+
+        private def construct(
+          name : String,
+          type : IR::Type,
+          span : IR::SourceSpan?,
+          parts : Array(Serializer::Node) = [] of Serializer::Node,
+          indexes : Array(Int32) = [] of Int32,
+        ) : Syntax::Node
+          Syntax::ConstructNode.new(name, parts.map { |part| convert(part) }, type, span, indexes)
+        end
+
+        # `case x when ... else ... end`.  `when` is a `===` call, which the IR
+        # does not model, so the adapter keeps the subject as the test and the
+        # arms as branches.
+        # `left && right` and `left || right` yield one side or the other, so the
+        # value is a branch whose sides are the two operands.  Nothing is
+        # narrowed: the operands are not tests the IR can model.
+        private def convert_boolean(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          left = convert(node.fetch_node("left"))
+          right = convert(node.fetch_node("right"))
+          return Syntax::IfNode.new(left, right, left, span) if node.name == "AndNode"
+          Syntax::IfNode.new(left, left, right, span)
+        end
+
+        private def convert_case(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          subject = node.node?("predicate").try { |child| convert(child) }
+          arms = node.fetch_nodes("conditions").map { |arm| convert_when(arm) }
+          else_node = node.node?("else_clause").try { |child| branch(child.node?("statements"), span) }
+          Syntax::CaseNode.new(subject, arms, else_node, span)
+        end
+
+        private def convert_when(node : Serializer::Node) : Syntax::WhenNode
+          conditions = node.fetch_nodes("conditions").map { |condition| convert(condition) }
+          Syntax::WhenNode.new(conditions, branch(node.node?("statements"), span_of(node)), span_of(node))
+        end
+
+        # `begin`/`rescue`.  `ensure` and `else` do not change the value, so they
+        # are evaluated for their own translation and the result is the union of
+        # the body and the rescue.
+        private def convert_begin(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          body = branch(node.node?("statements"), span)
+          rescue_clause = node.node?("rescue_clause")
+          return body unless rescue_clause
+          convert_rescue(body, rescue_clause, span)
+        end
+
+        # A rescue clause may carry another one for the exceptions its own does
+        # not handle, so the handlers chain.
+        private def convert_rescue(body : Syntax::Node, clause : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          rescue_body = branch(clause.node?("statements"), span)
+          subsequent = clause.node?("subsequent")
+          rescue_body = convert_rescue(rescue_body, subsequent, span) if subsequent
+          variable = clause.node?("reference").try(&.string?("name"))
+          Syntax::RescueNode.new(body, rescue_body, variable, span)
         end
 
         private def literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
@@ -161,18 +270,37 @@ module Tartan
           )
         end
 
-        # A required, optional or keyword parameter can be bound from a declared
-        # type.  A rest, keyword-rest or block parameter changes the calling
-        # convention, which the IR does not model.
+        # A destructuring parameter binds names to parts of one argument, which
+        # the IR does not model.  The remaining kinds have a fixed type: `*rest`
+        # is an `Array`, `**keywords` a `Hash` and `&block` a `Proc`, so they are
+        # bound to the nominal type instead of costing the method.
         private def parameter_problem(node : Serializer::Node?, span : IR::SourceSpan?) : Syntax::UnsupportedNode?
           return if node.nil?
           return destructuring_parameters(span) if destructuring?(node)
-          return if node.node?("rest").nil? && node.node?("keyword_rest").nil? && node.node?("block").nil?
-          Syntax::UnsupportedNode.new(
-            IR::CutoffReason::UnsupportedSyntax,
-            "rest, keyword-rest and block parameters are not supported",
-            span,
-          )
+          nil
+        end
+
+        # The nominal type a rest, keyword-rest or block parameter has inside
+        # the body.  A missing name is not a parameter the body can read.
+        private def kinds_of(node : Serializer::Node?) : Array(Tuple(String, IR::Type))
+          return [] of Tuple(String, IR::Type) unless node
+          facts = [] of Tuple(String, IR::Type)
+          rest = node.node?("rest")
+          if rest
+            name = rest.string?("name")
+            facts << {name, IR::Type::Nominal.new("Array")} if name
+          end
+          keyword_rest = node.node?("keyword_rest")
+          if keyword_rest
+            name = keyword_rest.name == "BlockParameterNode" ? nil : keyword_rest.string?("name")
+            facts << {name, IR::Type::Nominal.new("Hash")} if name
+          end
+          block = node.node?("block")
+          if block
+            name = block.string?("name")
+            facts << {name, IR::Type::Nominal.new("Proc")} if name
+          end
+          facts
         end
 
         # A destructuring parameter has no name of its own: `def f((a, b))`
@@ -193,13 +321,18 @@ module Tartan
           )
         end
 
-        # Parameters in source order: requireds, optionals, posts, keywords.
+        # Parameters in source order: requireds, optionals, posts, keywords, then
+        # the rest, keyword-rest and block parameters, which have a fixed type.
         private def params_of(node : Serializer::Node?) : Array(Syntax::ParamNode)
           return [] of Syntax::ParamNode unless node
-          %w[requireds optionals posts keywords].flat_map do |field|
+          positional = %w[requireds optionals posts keywords].flat_map do |field|
             node.fetch_nodes(field).map do |param|
-              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param))
+              default = param.node?("value").try { |child| convert(child) }
+              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param), default)
             end
+          end
+          kinds_of(node).reduce(positional) do |params, (name, type)|
+            params + [Syntax::ParamNode.new(name, type, span_of(node))]
           end
         end
 

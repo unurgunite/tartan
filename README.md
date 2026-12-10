@@ -416,14 +416,25 @@ signature says `String` is then a refutation instead of a tautology. `--declarat
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
 - Modules and classes, walked for method definitions; `def self.foo` keeps the class-method flag.
-- Methods with required, optional and keyword parameters. A rest or block parameter is a cutoff, because it changes
-  the calling convention the IR does not model.
+- Methods with required, optional and keyword parameters, plus rest, keyword-rest and block parameters, which are
+  bound to their runtime types: `*rest` is an `Array`, `**keywords` a `Hash` and `&block` a `Proc`. A destructuring
+  parameter like `def move((x, y))` is still a cutoff, because it binds names to parts of one argument.
 - Integer, float, string, symbol, boolean, and `nil` literals.
+- Array, hash, range, regular-expression and string-interpolation literals, which are typed by the value they build:
+  `Array`, `Hash`, `Range`, `Regexp` and `String`. A list carries the union of its parts as its element type, so `[1, 2]`
+  is `Array(Int)` and `[1, "two"]` is `Array(Int | String)`, and a hash carries the union of its values. An empty
+  literal stays unparameterised: it says nothing about what will be written into it later, so it must not claim an
+  element type.
 - Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
 - Instance variables written and read in the same method, with a call that may mutate the receiver in between dropping
   what was written. A read with nothing written before it is `Top`, because another method may have set it.
-- `if` and `unless` with any condition. An `is_a?` or `nil?` test narrows the tested local in each branch; any other
-  condition keeps the branch and takes the union of both sides, since nothing is known about the tested value.
+- `if`, `unless`, `case`/`when` and `and`/`or` with any condition. An `is_a?` or `nil?` test narrows the tested local
+  in each branch; any other condition keeps the branch and takes the union of both sides, since nothing is known about
+  the tested value. `case` becomes one branch per arm and `and`/`or` a branch that yields one side or the other, so
+  the result is the union of every alternative. A local assigned in a branch exists after it, typed as the union of
+  the branches with `nil` for the side that never ran, which is how Ruby binds it.
+- `begin`/`rescue`, where the value is either the body's type or the rescue's, and `rescue => error` binds the
+  exception as a nominal `Exception` for the rescue body only.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,
@@ -436,15 +447,21 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
 
-Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or block parameters, destructuring
-parameters like `def move((x, y))`, nested constant paths, `and`/`or`, `case`, `begin`/`rescue`, and every other node
-prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a
-proof.
+Anything else becomes a cutoff on that method: a block passed to a call, `self.foo` calls, destructuring parameters
+like `def move((x, y))`, multiple assignment, nested constant paths, method aliases, global variables, singletons like
+`class << self`, and every other node prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of
+blocks reports cutoffs instead of a proof.
+
+A block is the one construct left that is a semantic decision rather than a mapping: the callee runs the body, so its
+type cannot be inferred without knowing the calling convention. The honest next step is to take the call's return type
+from the contract set and record a premise saying the block body was not checked, rather than to type the body as if
+it ran inline.
 
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
 actually has matches the type the theorem assumed. A premise that holds is evidence the frontend's inference is right;
-one that is violated is a bug found without a proof.
+one that is violated is a bug found without a proof. A parameterised collection is checked through its elements too, so
+an `Array(Int)` holding a string is a violation rather than a value that matches the container's class.
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
