@@ -244,6 +244,7 @@ tartan coverage source.cr
 tartan coverage source.cr --format json
 tartan corpus
 tartan corpus corpus/ruby
+tartan premises script.rb
 tartan cert method.json
 tartan cert --check <bundle|cert_id>
 tartan lean method.json
@@ -296,6 +297,13 @@ A premise is a call the frontend could not resolve: instead of a silent `Top` th
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
 exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are
 placeholders and return exit code `2`.
+
+`tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
+script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,
+`violated`, `missing` or `untyped` per premise. A premise that holds is a fact instead of an assumption; a violated one
+exits `1`, because the claim the theorem rests on is false. Only constant premises are checked today: a constant exists
+once the file is loaded, while a call premise would need a receiver and arguments. The constant is looked up the way Ruby
+looks it up, innermost scope first, so a read inside `A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
 
 ## Exit codes
 
@@ -432,6 +440,11 @@ Anything else becomes a cutoff on that method: blocks, `self.foo` calls, rest or
 parameters like `def move((x, y))`, nested constant paths, `and`/`or`, `case`, `begin`/`rescue`, and every other node
 prism can produce. The reason is `unsupported_syntax`, so a Ruby file full of blocks reports cutoffs instead of a
 proof.
+
+A constant premise is also the one kind of premise that can be checked without inventing arguments, so
+`tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
+actually has matches the type the theorem assumed. A premise that holds is evidence the frontend's inference is right;
+one that is violated is a bug found without a proof.
 
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they

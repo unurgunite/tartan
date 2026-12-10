@@ -1,5 +1,6 @@
 require "../../ir"
 require "../../contracts"
+require "../../premises"
 
 require "./unsupported"
 require "./nodes"
@@ -24,6 +25,9 @@ module Tartan
         # Imported signatures this file did not use.  A declarations document
         # may describe several files, so these are a warning, not an error.
         getter unused_declarations : Array(Contracts::Declarations::Signature)
+        # Open premises with the type behind them, ready to be checked against a
+        # running program.
+        getter premises : Array(Premises::Premise)
 
         def initialize(
           @methods : Array(IR::Method),
@@ -32,6 +36,7 @@ module Tartan
           @contracted_methods : Int32,
           @defs : Int32,
           @unused_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+          @premises : Array(Premises::Premise) = [] of Premises::Premise,
         )
         end
       end
@@ -62,7 +67,29 @@ module Tartan
           cutoffs = [] of IR::CutoffEvent
           constants = constant_types(tree, table, file, contracts, provider)
           used = translate_defs(defs, table, file, contracts, provider, untyped_params, declarations, constants, methods, cutoffs)
-          Result.new(methods, cutoffs, file_cutoffs, contracted(defs), defs.size, unused(declarations, used))
+          Result.new(
+            methods, cutoffs, file_cutoffs, contracted(defs), defs.size, unused(declarations, used),
+            premises(methods, constants),
+          )
+        end
+
+        # The IR keeps the proposition but not the type it mentions, so the type
+        # comes from the constant table the translator worked from.  The
+        # proposition text is the only marker of which premise kind this is.
+        private def premises(methods : Array(IR::Method), constants : Hash(String, IR::Type)) : Array(Premises::Premise)
+          found = [] of Premises::Premise
+          methods.each do |method|
+            method.hypotheses.each do |hypothesis|
+              next unless hypothesis.lean_prop.starts_with?("Tartan.ConstantValue")
+
+              type = constants[hypothesis.symbol]?
+              next unless type
+
+              found << Premises::Premise.new(hypothesis.symbol, type, method.owner, method.symbol)
+            end
+          end
+          found.uniq! { |premise| "#{premise.qualified}:#{premise.type_name}" }
+          found
         end
 
         # Every signature a def was proved against, so the ones left over can
