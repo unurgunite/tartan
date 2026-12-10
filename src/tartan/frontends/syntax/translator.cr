@@ -63,10 +63,6 @@ module Tartan
         def type_of(node : Node, symbol : String) : IR::Type
           @symbol = symbol
           @unresolved_constants = [] of String
-          # shortcut: a collection is typed only as a constant initializer, add
-          # an IR expression when a method body needs one.
-          return node.type.normalize if node.is_a?(CollectionNode)
-
           translate_expr(node).static_type.normalize
         rescue Unsupported | InternalError
           IR::Type::Top.new
@@ -102,6 +98,28 @@ module Tartan
             type = param.type || declared_param(index) || untyped_param(param)
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
+            # A default value runs before the body and may bind its own locals,
+            # as in `def f(x = (seen = true; nil))`.
+            record_defaults(param.default)
+          end
+        end
+
+        # Binds the locals a default value assigns, without translating it: the
+        # value itself does not reach the body, but the names it binds do.
+        private def record_defaults(node : Node?) : Nil
+          case node
+          when AssignNode
+            @locals[node.name] = literal_type(node.value)
+            record_defaults(node.value)
+          when SeqNode
+            node.nodes.each { |child| record_defaults(child) }
+          end
+        end
+
+        private def literal_type(node : Node) : IR::Type
+          case node
+          when LitNode then IR::Literal.new(node.value).static_type.normalize
+          else              IR::Type::Top.new
           end
         end
 
@@ -159,7 +177,16 @@ module Tartan
           when IsANode           then translate_test(node)
           when AssignNode        then translate_assign(node)
           when CallNode          then translate_call(node)
-          else                        translate_leaf(node)
+          else                        translate_structure(node)
+          end
+        end
+
+        private def translate_structure(node : Node) : IR::Expr
+          case node
+          when CaseNode      then translate_case(node)
+          when RescueNode    then translate_rescue(node)
+          when ConstructNode then translate_construct(node)
+          else                    translate_leaf(node)
           end
         end
 
@@ -169,18 +196,9 @@ module Tartan
           when LitNode         then IR::Literal.new(node.value).with_span(node.span)
           when ReturnNode      then IR::Return.new(translate_expr(node.value)).with_span(node.span)
           when NopNode         then IR::Literal.new(nil).with_span(node.span)
-          when CollectionNode  then raise collection_in_body(node)
           when UnsupportedNode then raise_problem(node)
           else                      raise unsupported_expression(node)
           end
-        end
-
-        private def collection_in_body(node : CollectionNode) : Unsupported
-          Unsupported.new(
-            IR::CutoffReason::UnsupportedSyntax,
-            "#{node.name} literals are not modelled inside a method body",
-            node.span,
-          )
         end
 
         private def unsupported_expression(node : Node) : Unsupported
@@ -196,6 +214,75 @@ module Tartan
           IR::Seq.new(exprs).with_span(node.span)
         end
 
+        # A value built from parts.  The IR has no constructor expression, and
+        # the type is what a proof needs, so it appears as a call whose callee
+        # names the constructor and whose return type is the type it builds.
+        private def translate_construct(node : ConstructNode) : IR::Expr
+          args = node.args.map { |arg| translate_expr(arg) }
+          IR::Call.new(node.name, args, construct_type(node, args), IR::Purity::Pure).with_span(node.span)
+        end
+
+        # A list carries the union of its parts as its element type, and a hash
+        # the union of its values.  An empty list says nothing about its future
+        # elements, so it stays unparameterised rather than claiming `bot`.
+        private def construct_type(node : ConstructNode, args : Array(IR::Expr)) : IR::Type
+          indexes = node.element_indexes
+          return node.type if indexes.empty?
+          elements = indexes.compact_map { |index| args[index]? }.map(&.static_type)
+          element = elements.empty? ? nil : IR::Type::Union.new(elements).normalize
+          # `Top` says nothing about the elements, so it is not a parameter: an
+          # `Array(Top)` and an `Array` would have to be checked the same way.
+          return node.type if element.nil? || element.is_a?(IR::Type::Top)
+          IR::Type::Nominal.new(node.name, [element])
+        end
+
+        # `case`/`when` selects a branch, so it is a branch per arm.  Nothing is
+        # narrowed: `when` compares with `===`, which the IR does not model, so
+        # the tested value keeps its type and the result is the union of every
+        # arm.
+        private def translate_case(node : CaseNode) : IR::Expr
+          subject = node.subject.try { |child| translate_expr(child) }
+          saved = @locals.dup
+          result = translate_else_of_case(node)
+          arms = [@locals.dup]
+          node.whens.reverse_each do |arm|
+            @locals = saved.dup
+            body = translate_expr(arm.body)
+            arms << @locals.dup
+            result = IR::Branch.new(IR::Predicate::Truthy, test_for(arm, subject), body, result).with_span(arm.span)
+          end
+          @locals = merge_locals(saved, arms)
+          result
+        end
+
+        # A `when` condition is a `===` call, which is not modelled.  The
+        # subject is the value under test, so it stands in as the test; the
+        # result type is the union of every arm either way.
+        private def test_for(arm : WhenNode, subject : IR::Expr?) : IR::Expr
+          return subject if subject
+          first = arm.conditions.first?
+          first ? translate_expr(first) : IR::Literal.new(nil)
+        end
+
+        private def translate_else_of_case(node : CaseNode) : IR::Expr
+          else_node = node.else_node
+          else_node ? translate_expr(else_node) : IR::Literal.new(nil)
+        end
+
+        # The body runs first and may raise, so the value is either the body's
+        # type or the rescue's.
+        private def translate_rescue(node : RescueNode) : IR::Expr
+          body = translate_expr(node.body)
+          # `rescue => e` binds the exception for the rescue body only.
+          saved = @locals.dup
+          if variable = node.variable
+            @locals[variable] = IR::Type::Nominal.new("Exception")
+          end
+          rescue_body = translate_expr(node.rescue_body)
+          @locals = saved
+          IR::Rescue.new(body, rescue_body).with_span(node.span)
+        end
+
         private def translate_if(node : IfNode) : IR::Expr
           condition = node.cond
           return translate_test_if(node, condition) if condition.is_a?(IsANode)
@@ -209,10 +296,11 @@ module Tartan
           saved = @locals.dup
           narrow(condition, negated: false)
           then_branch = translate_expr(node.then_node)
+          then_locals = @locals.dup
           @locals = saved.dup
           narrow(condition, negated: true)
           else_branch = translate_else(node)
-          @locals = saved
+          @locals = merge_locals(saved, [then_locals, @locals.dup])
           IR::Branch.new(
             predicate(condition),
             subject,
@@ -229,15 +317,32 @@ module Tartan
           subject = translate_expr(condition)
           saved = @locals.dup
           then_branch = translate_expr(node.then_node)
+          then_locals = @locals.dup
           @locals = saved.dup
           else_branch = translate_else(node)
-          @locals = saved
+          @locals = merge_locals(saved, [then_locals, @locals.dup])
           IR::Branch.new(
             IR::Predicate::Truthy,
             subject,
             then_branch,
             else_branch,
           ).with_span(node.span)
+        end
+
+        # A local assigned in a branch exists after it regardless: Ruby binds the
+        # name for the whole method, and a branch that did not assign it leaves
+        # nil.  So the merged type is the union of the branches, with nil for the
+        # side that never ran.
+        private def merge_locals(
+          saved : Hash(String, IR::Type),
+          branches : Array(Hash(String, IR::Type)),
+        ) : Hash(String, IR::Type)
+          merged = saved.dup
+          branches.flat_map(&.keys).uniq!.each do |name|
+            types = branches.map { |branch| branch[name]? || IR::Type::NilTy.new }
+            merged[name] = IR::Type::Union.new(types).normalize
+          end
+          merged
         end
 
         private def translate_else(node : IfNode) : IR::Expr
@@ -303,12 +408,132 @@ module Tartan
           # A pure or read-only call cannot change what an instance variable
           # holds; anything else may, so what was written before it is dropped.
           @ivars.clear unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+          block = node.block
+          return plain_call(node, receiver, args, call_purity) unless block
+          body = translate_block(block, node, receiver)
+          IR::Call.new(
+            callee(node, receiver),
+            args + [body],
+            block_return_type(node, receiver, body),
+            call_purity,
+          ).with_span(node.span)
+        end
+
+        private def plain_call(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr), call_purity : IR::Purity) : IR::Expr
           IR::Call.new(
             callee(node, receiver),
             args,
             call_return_type(node, receiver),
             call_purity,
           ).with_span(node.span)
+        end
+
+        # The block runs with its parameters bound, so its body is translated
+        # rather than skipped.  It may run any number of times, including none,
+        # so a local it assigns afterwards holds either the old type or the new
+        # one, and its own parameters never leak into the method.
+        private def translate_block(block : BlockNode, node : CallNode, receiver : IR::Expr?) : IR::Expr
+          saved = @locals.dup
+          block_param_types(node.name, receiver.try(&.static_type.normalize), block.params.size).each_with_index do |type, index|
+            name = block.params[index]?
+            @locals[name] = type if name
+          end
+          body = translate_expr(block.body)
+          saved.each do |name, before|
+            next if block.params.includes?(name)
+            after = @locals[name]?
+            @locals[name] = IR::Type::Union.new([before, after]).normalize if after
+          end
+          block.params.each do |name|
+            if before = saved[name]?
+              @locals[name] = before
+            else
+              @locals.delete(name)
+            end
+          end
+          body
+        end
+
+        # What a block parameter binds comes from the callee and the receiver:
+        # `[1, 2].each { |x| }` binds an `Int`, `"ab".each_char { |c| }` a
+        # `String`, and anything unrecognised binds nothing at all, so the
+        # parameter is `Top` and the body says nothing it cannot support.
+        private def block_param_types(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
+          return [] of IR::Type if count.zero?
+          first = block_param_type(name, type)
+          followed = name == "each_with_index" || name == "with_index"
+          (0...count).map do |index|
+            next first if index.zero?
+            followed && index == 1 ? IR::Type::IntTy.new : block_param_type(name, type)
+          end
+        end
+
+        private def block_param_type(name : String, type : IR::Type?) : IR::Type
+          case type
+          when IR::Type::Nominal
+            # A hash carries the type of its values, so `each_key` binds
+            # nothing it could support while `each_value` binds the value type.
+            return IR::Type::Top.new if type.name == "Hash" && name == "each_key"
+            collection_element(type)
+          when IR::Type::IntTy
+            %w[times upto downto step].includes?(name) ? IR::Type::IntTy.new : IR::Type::Top.new
+          when IR::Type::StringTy
+            %w[each_line each_char each_byte each_grapheme_cluster].includes?(name) ? IR::Type::StringTy.new : IR::Type::Top.new
+          else
+            IR::Type::Top.new
+          end
+        end
+
+        private def collection_element(type : IR::Type::Nominal) : IR::Type
+          type.args.first? || IR::Type::Top.new
+        end
+
+        # The result of a block call comes from the callee, not from the block:
+        # `each` and `select` return the receiver, `map` an array of what the
+        # block produced.  Anything not listed here falls back to the ordinary
+        # call rules, so the block costs nothing it cannot support.
+        private def block_return_type(node : CallNode, receiver : IR::Expr?, body : IR::Expr) : IR::Type
+          type = receiver.try(&.static_type.normalize)
+          resolved = type.try { |known| block_type_of(known, node.name, body) }
+          resolved || call_return_type(node, receiver)
+        end
+
+        private def block_type_of(type : IR::Type, name : String, body : IR::Expr) : IR::Type?
+          case type
+          when IR::Type::Nominal
+            case type.name
+            when "Array" then array_block_type(type, name, body)
+            when "Hash"  then hash_block_type(type, name, body)
+            when "Range"
+              return type if %w[each step].includes?(name)
+              collect_array(name, body)
+            end
+          when IR::Type::IntTy
+            %w[times upto downto step].includes?(name) ? type : nil
+          when IR::Type::StringTy
+            %w[each_line each_char each_byte each_grapheme_cluster].includes?(name) ? type : nil
+          end
+        end
+
+        private def array_block_type(type : IR::Type::Nominal, name : String, body : IR::Expr) : IR::Type?
+          return type if %w[each each_with_index each_entry reverse_each select reject filter sort sort_by uniq].includes?(name)
+          return IR::Type::Union.new([collection_element(type), IR::Type::NilTy.new]) if %w[find detect].includes?(name)
+          return IR::Type::Nominal.new("Array") if %w[flat_map filter_map].includes?(name)
+          collect_array(name, body)
+        end
+
+        private def hash_block_type(type : IR::Type::Nominal, name : String, body : IR::Expr) : IR::Type?
+          return type if %w[each each_pair each_key each_value select reject filter sort_by].includes?(name)
+          collect_array(name, body)
+        end
+
+        # `map` and its aliases return an array of what the block produced, so
+        # the element type is the block's own type.
+        private def collect_array(name : String, body : IR::Expr) : IR::Type?
+          return unless %w[map collect map!].includes?(name)
+          element = body.static_type.normalize
+          return IR::Type::Nominal.new("Array") if element.is_a?(IR::Type::Top)
+          IR::Type::Nominal.new("Array", [element])
         end
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr

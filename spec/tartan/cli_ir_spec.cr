@@ -11,10 +11,13 @@ ensure
   Dir.delete(dir) if dir && Dir.exists?(dir)
 end
 
-private def run_ir_cli(args : Array(String)) : Tuple(Int32, String, String)
+private def run_ir_cli(
+  args : Array(String),
+  input : IO = IO::Memory.new,
+) : Tuple(Int32, String, String)
   output_io = IO::Memory.new
   error_io = IO::Memory.new
-  code = Tartan::CLI.run(["ir"] + args, output_io, error_io)
+  code = Tartan::CLI.run(["ir"] + args, output_io, error_io, input)
   {code, output_io.to_s, error_io.to_s}
 end
 
@@ -136,6 +139,18 @@ describe "tartan ir --declarations" do
         output.should contain(%("params":[{"name":"value","type":{"kind":"int"}}]))
         output.should contain(%("return_type":{"kind":"string"}))
       end
+    end
+  end
+
+  it "reads the declarations document from stdin" do
+    with_ir_ruby_source(source) do |path|
+      document = %({"schema_version":1,"source":"rbs","source_version":"rbs 4.1.3","methods":[#{entries}]})
+      code, output, error = run_ir_cli([path, "--declarations", "-"], IO::Memory.new(document))
+
+      code.should eq(0)
+      error.should be_empty
+      output.should contain(%("params":[{"name":"value","type":{"kind":"int"}}]))
+      output.should contain(%("return_type":{"kind":"string"}))
     end
   end
 

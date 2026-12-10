@@ -353,7 +353,7 @@ describe "tartan verify on a source file" do
   end
 
   it "translates a Ruby file and reports its cutoffs without a toolchain" do
-    source = "def each_one\n  [1].each { |x| x }\nend\n"
+    source = "def split_up\n  first, second = 1, 2\nend\n"
     with_fake_lake("#!/bin/sh\nexit 0\n") do
       with_verify_source("sample.rb", source) do |path|
         code, output, _error = run_verify_path(path)
@@ -365,10 +365,15 @@ describe "tartan verify on a source file" do
   end
 end
 
-private def run_verify_declared(path : String, declarations : String) : {Int32, String, String}
+private def run_verify_declared(
+  path : String,
+  declarations : String,
+  input : IO = IO::Memory.new,
+) : {Int32, String, String}
   output = IO::Memory.new
   error = IO::Memory.new
-  code = Tartan::CLI.run(["verify", path, "--declarations", declarations, "--format", "json"], output, error)
+  code = Tartan::CLI.run(
+    ["verify", path, "--declarations", declarations, "--format", "json"], output, error, input)
   {code, output.to_s, error.to_s}
 end
 
@@ -402,6 +407,19 @@ describe "tartan verify --declarations" do
         output.should contain("tartan.refuted_obligation")
         output.should contain("is not below")
       end
+    end
+  end
+
+  # A producer can pipe the document in, so the producer does not need a file
+  # on disk and neither does the caller.
+  it "reads the declarations document from stdin" do
+    with_verify_source("calc.rb", source) do |path|
+      document = %({"schema_version":1,"source":"rbs","methods":[#{entries}]})
+      code, output, _error = run_verify_declared(path, "-", IO::Memory.new(document))
+
+      code.should eq(1)
+      output.should contain(%("verdict":"refuted"))
+      output.should contain("is not below")
     end
   end
 
