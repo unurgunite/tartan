@@ -66,7 +66,8 @@ refusal or a counterexample, never a false proof.
 | File | Expected | Why |
 | --- | --- | --- |
 | `proven_refl.rb` | `proven` | A Ruby method whose body type is the goal, reached from a class. |
-| `cutoff_block.rb` | `cutoff` | A block is outside the translated subset. |
+| `proven_block.rb` | `proven` | A block parameter is bound from the receiver's element type, so the body proves. |
+| `cutoff_multi_write.rb` | `cutoff` | Multiple assignment is outside the translated subset. |
 
 ## In CI
 

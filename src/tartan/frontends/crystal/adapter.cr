@@ -188,7 +188,7 @@ module Tartan
           end
           receiver = node.obj.try { |obj| convert(obj, file) }
           args = node.args.map { |arg| convert(arg, file) }
-          CallNode.new(receiver, node.name, args, span)
+          CallNode.new(receiver, node.name, args, nil, span)
         end
 
         private def optional(node : ::Crystal::ASTNode?, file : String) : Node?
