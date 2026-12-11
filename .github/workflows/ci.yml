@@ -243,7 +243,7 @@ jobs:
         run: shards build tartan
 
       - name: Check coverage against the baseline
-        run: ./bin/tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json
+        run: ./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --baseline .tartan/coverage-baseline.json
 
       # Informational: TARTAN's own source exercises the frontend on real code,
       # and the number is interesting even when it is low.

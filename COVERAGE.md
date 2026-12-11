@@ -91,9 +91,12 @@ Every reason key is emitted even when its count is zero, so a missing key never 
 ## The baseline gate
 
 ```shell
-tartan coverage corpus/crystal samples/crystal --write-baseline .tartan/coverage-baseline.json
-tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json
+tartan coverage corpus/crystal corpus/ruby samples/crystal --write-baseline .tartan/coverage-baseline.json
+tartan coverage corpus/crystal corpus/ruby samples/crystal --baseline .tartan/coverage-baseline.json
 ```
+
+The checked-in baseline covers `corpus/crystal`, `corpus/ruby` and `samples/crystal`, so a Crystal or Ruby case that
+loses its verdict fails the gate. CI runs the same command over the same paths.
 
 A run fails when any of these is true:
 
