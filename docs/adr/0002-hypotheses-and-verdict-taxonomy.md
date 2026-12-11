@@ -52,6 +52,19 @@ call on `self` is the same call: `self.foo` inside `Calc` targets `Calc`'s own m
 map, keyed by name, arity and kind — `def label` and `def self.label` are different methods and are never merged. A
 bare `self` is typed as the class the method belongs to.
 
+The key is scoped to the class, not to the file, because two classes that both define `value` are two methods: the map
+stores the class the definition belongs to alongside the name, so `A#use` and `B#use` get their own answers instead of a
+union of the file. `class << self` is not a separate scope either — its definitions are class methods of the enclosing
+class and are spliced in as such. A class that mixes a module in (`include` for instances, `extend` for the class) is
+the one case where a method really does come from elsewhere in the file, so a call with no definition in the class
+falls back to the modules it mixed in, and the answer is the union of the modules that define it since which one wins
+depends on include order. The class's own definition still wins, and if the class defines the name but its body taught
+nothing the answer is unknown rather than the module's type — reporting the mixin's type for a method the class
+overrides would be wrong. Only a bare constant names a module the file can follow (`include A::B` stays unknown), one
+level of mixing in is followed, and `prepend` is not modelled at all: a prepended module outranks the class's own
+method, so a class that both prepends a module and defines the same name is read from its own definition, which Ruby
+would not call.
+
 A premise has to say something, and a `CallTyping` whose `ty` is the enclosing method's own goal does not: the
 frontend fills an unresolved call's type with the caller's promise, so the theorem reads "if this call returns what I
 promised, then I return it". Such a premise is still emitted, because the proof needs it, but a method whose premises

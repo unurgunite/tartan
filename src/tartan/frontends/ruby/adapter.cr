@@ -59,6 +59,7 @@ module Tartan
           case node.name
           when "ProgramNode"             then convert(node.fetch_node("statements"))
           when "ModuleNode", "ClassNode" then convert_scope(node, span)
+          when "SingletonClassNode"      then convert_singleton(node, span)
           when "DefNode"                 then convert_def(node, span)
           end
         end
@@ -255,7 +256,28 @@ module Tartan
           parent ? "#{path_name(parent)}::#{own}" : own
         end
 
-        private def convert_def(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+        # `class << self` is the class method body of the enclosing class, so
+        # its definitions are spliced into the class body as class methods.
+        # `class << object` names some other object and stays unsupported.
+        private def convert_singleton(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          expression = node.node?("expression")
+          return unsupported("`class << object` is not modelled", span) unless expression.try(&.name) == "SelfNode"
+          body = node.node?("body") || return Syntax::NopNode.new(span)
+          statements = body.name == "StatementsNode" ? body.fetch_nodes("body") : [body]
+          nodes = statements.map { |child| convert_class_member(child) }
+          return Syntax::NopNode.new(span) if nodes.empty?
+          nodes.size == 1 ? nodes.first : Syntax::SeqNode.new(nodes, span)
+        end
+
+        # Inside `class << self` a `def` is a class method; anything else is
+        # converted as usual.
+        private def convert_class_member(node : Serializer::Node) : Syntax::Node
+          span = span_of(node)
+          return convert_def(node, span, class_method: true) if node.name == "DefNode"
+          convert(node)
+        end
+
+        private def convert_def(node : Serializer::Node, span : IR::SourceSpan?, class_method : Bool = false) : Syntax::Node
           receiver = node.node?("receiver")
           problem = parameter_problem(node.node?("parameters"), span)
           params = params_of(node.node?("parameters"))
@@ -267,7 +289,7 @@ module Tartan
             body,
             span,
             problem,
-            receiver.try(&.name) == "SelfNode",
+            class_method || receiver.try(&.name) == "SelfNode",
           )
         end
 

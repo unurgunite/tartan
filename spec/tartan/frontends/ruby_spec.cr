@@ -452,6 +452,58 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.first.return_type.should eq(Tartan::IR::Type::Nominal.new("Calc"))
   end
 
+  it "keeps two classes that define the same method apart" do
+    source = "class A\n  def value\n    1 + 2\n  end\n\n  def use\n    value\n  end\nend\n\nclass B\n  def value\n    'x'\n  end\n\n  def use\n    value\n  end\nend"
+    result = translate_source(source)
+    uses = result.methods.select(&.name.==("use"))
+
+    uses.size.should eq(2)
+    uses.map(&.return_type).should eq([int_type, string_type])
+  end
+
+  it "reads a class method definition out of `class << self`" do
+    source = "class Solo\n  class << self\n    def build\n      1 + 2\n    end\n\n    def other\n      build\n    end\n  end\nend"
+    result = translate_source(source)
+
+    result.cutoffs.should be_empty
+    build = result.methods.find! { |method| method.name == "build" }
+    build.owner.should eq("Solo")
+    build.class_method?.should be_true
+    result.methods.find! { |method| method.name == "other" }.return_type.should eq(int_type)
+  end
+
+  it "types a call to a method of an included module" do
+    source = "module Helpers\n  def helper\n    1 + 2\n  end\nend\n\nclass User\n  include Helpers\n\n  def call_it\n    helper\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "call_it" }
+
+    method.return_type.should eq(int_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "types a class method coming from an extended module" do
+    source = "module ClassHelpers\n  def build\n    'y'\n  end\nend\n\nclass User\n  extend ClassHelpers\n\n  def self.make\n    build\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "make" }
+
+    method.return_type.should eq(string_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "keeps the class's own method over the module's" do
+    source = "module Helpers\n  def value\n    1 + 2\n  end\nend\n\nclass User\n  include Helpers\n\n  def value\n    'x'\n  end\n\n  def use\n    value\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "use" }
+
+    method.return_type.should eq(string_type)
+  end
+
+  it "does not lend an included module's method to the class methods" do
+    source = "module Helpers\n  def build\n    'x'\n  end\nend\n\nclass User\n  include Helpers\n\n  def self.make\n    build\n  end\nend"
+    result = translate_source(source)
+    make = result.methods.find! { |candidate| candidate.name == "make" }
+
+    make.return_type.should eq(top_type)
+    result.cutoffs.map(&.symbol).should contain("make")
+  end
+
   it "prefers an imported signature over the callee's body type" do
     source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    helper\n  end\nend"
     entries = <<-JSON

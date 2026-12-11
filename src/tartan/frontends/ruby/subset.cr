@@ -114,7 +114,6 @@ module Tartan
           "RestParameterNode"                 => "a parameter list is read through its method",
           "RetryNode"                         => "`retry` is not modelled",
           "ShareableConstantNode"             => "a shareable constant is a compiler artefact",
-          "SingletonClassNode"                => "`class << self` is not modelled",
           "SourceEncodingNode"                => "`__ENCODING__` is not modelled",
           "SourceFileNode"                    => "`__FILE__` is not modelled",
           "SourceLineNode"                    => "`__LINE__` is not modelled",

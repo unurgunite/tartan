@@ -441,9 +441,14 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   that only restates the goal is a cutoff. On docscribe with its RBS signatures imported this replaced 225 premises with
   computed types and moved 43 more methods from `cutoff` to `proven`.
 - `self` and calls on it. `self.foo` is a call into the class the method belongs to, so it resolves through the same
-  map as a bare call; the map is keyed by name, arity and kind, so `def label` and `def self.label` stay separate
-  methods. A bare `self` is typed as the enclosing class. Across 629 installed gems this removed 10,970 cutoffs and
-  let 8,384 more methods reach the IR.
+  map as a bare call; the map is keyed by class, name, arity and kind, so `def label` and `def self.label` stay
+  separate methods and two classes that both define `value` are not confused for one another. A bare `self` is typed
+  as the enclosing class. `class << self` reads as the class method body it is. Across 629 installed gems this removed
+  10,970 cutoffs and let 8,384 more methods reach the IR.
+- Methods a class mixes in. `include M` lends `M`'s methods to instances and `extend M` lends them to the class, so a
+  call the class does not define itself is answered from the modules it mixed in, with the union of the modules that
+  define the name when several do. The class's own definition always wins; a module reached through `include A::B`, a
+  second level of mixing in, or `prepend` is not followed and stays a cutoff.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,

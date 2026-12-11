@@ -632,7 +632,7 @@ module Tartan
           return signature.return_type if signature
           declared = @declarations.try(&.lookup(@owner, name, class_method))
           return declared.return_type if declared
-          @callee_types.try(&.lookup(name, arity, class_method))
+          @callee_types.try(&.lookup(@owner, name, arity, class_method))
         end
 
         # A receiver of unknown type is a genuine dispatch failure; anything
