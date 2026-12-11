@@ -27,15 +27,23 @@ module Tartan
         # case where the old answer (a premise) is the safe one.
         ROUNDS = 5
 
+        # A mixin chain deeper than this is not worth following.
+        BOUNDS = 8
+
         # The modules a class mixes in. `include` adds instance methods and
-        # `extend` adds class methods; both are recorded by name.
-        record Edges, includes : Array(String), extends : Array(String) do
+        # `extend` adds class methods; `prepend` adds instance methods that come
+        # before the class's own, so a class does not fall back to them.
+        record Edges, includes : Array(String), extends : Array(String), prepends : Array(String) do
           def self.none : Edges
-            new([] of String, [] of String)
+            new([] of String, [] of String, [] of String)
           end
 
           def modules(class_method : Bool) : Array(String)
             class_method ? extends : includes
+          end
+
+          def mixes?(class_method : Bool) : Bool
+            !modules(class_method).empty?
           end
         end
 
@@ -50,7 +58,7 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
         ) : CalleeTypes
-          types = new(mixed_in(tree))
+          types = new(mixed_in(tree), declared_accessors(tree))
           ROUNDS.times do
             learned = types.round(defs, table, file, contracts, provider, untyped_params, declarations, constants)
             break unless learned
@@ -60,19 +68,59 @@ module Tartan
 
         @types = Hash(String, IR::Type).new
         @defined = Set(String).new
+        @edges = Hash(String, Edges).new
+        @prepended = Set(String).new
+        @accessors = Hash(String, Array(String)).new
+        @ivars = Hash(String, IR::Type).new
 
-        def initialize(@edges : Hash(String, Edges) = {} of String => Edges)
+        # `attr_reader :name` is a method the tree does not contain, so the type
+        # of the instance variable it reads is the best answer there is. The name
+        # keys are `<owner>/<name>/<arity>/<class_method>`, like the method map.
+        def initialize(edges : Hash(String, Edges) = {} of String => Edges, accessors : Hash(String, Array(String)) = {} of String => Array(String))
+          @edges = closure(edges)
+          @accessors = accessors
+          inherit_accessors
+          @prepended = edges.keys.select { |owner| !(edges[owner]?.try(&.prepends) || [] of String).empty? }.to_set
+        end
+
+        # Follows mixins to their own mixins, so a class that includes a module
+        # which itself includes another still finds the method. Ruby stops at the
+        # first definition along the chain, so the modules are kept in the order
+        # they are reached and the chain is walked, not unioned.
+        private def closure(edges : Hash(String, Edges)) : Hash(String, Edges)
+          BOUNDS.times do
+            changed = false
+            edges.each do |owner, edge|
+              includes = edge.includes.flat_map { |mod| edges[mod]?.try(&.includes) || [] of String }
+              extends = edge.extends.flat_map { |mod| edges[mod]?.try(&.includes) || [] of String }
+              next if (includes - edge.includes).empty? && (extends - edge.extends).empty?
+              edges[owner] = Edges.new(
+                (edge.includes + includes).uniq!,
+                (edge.extends + extends).uniq!,
+                edge.prepends,
+              )
+              changed = true
+            end
+            break unless changed
+          end
+          edges
         end
 
         # The type of a call, when the file can answer it.
         #
         # The class's own method wins, because that is what Ruby does. Only when
-        # the class has nothing of that name does an included (or extended)
-        # module get a say, and then the answer is the union of every module that
-        # defines it, since which one wins depends on include order.
+        # the class has nothing of that name does a mixed-in module get a say,
+        # and then the first module in the chain that defines it answers: the
+        # chain is in `include` order, which is the order Ruby searches.
         def lookup(owner : String?, name : String, arity : Int32, class_method : Bool) : IR::Type?
           exact = key(owner, name, arity, class_method)
-          found = @types[exact]?
+          found = @types[exact]? || accessor(exact)
+          # A class that prepends a module has that module's method ahead of its
+          # own, so the file cannot say which one a call reaches; guessing the
+          # class's own type would name a method Ruby does not call.  This is the
+          # only mixing-in that makes even the class's own definition unusable,
+          # and it is rare, so the weaker answer is preferred to none.
+          return if prepended?(owner)
           return found if found
           # The owner defines the method but its body taught nothing, so the
           # answer is unknown.  Falling back to a module here would report the
@@ -82,9 +130,15 @@ module Tartan
           # way it was mixed in: `include` lends it to instances and `extend`
           # lends it to the class, so the module side of the key is always an
           # instance method.
-          candidates = modules_of(owner, class_method).compact_map { |mod| @types[key(mod, name, arity, false)]? }
-          return if candidates.empty?
-          IR::Type::Union.new(candidates).normalize
+          modules_of(owner, class_method).each do |mod|
+            mixed = key(mod, name, arity, false)
+            found = @types[mixed]? || accessor(mixed)
+            return found if found
+            # The module defines the name but taught nothing, so the chain stops
+            # here exactly as Ruby's lookup would.
+            return if @defined.includes?(mixed)
+          end
+          nil
         end
 
         def size : Int32
@@ -129,11 +183,63 @@ module Tartan
           defs.each do |node, owner|
             key = key(owner, node.name, node.params.size, node.class_method?)
             @defined << key
+            learn_ivars(owner, node)
             type = type_of(node, owner, table, file, contracts, provider, untyped_params, declarations, constants)
             next unless type
             (learned[key] ||= [] of IR::Type) << type
           end
           learned
+        end
+
+        # What the tree says an instance variable holds, which is enough to
+        # answer an `attr_reader` when every assignment agrees.
+        private def learn_ivars(owner : String?, node : DefNode) : Nil
+          scope = owner
+          return unless scope
+          ivars_of(node.body, scope)
+        end
+
+        # Only a literal assignment is read: a value built by a call would need
+        # the call's type, and answering an accessor with a guess is worse than
+        # leaving the call a cutoff.
+        private def ivars_of(node : Node?, owner : String) : Nil
+          case node
+          when Nil           then nil
+          when IvarWriteNode then literal_ivar(node, owner)
+          when SeqNode       then node.nodes.each { |child| ivars_of(child, owner) }
+          when IfNode        then branches_of(node, owner)
+          when CaseNode      then node.whens.each { |arm| ivars_of(arm.body, owner) }
+          when RescueNode    then nested_of([node.body, node.rescue_body], owner)
+          when BlockNode     then ivars_of(node.body, owner)
+          end
+        end
+
+        private def literal_ivar(node : IvarWriteNode, owner : String) : Nil
+          value = node.value
+          return unless value.is_a?(LitNode)
+          remember_ivar(owner, node.name, IR::Literal.new(value.value).static_type.normalize)
+        end
+
+        private def branches_of(node : IfNode, owner : String) : Nil
+          nested_of([node.then_node, node.else_node].compact, owner)
+        end
+
+        private def nested_of(nodes : Array(Node), owner : String) : Nil
+          nodes.each { |child| ivars_of(child, owner) }
+        end
+
+        # Keyed by the class, not by the method that assigns it: `initialize`
+        # sets `@name` and `show` reads it through the reader.
+        # The adapter keeps the `@` in the name, so the key drops it and
+        # `attr_reader :name` can look it up by the attribute's own name.
+        private def remember_ivar(owner : String, name : String, type : IR::Type) : Nil
+          stored = "#{owner}/@#{name.lchop('@')}"
+          current = @ivars[stored]?
+          @ivars[stored] = current.nil? ? type : IR::Type::Union.new([current, type]).normalize
+        end
+
+        private def key(owner : String?, name : String, arity : Int32, class_method : Bool) : String
+          "#{owner}/#{name}/#{arity}/#{class_method}"
         end
 
         # The type of one body, or nil when the body cannot answer on its own.
@@ -161,16 +267,108 @@ module Tartan
           nil
         end
 
-        private def key(owner : String?, name : String, arity : Int32, class_method : Bool) : String
-          "#{owner}/#{name}/#{arity}/#{class_method}"
+        # An accessor is answered from the instance variable when its class
+        # declares it and every literal assignment to that variable agrees.
+        private def accessor(exact : String) : IR::Type?
+          owner, name = split_method_key(exact)
+          names = @accessors[owner]?
+          return unless names.try(&.includes?(name))
+          @ivars["#{owner}/@#{name.lchop('@')}"]?
+        end
+
+        private def split_method_key(exact : String) : Tuple(String, String)
+          parts = exact.split('/')
+          {parts[0], parts[1]}
+        end
+
+        # A module or another class declaring an accessor lends it, so a class
+        # that includes helpers keeps the names it got.
+        private def inherit_accessors : Nil
+          @edges.each do |owner, edges|
+            borrowed = edges.includes.compact_map { |mod| @accessors[mod]? }.flatten
+            next if borrowed.empty?
+            @accessors[owner] = ((@accessors[owner]? || [] of String) + borrowed).uniq!
+          end
+        end
+
+        private def prepended?(owner : String?) : Bool
+          return false unless owner
+          @prepended.includes?(owner)
         end
 
         private def modules_of(owner : String?, class_method : Bool) : Array(String)
-          return [] of String unless owner
-          @edges[owner]?.try(&.modules(class_method)) || [] of String
+          scope = owner
+          return [] of String unless scope
+          @edges[scope]?.try(&.modules(class_method)) || [] of String
         end
 
         # `include M` and `extend M` inside a class or module body.
+        # `attr_reader :name` and friends declare a method the tree does not
+        # contain; the reader names are kept per class so an accessor call can be
+        # answered from the variable.
+        # A mixin named by a path is a module the file may define; a bare name is
+        # looked up from the top as well as from the enclosing scope.
+        private def self.mixed_modules(node : CallNode) : Array(String)
+          node.args.compact_map do |arg|
+            case arg
+            when ConstantReadNode then arg.name
+            when ConstantPathNode then arg.path
+            end
+          end
+        end
+
+        private def self.declared_accessors(tree : Node) : Hash(String, Array(String))
+          found = Hash(String, Array(String)).new
+          collect_accessors(tree, found, nil)
+          found
+        end
+
+        private def self.collect_accessors(node : Node?, found : Hash(String, Array(String)), owner : String?) : Nil
+          case node
+          when Nil
+            nil
+          when ModuleNode, ClassNode
+            collect_accessors(node.body, found, owner ? "#{owner}::#{node.name}" : node.name)
+          when SeqNode
+            node.nodes.each { |child| collect_accessors(child, found, owner) }
+          when CallNode
+            declare_accessor(node, found, owner)
+          end
+        end
+
+        # `attr_reader :name` makes a method named after the variable; the writer
+        # and the predicate read the same variable, so they are listed too.
+        private def self.declare_accessor(node : CallNode, found : Hash(String, Array(String)), owner : String?) : Nil
+          return unless owner
+          return unless node.receiver.nil?
+          readers = READERS[node.name]?
+          return unless readers
+          names = node.args.compact_map(&.as?(LitNode)).compact_map { |arg| attribute_name(arg.value) }
+          return if names.empty?
+          methods = names.flat_map { |name| readers.map { |form| form % name } }
+          (found[owner] ||= [] of String).concat(methods)
+        end
+
+        # Which methods each declaration creates. `attr` makes both a reader and a
+        # writer; the writer returns what was assigned, so it is not a reader.
+        READERS = {
+          "attr_reader"   => ["%s"],
+          "attr_writer"   => [] of String,
+          "attr_accessor" => ["%s"],
+          "attr"          => ["%s"],
+        }
+
+        MIXINS = ["include", "extend", "prepend"]
+
+        # `attr_reader :name` passes a symbol; `attr_reader "name"` a string.
+        private def self.attribute_name(value : IR::LiteralValue) : String?
+          case value
+          when String            then value
+          when IR::SymbolLiteral then value.name
+          when Symbol            then value.to_s
+          end
+        end
+
         private def self.mixed_in(tree : Node) : Hash(String, Edges)
           found = Hash(String, Edges).new
           collect_edges(tree, found, nil)
@@ -182,7 +380,7 @@ module Tartan
           when Nil
             nil
           when ModuleNode, ClassNode
-            name = owner ? "#{owner}::#{node.name}" : node.name
+            name = qualify(owner, node.name)
             collect_edges(node.body, found, name)
           when SeqNode
             node.nodes.each { |child| collect_edges(child, found, owner) }
@@ -191,20 +389,29 @@ module Tartan
           end
         end
 
+        # A type defined inside another type is named by the path from the top,
+        # which is how the file names it too: `Deep::Inner` is `Deep::Inner`.
+        private def self.qualify(owner : String?, name : String) : String
+          return name if name.includes?("::") || owner.nil?
+          "#{owner}::#{name}"
+        end
+
         # Only a bare constant argument names a module the file can follow;
         # `include A::B` stays unknown, which costs the call rather than guessing.
         private def self.edge(node : CallNode, found : Hash(String, Edges), owner : String?) : Nil
           return unless owner
           return unless node.receiver.nil?
-          mixed = node.name == "include"
-          return unless mixed || node.name == "extend"
-          modules = node.args.compact_map { |arg| arg.as?(ConstantReadNode).try(&.name) }
+          return unless MIXINS.includes?(node.name)
+          modules = mixed_modules(node)
           return if modules.empty?
           current = found[owner]? || Edges.none
-          found[owner] = if mixed
-                           Edges.new((current.includes + modules).uniq!, current.extends)
+          found[owner] = case node.name
+                         when "include"
+                           Edges.new((current.includes + modules).uniq!, current.extends, current.prepends)
+                         when "extend"
+                           Edges.new(current.includes, (current.extends + modules).uniq!, current.prepends)
                          else
-                           Edges.new(current.includes, (current.extends + modules).uniq!)
+                           Edges.new(current.includes, current.extends, (current.prepends + modules).uniq!)
                          end
         end
       end

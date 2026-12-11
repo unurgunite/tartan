@@ -87,6 +87,7 @@ module Tartan
           when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
           when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
+          when "ConstantPathNode"         then convert_constant_path(node, span)
           when "SelfNode"                 then Syntax::SelfNode.new(span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
           else                                 value(node, span)
@@ -238,7 +239,7 @@ module Tartan
         end
 
         private def convert_scope(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
-          name = node.string?("name") || path_name(node.fetch_node("constant_path"))
+          name = node.string?("name") || path_name(node.fetch_node("constant_path")) || ""
           body = node.node?("body").try { |child| convert(child) }
           if node.name == "ModuleNode"
             Syntax::ModuleNode.new(name, body, span)
@@ -247,13 +248,24 @@ module Tartan
           end
         end
 
-        # `Outer::Inner` for a nested constant path.
-        private def path_name(node : Serializer::Node) : String
+        # `Outer::Inner` for a nested constant path, or nil when a part of the
+        # path is something other than a constant (`foo::Bar`), so the caller can
+        # say what it could not read instead of inventing a name.
+        private def path_name(node : Serializer::Node) : String?
           return node.string?("name") || "" if node.name == "ConstantReadNode"
-          return unsupported(node.name, span_of(node)).as(Syntax::Node).to_s if node.name != "ConstantPathNode"
-          parent = node.node?("parent")
+          return unless node.name == "ConstantPathNode"
           own = node.string?("name") || ""
-          parent ? "#{path_name(parent)}::#{own}" : own
+          parent = node.node?("parent")
+          return own unless parent
+          outer = path_name(parent)
+          return unless outer
+          "#{outer}::#{own}"
+        end
+
+        private def convert_constant_path(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          path = path_name(node)
+          return unsupported("a constant path that is not all constants", span) unless path
+          Syntax::ConstantPathNode.new(path, span)
         end
 
         # `class << self` is the class method body of the enclosing class, so

@@ -188,6 +188,15 @@ module Tartan
       end
 
       # Expressions evaluated in order.
+      # A constant named by its path, such as `Deep::Inner` in `include Deep::Inner`.
+      class ConstantPathNode < Node
+        getter path : String
+
+        def initialize(@path : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       class SeqNode < Node
         getter nodes : Array(Node)
 

@@ -210,13 +210,21 @@ module Tartan
 
         private def translate_leaf(node : Node) : IR::Expr
           case node
-          when VarNode         then translate_var(node)
-          when LitNode         then IR::Literal.new(node.value).with_span(node.span)
-          when ReturnNode      then IR::Return.new(translate_expr(node.value)).with_span(node.span)
-          when NopNode         then IR::Literal.new(nil).with_span(node.span)
-          when UnsupportedNode then raise_problem(node)
-          else                      raise unsupported_expression(node)
+          when VarNode          then translate_var(node)
+          when LitNode          then IR::Literal.new(node.value).with_span(node.span)
+          when ReturnNode       then IR::Return.new(translate_expr(node.value)).with_span(node.span)
+          when NopNode          then IR::Literal.new(nil).with_span(node.span)
+          when UnsupportedNode  then raise_problem(node)
+          when ConstantPathNode then translate_constant_path(node)
+          else                       raise unsupported_expression(node)
           end
+        end
+
+        # A constant named by its path is an object of some class the file does
+        # not describe, so its type is that class.  Nothing is claimed about its
+        # value: this is what the name says.
+        private def translate_constant_path(node : ConstantPathNode) : IR::Expr
+          IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
         end
 
         private def unsupported_expression(node : Node) : Unsupported
