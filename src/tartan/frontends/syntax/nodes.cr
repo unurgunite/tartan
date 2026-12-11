@@ -267,6 +267,14 @@ module Tartan
         end
       end
 
+      # `self`, the receiver the method was called on.
+      #
+      # The node carries nothing: the type of `self` is the enclosing class,
+      # which the translator already knows.  A call whose receiver is this node
+      # is a call into the same class, so it resolves like a bare call.
+      class SelfNode < Node
+      end
+
       # A literal value.
       class LitNode < Node
         getter value : IR::LiteralValue

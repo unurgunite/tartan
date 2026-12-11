@@ -440,6 +440,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   caller; mutual recursion never settles and stays unknown. A call with no such answer keeps its premise, and a premise
   that only restates the goal is a cutoff. On docscribe with its RBS signatures imported this replaced 225 premises with
   computed types and moved 43 more methods from `cutoff` to `proven`.
+- `self` and calls on it. `self.foo` is a call into the class the method belongs to, so it resolves through the same
+  map as a bare call; the map is keyed by name, arity and kind, so `def label` and `def self.label` stay separate
+  methods. A bare `self` is typed as the enclosing class. Across 629 installed gems this removed 10,970 cutoffs and
+  let 8,384 more methods reach the IR.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,

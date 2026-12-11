@@ -43,9 +43,10 @@ module Tartan
 
         @types = Hash(String, IR::Type).new
 
-        # `name/arity`, because two methods of one name take different arguments.
-        def lookup(name : String, arity : Int32) : IR::Type?
-          @types["#{name}/#{arity}"]?
+        # `name/arity/kind`: two methods of one name take different arguments,
+        # and `def label` and `def self.label` are different methods.
+        def lookup(name : String, arity : Int32, class_method : Bool) : IR::Type?
+          @types["#{name}/#{arity}/#{class_method}"]?
         end
 
         def size : Int32
@@ -90,7 +91,7 @@ module Tartan
           defs.each do |node, owner|
             type = type_of(node, owner, table, file, contracts, provider, untyped_params, declarations, constants)
             next unless type
-            (learned["#{node.name}/#{node.params.size}"] ||= [] of IR::Type) << type
+            (learned["#{node.name}/#{node.params.size}/#{node.class_method?}"] ||= [] of IR::Type) << type
           end
           learned
         end

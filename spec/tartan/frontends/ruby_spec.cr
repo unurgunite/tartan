@@ -428,6 +428,30 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.size.should eq(2)
   end
 
+  it "types a call on self from the callee's body" do
+    source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    self.helper\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    use.return_type.should eq(int_type)
+    use.hypotheses.should be_empty
+  end
+
+  it "tells an instance method from a class method of the same name" do
+    source = "class Calc\n  def label\n    1 + 2\n  end\n\n  def self.label\n    'x'\n  end\n\n  def use\n    self.label\n  end\n\n  def self.build\n    self.label\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |method| method.name == "use" }.return_type.should eq(int_type)
+    result.methods.find! { |method| method.name == "build" }.return_type.should eq(string_type)
+  end
+
+  it "types self as the class the method belongs to" do
+    source = "class Calc\n  def me\n    self\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.first.return_type.should eq(Tartan::IR::Type::Nominal.new("Calc"))
+  end
+
   it "prefers an imported signature over the callee's body type" do
     source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    helper\n  end\nend"
     entries = <<-JSON

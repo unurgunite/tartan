@@ -86,6 +86,7 @@ module Tartan
           when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
           when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
+          when "SelfNode"                 then Syntax::SelfNode.new(span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
           else                                 value(node, span)
           end
@@ -362,9 +363,6 @@ module Tartan
           receiver = node.node?("receiver")
           test = convert_test(name, receiver, arguments, span)
           return test if test
-          if receiver.try(&.name) == "SelfNode"
-            return unsupported("call on self: #{name}", span)
-          end
           Syntax::CallNode.new(
             receiver.try { |child| convert(child) },
             name,

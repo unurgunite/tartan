@@ -47,7 +47,10 @@ answer is only taken when the callee's own translation produced no premise and n
 assumption would carry that assumption into every caller as a fact — the same failure as dropping a premise, one level
 up. Calls are resolved in passes until a pass learns nothing new, so a body that calls a method typed by an earlier
 pass resolves; mutual recursion never settles and keeps the premise, which the tautology rule then turns into a cutoff.
-An imported signature outranks a computed type, because the point of importing it is to check the body against it.
+An imported signature outranks a computed type, because the point of importing it is to check the body against it. A
+call on `self` is the same call: `self.foo` inside `Calc` targets `Calc`'s own method, so it resolves through the same
+map, keyed by name, arity and kind — `def label` and `def self.label` are different methods and are never merged. A
+bare `self` is typed as the class the method belongs to.
 
 A premise has to say something, and a `CallTyping` whose `ty` is the enclosing method's own goal does not: the
 frontend fills an unresolved call's type with the caller's promise, so the theorem reads "if this call returns what I
