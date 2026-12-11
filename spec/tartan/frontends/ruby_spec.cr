@@ -479,7 +479,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(string_type)
   end
 
-  it "records a cutoff when a rest parameter makes the signature unbindable" do
+  it "declines a rest signature and translates the method anyway" do
     source = "class Calc\n  def label(*values)\n    values\n  end\nend"
     entries = <<-JSON
       {"owner": "Calc", "method": "label", "class_method": false,
@@ -487,8 +487,12 @@ describe Tartan::Frontends::Ruby::Frontend do
        "return_type": "Int"}
       JSON
     result = translate_declared(source, entries)
-    result.methods.should be_empty
-    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    # The binder cannot map a rest parameter, and the method translated before
+    # the document arrived: a document may add information, not remove it.
+    result.cutoffs.should be_empty
+    result.methods.first.params.first.type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
+    # Declining leaves the signature unused, which is how the user hears of it.
+    result.unused_declarations.map(&.symbol).should eq(["Calc#label"])
   end
 
   it "records a cutoff when the source and the signature disagree on arity" do

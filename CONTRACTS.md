@@ -110,8 +110,9 @@ declarations. An annotation in the source wins over an imported signature, becau
 
 `required`, `optional` and `keyword` parameters are bound. A default is evaluated at call time, so inside the body an
 optional parameter already has its declared type, and a keyword parameter is passed by name. A signature carrying a
-`rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so the method becomes
-a cutoff instead of being bound positionally and quietly misaligned.
+`rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so that signature is
+declined and the method is translated from the source instead, with the parameter typed the way the source binder types
+it. A declined signature is reported as unused, so nothing is dropped quietly.
 
 The signature must also agree with the source on how many parameters there are. A stale signature with the wrong
 count is a cutoff naming both numbers, because binding it would line the declared list up against the wrong locals.
