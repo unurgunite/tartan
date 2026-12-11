@@ -211,6 +211,10 @@ Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mm
 The release binary does not bundle Lean. `tartan doctor` reports `missing` and `tartan verify` reports a
 `tartan.toolchain_error` diagnostic with exit code `2` when Lean or Lake is absent.
 
+## Changelog
+
+`CHANGELOG.md` records what each release added, changed and still refuses.
+
 ## Build
 
 TARTAN links [prism](https://github.com/ruby/prism) statically to read Ruby
