@@ -119,6 +119,19 @@ be cut off, it may not be refuted.
 
 `--min-effective-ratio R` and `--max-refuted N` are absolute thresholds for callers that do not want a baseline file.
 
+## What the numbers look like on real code
+
+Over docscribe's `lib/` (76 files, Ruby) the run reports 2,515 entries: 231 proven, 12 conditional, 0 refuted, 1,395
+`cutoff.missing_contract`, 677 `cutoff.dynamic_dispatch`, 200 `cutoff.unsupported_syntax`, and `proven_ratio` 0.0918.
+The rate is low because Ruby writes down almost no types: a method whose goal is `Top` proves nothing and is counted as
+`cutoff.missing_contract`, so the ratio measures how many methods carry a type an obligation can be built on, not how
+much of the code was read.
+
+The other applications measured the same way sit between 0.02 and 0.09. Most of the missing coverage is one cause —
+the value a body calls has no type the file states — which is what an imported signature document is for. The number
+worth watching between releases is `proven` plus `conditional`, not `total_methods`: a rising method count with a flat
+proven count means more code was reached and nothing more was proved.
+
 ## Exit codes
 
 - `0`: the report was produced and every gate passed.
