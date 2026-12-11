@@ -482,6 +482,12 @@ methods there and recorded 145,264 cutoffs; the largest groups were:
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
 
+Reaching the IR is also not the same as proving something. Ruby declares no types, so a method whose body the frontend
+cannot type gets the goal `Top`, and `Subtype x top` holds however wrong the method is. Such a method is counted as a
+cutoff rather than as proven, and `tartan verify` names the reason `tartan.vacuous_goal`. On the six project gems only
+163 of 815 methods have a goal other than `Top`; on the largest of them, imported declarations raise that from 139 to
+258 of 694. The ratio in COVERAGE.md is the number to watch, not the method count.
+
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
 actually has matches the type the theorem assumed. A premise that holds is evidence the frontend's inference is right;

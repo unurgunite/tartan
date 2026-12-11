@@ -31,6 +31,9 @@ module Tartan
     # lets the fast path be optional.
     class BatchVerifier
       CUTOFF_REASON = IR::CutoffReason::SearchLimitExceeded.to_token
+      # A method with no goal at all is not a limit of the proof search: the
+      # type it was given never said anything, so the contract is what is missing.
+      VACUOUS_REASON = IR::CutoffReason::MissingContract.to_token
 
       def initialize(@lake : String, @workspace : String = Diagnostics::Verifier.project_dir)
       end
@@ -45,7 +48,9 @@ module Tartan
         entries = cutoffs.map do |cutoff|
           Entry.new(file, cutoff.symbol, "cutoff", 0, cutoff.reason.to_token)
         end
-
+        # A goal of `Top` proves nothing, so it never joins the batch: Lean would
+        # accept the module and the report would count it as proven.
+        methods = without_vacuous(file, methods, entries)
         return entries if methods.empty?
 
         if run_batch(methods, timeouts)
@@ -57,6 +62,15 @@ module Tartan
 
         methods.each { |method| entries << verify_single(file, method, timeouts) }
         entries
+      end
+
+      # Drops the methods with nothing to prove, recording each as a cutoff.
+      private def without_vacuous(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
+        proven, vacuous = methods.partition { |method| !Diagnostics::Verifier.vacuous?(method) }
+        vacuous.each do |method|
+          entries << Entry.new(file, method.symbol, "cutoff", method.hypotheses.size, VACUOUS_REASON)
+        end
+        proven
       end
 
       # The batch succeeded only when Lean accepted the whole module.

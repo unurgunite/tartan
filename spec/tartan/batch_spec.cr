@@ -76,6 +76,21 @@ describe Tartan::Coverage::BatchVerifier do
     ])
   end
 
+  # A method whose goal is Top proves nothing, so it must not be batched with the
+  # ones Lean can accept: the batch would succeed and every such method would be
+  # counted as proven.
+  it "counts a goal of Top as a cutoff instead of a proof" do
+    method = Tartan::IR::Method.new(
+      "opaque", [] of Tartan::IR::Parameter, Tartan::IR::Type::Top.new, Tartan::IR::Literal.new(nil),
+    )
+
+    entries = Tartan::Coverage::BatchVerifier.new("lake").verify("sample.rb", [method], [] of Tartan::IR::CutoffEvent)
+
+    entries.map { |entry| {entry.symbol, entry.verdict, entry.cutoff_reason} }.should eq([
+      {"opaque", "cutoff", "cutoff.missing_contract"},
+    ])
+  end
+
   it "keeps a cutoff the frontend recorded" do
     pending!("lake is not on PATH") unless lean_available?
     cutoff = Tartan::IR::CutoffEvent.new(Tartan::IR::CutoffReason::UnsupportedSyntax, "A#each", "blocks")
