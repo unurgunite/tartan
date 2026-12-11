@@ -242,6 +242,27 @@ describe "tartan cert" do
     lean.should contain("exact Tartan.subtype_refl _")
   end
 
+  # A bundle whose theorem is `top <: top` is evidence of nothing, so the run says
+  # why and writes no bundle at all.
+  it "writes no bundle for a goal of Top" do
+    pending!("lake is not on PATH") unless Process.find_executable("lake")
+    with_cert_dir do |dir|
+      method = Tartan::IR::Method.new(
+        "opaque", [] of Tartan::IR::Parameter, Tartan::IR::Type::Top.new, Tartan::IR::Literal.new(nil),
+      )
+      path = File.join(dir, "method.json")
+      File.write(path, Tartan::IR::Serializer.dump_method(method))
+      certs = File.join(dir, "certs")
+
+      code, output, _error = run_cert_cli([path, "--cert-dir", certs])
+
+      code.should eq(2)
+      output.should contain("verdict     cutoff")
+      output.should contain("tartan.vacuous_goal")
+      Dir.exists?(certs).should be_false
+    end
+  end
+
   it "reports a missing bundle" do
     code, _output, error = run_cert_cli(["--check", "/nonexistent/cert"])
 

@@ -92,6 +92,10 @@ sample.
 
 `cutoffs_by_reason` always prints all six keys, including zeros, so a line-by-line diff shows only real movement.
 
+A goal that is `Top` counts as a cutoff with reason `cutoff.missing_contract`, not as a proof. `Subtype x top` holds for
+every `x`, so such a theorem is true however wrong the method is; counting it would let a run claim coverage it never
+checked. The taxonomy stays closed because the missing piece really is a type.
+
 A file is proved with one Lean run: every method sits in its own namespace inside one module. If that run fails, the
 file is re-run method by method, so a single broken method cannot take its neighbours' diagnostics with it. The verdicts
 are identical either way, which is what makes the fast path optional rather than a second semantics.

@@ -35,6 +35,13 @@ module Tartan
         verify_detailed(method, lake, workspace, lean, timeout: timeout).report
       end
 
+      # A goal of `Top` is satisfied by every type, so a proof of it says
+      # nothing about the method.  Counting it as proven would inflate every
+      # coverage number, so it is a cutoff and Lean is not started at all.
+      def vacuous?(method : IR::Method) : Bool
+        method.return_type.normalize.is_a?(IR::Type::Top)
+      end
+
       # The same run, with the compiler output kept.  `probe` is appended after
       # the module, which is how the certificate learns the axiom list.
       def verify_detailed(
@@ -45,6 +52,7 @@ module Tartan
         probe : String = "",
         timeout : Time::Span? = nil,
       ) : Outcome
+        return Outcome.new(vacuous_report(method), LeanResult.new("", "the goal is Top", false, 2)) if vacuous?(method)
         lean ||= Backends::Lean4::Emitter.new.emit(method)
         hypotheses = method.hypotheses
         File.tempfile("tartan-verify", ".lean") do |file|
@@ -69,6 +77,19 @@ module Tartan
         # A module TARTAN believed correct was rejected: the emitter, a premise
         # or the toolchain fell short, which is a limit and not a counterexample.
         Report.new([limitation(diagnostics)] + diagnostics, hypotheses)
+      end
+
+      private def vacuous_report(method : IR::Method) : Report
+        span = method.span
+        diagnostic = Diagnostic.new(
+          "tartan.vacuous_goal",
+          "error",
+          "the goal is Top, so nothing was proved about #{method.symbol}",
+          span.try(&.file),
+          span.try(&.start_line),
+          span.try(&.start_column),
+        )
+        Report.new([diagnostic], method.hypotheses)
       end
 
       # The verdict for a rejection of a module that was supposed to hold.
