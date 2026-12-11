@@ -162,7 +162,9 @@ module Tartan
             @reasons[reason] = (@reasons[reason]? || 0) + 1
           end
         end
-        @unproven += entry.unproven_hypotheses if entry.verdict == "conditional"
+        # A cutoff can carry premises too: a method whose premises only restate
+        # its goal is a cutoff, and dropping its premises here would hide them.
+        @unproven += entry.unproven_hypotheses
       end
     end
 

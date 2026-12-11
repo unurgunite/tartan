@@ -91,6 +91,30 @@ describe Tartan::Coverage::BatchVerifier do
     ])
   end
 
+  # The same reasoning covers premises that restate the goal: Lean would accept
+  # the module and the report would call it conditional, which reads as coverage.
+  it "counts a method that only restates its goal as a cutoff" do
+    hypothesis = Tartan::IR::Hypothesis.new(
+      "ruby",
+      "helper",
+      "helper -> Tartan.Ty.stringTy",
+      %(Tartan.CallTyping "helper" (Tartan.Ty.stringTy)),
+    )
+    method = Tartan::IR::Method.new(
+      "label",
+      [] of Tartan::IR::Parameter,
+      Tartan::IR::Type::StringTy.new,
+      Tartan::IR::Literal.new("x"),
+      hypotheses: [hypothesis],
+    )
+
+    entries = Tartan::Coverage::BatchVerifier.new("lake").verify("sample.rb", [method], [] of Tartan::IR::CutoffEvent)
+
+    entries.map { |entry| {entry.symbol, entry.verdict, entry.unproven_hypotheses, entry.cutoff_reason} }.should eq([
+      {"label", "cutoff", 1, "cutoff.missing_contract"},
+    ])
+  end
+
   it "keeps a cutoff the frontend recorded" do
     pending!("lake is not on PATH") unless lean_available?
     cutoff = Tartan::IR::CutoffEvent.new(Tartan::IR::CutoffReason::UnsupportedSyntax, "A#each", "blocks")

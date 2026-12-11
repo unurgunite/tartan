@@ -101,6 +101,7 @@ branch produced this obligation" when Lean only names a line of generated code.
 | `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold, so the emitter, a premise or the toolchain fell short. | 2 |
 | `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. | 1 |
 | `tartan.vacuous_goal` | The goal is `Top`, which every type satisfies, so the run proves nothing about the method. | 2 |
+| `tartan.tautological_premises` | Every premise only restates the goal, so the theorem assumes what it proves. | 2 |
 | `tartan.parse_error` | The payload is not canonical IR JSON, or its id does not match. | 2 |
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. | 2 |
 | `tartan.io_error` | The input path could not be read. | 2 |
@@ -130,6 +131,8 @@ primitives: no `Tartan.Subtype` rule relates two distinct primitives, so the obl
 need Lean to say so.
 
 `tartan.vacuous_goal` is exit code `2`. `Subtype x top` holds for every `x`, so a theorem with a `Top` goal is true however wrong the method is. A method whose inferred and declared type are both `Top` used to be reported as `proven`; that was a number without a check behind it. The verifier now recognises the goal and reports it without starting Lean, and `tartan coverage` records such a method as a cutoff with reason `cutoff.missing_contract`, since the missing piece is a type. `tartan cert` writes no bundle for it: a bundle whose theorem is `top <: top` is evidence of nothing.
+
+`tartan.tautological_premises` is exit code `2`, for the same reason one level down. When a call's return type is unresolved, the frontend assumes the type the calling method promised to return, and the theorem then reads "if this call returns what I promised, then I return it". That is true but empty, and a verdict of `conditional` on it reads as coverage. A method whose every premise restates its goal is reported as a cutoff with the reason `cutoff.missing_contract`, because a type for the callee is what is missing. A premise that came from a declared signature or a contract keeps its claim, so one real assumption is enough for the method to stay conditional.
 
 `tartan.search_limit_exceeded` is exit code `2`, and it is the counterpart of the rule above. When Lean rejects a module
 TARTAN emitted for an obligation that is *not* refutable, the tool was wrong somewhere: the proof rule, a premise, or the
