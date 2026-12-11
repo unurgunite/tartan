@@ -40,7 +40,10 @@ contract set instead of becoming a dynamic-dispatch cutoff.
 `required`, `optional` and `keyword` parameters are bound: a default value is evaluated at call time, so inside the
 body an optional parameter already has its declared type, and a keyword parameter is passed by name rather than by
 position. A `rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so such a
-method becomes `cutoff.unsupported_syntax` with the signature named.
+signature is declined: the method is translated from the source, the parameter keeps the type the source binder gives
+it, and the declined signature is reported as unused. Refusing the method instead would let a document remove a
+translation the source supports, which is the opposite of what importing declarations is for. Measured on a project
+whose signatures name a rest parameter, that difference was five methods out of 694.
 
 A signature is also refused when it disagrees with the source on the number of parameters. Binding a stale signature
 would line the declared list up against the wrong locals and produce a confidently wrong type, which is worse than a

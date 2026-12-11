@@ -46,7 +46,7 @@ module Tartan
           raise_problem(problem) if problem
           body = node.body
           raise abstract_method(node) unless body
-          @declaration = @declarations.try(&.lookup(owner, node.name, node.class_method?))
+          @declaration = bindable_declaration(owner, node)
           @used_declaration = @declaration
           @declared = node.return_type || declared_return(node)
           bind_params(node)
@@ -93,7 +93,7 @@ module Tartan
         end
 
         private def bind_params(node : DefNode) : Nil
-          reject_unbindable_signature(node)
+          reject_stale_arity(node)
           node.params.each_with_index do |param, index|
             type = param.type || declared_param(index) || untyped_param(param)
             @locals[param.name] = type
@@ -123,21 +123,22 @@ module Tartan
           end
         end
 
-        # A signature with a rest, keyword-rest or block parameter describes a
-        # call the frontends cannot translate, so the method is a cutoff instead
-        # of being bound positionally and silently misaligned.  A signature with
-        # a different number of parameters is stale, and binding it positionally
-        # would line the declared list up against the wrong locals.
-        private def reject_unbindable_signature(node : DefNode) : Nil
+        # A declaration that names parameter kinds the binder cannot map is
+        # declined rather than fatal: the method translated before the document
+        # arrived, and a document may only add information, never take it away.
+        # Declining leaves the signature unused, so it is reported as such.
+        private def bindable_declaration(owner : String?, node : DefNode) : Contracts::Declarations::Signature?
+          declaration = @declarations.try(&.lookup(owner, node.name, node.class_method?))
+          return unless declaration
+          declaration if declaration.bindable?
+        end
+
+        # A signature with a different number of parameters is stale, and binding
+        # it positionally would line the declared list up against the wrong
+        # locals, so the source and the document genuinely disagree here.
+        private def reject_stale_arity(node : DefNode) : Nil
           declaration = @declaration
           return unless declaration
-          unless declaration.bindable?
-            raise Unsupported.new(
-              IR::CutoffReason::UnsupportedSyntax,
-              "declared signature of #{declaration.symbol} has rest, keyword-rest or block parameters",
-              node.span,
-            )
-          end
           return if declaration.params.size == node.params.size
           raise Unsupported.new(
             IR::CutoffReason::UnsupportedSyntax,
