@@ -73,12 +73,17 @@ the taxonomy is wrong, not that the site is special.
 
 | Reason | Cause |
 | --- | --- |
-| `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top`. |
+| `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. |
 | `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. |
 | `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |
 | `cutoff.unsupported_syntax` | A construct with no IR shape yet, such as a block or `self`. |
 | `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. |
 | `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation, or Lean rejected a module TARTAN expected to hold. |
+
+A method is also counted here rather than as conditional when every premise it carries only restates its own goal: the
+frontend fills an unresolved call's type with the caller's promise, so such a theorem assumes what it proves. Premises
+on a cutoff still count towards `unproven_hypotheses_total`; a cutoff is a verdict about the proof, not about the
+assumptions hiding in it.
 
 A method whose goal is `Top` is counted here rather than as proven. `Subtype x top` holds for every `x`, so such a
 theorem is true however wrong the method is, and counting it would let a run report coverage it never checked. The

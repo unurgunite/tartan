@@ -484,7 +484,11 @@ construct in the file, so fixing one entry does not remove its whole number. It 
 
 Reaching the IR is also not the same as proving something. Ruby declares no types, so a method whose body the frontend
 cannot type gets the goal `Top`, and `Subtype x top` holds however wrong the method is. Such a method is counted as a
-cutoff rather than as proven, and `tartan verify` names the reason `tartan.vacuous_goal`. On the six project gems only
+cutoff rather than as proven, and `tartan verify` names the reason `tartan.vacuous_goal`. The same goes one level
+down: when a call has no declared type, the frontend assumes the type the calling method promised, so the theorem says
+"if this call returns what I promised, then I return it". A method whose premises all take that shape is a cutoff
+(`tartan.tautological_premises`), not a conditional proof. On docscribe that moved 121 methods out of `conditional`
+while keeping their 501 premises visible in the totals. On the six project gems only
 163 of 815 methods have a goal other than `Top`; on the largest of them, imported declarations raise that from 139 to
 258 of 694. The ratio in COVERAGE.md is the number to watch, not the method count.
 

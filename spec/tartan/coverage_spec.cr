@@ -34,6 +34,16 @@ describe Tartan::Coverage::Report do
     report.cutoffs_by_reason.values.sum.should eq(0)
   end
 
+  # Premises on a cutoff are still premises: a method that only restates its goal
+  # is a cutoff, and its premises must not vanish from the totals.
+  it "counts the premises of a cutoff" do
+    cutoff = Tartan::Coverage::Entry.new("sample.rb", "A#f", "cutoff", 3, "cutoff.missing_contract")
+    report = Tartan::Coverage::Report.build([cutoff])
+
+    report.summary.unproven_hypotheses_total.should eq(3)
+    report.summary.cutoff.should eq(1)
+  end
+
   it "classifies a missing parameter type as missing_contract" do
     result = coverage_translate("def f(x) : Int32\n  x\nend")
 

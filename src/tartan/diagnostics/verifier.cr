@@ -42,6 +42,27 @@ module Tartan
         method.return_type.normalize.is_a?(IR::Type::Top)
       end
 
+      # A premise that restates the goal proves nothing about the call it names:
+      # the assumed type was copied from the caller's own promise, so the theorem
+      # reads "if this call returns what I promised, then I return it".  A method
+      # whose premises are all like that holds only on a claim about its goal.
+      def tautological?(method : IR::Method) : Bool
+        hypotheses = method.hypotheses
+        return false if hypotheses.empty?
+        goals = [method.return_type.to_lean, method.return_type.normalize.to_lean]
+        hypotheses.all? { |hypothesis| tautological_premise?(hypothesis, goals) }
+      end
+
+      # True when the premise is a `CallTyping` that repeats one of `goals` and
+      # no contract backs it.  A contract-backed premise carries its parameter
+      # list in the contract text, which is what tells the two apart.
+      private def tautological_premise?(hypothesis : IR::Hypothesis, goals : Array(String)) : Bool
+        proposition = hypothesis.lean_prop
+        return false unless proposition.starts_with?("Tartan.CallTyping")
+        return false if hypothesis.contract.starts_with?("#{hypothesis.symbol}(")
+        goals.any? { |goal| proposition.ends_with?("(#{goal})") }
+      end
+
       # The same run, with the compiler output kept.  `probe` is appended after
       # the module, which is how the certificate learns the axiom list.
       def verify_detailed(
@@ -52,7 +73,8 @@ module Tartan
         probe : String = "",
         timeout : Time::Span? = nil,
       ) : Outcome
-        return Outcome.new(vacuous_report(method), LeanResult.new("", "the goal is Top", false, 2)) if vacuous?(method)
+        settled = settled_outcome(method)
+        return settled if settled
         lean ||= Backends::Lean4::Emitter.new.emit(method)
         hypotheses = method.hypotheses
         File.tempfile("tartan-verify", ".lean") do |file|
@@ -63,6 +85,16 @@ module Tartan
           return Outcome.new(report_for(result, method, file.path, hypotheses), result)
         end
         raise IO::Error.new("could not write a temporary Lean module")
+      end
+
+      # A method that cannot say anything is settled without Lean: either the goal
+      # is met by every type, or every premise restates that goal.
+      private def settled_outcome(method : IR::Method) : Outcome?
+        if vacuous?(method)
+          return Outcome.new(vacuous_report(method), LeanResult.new("", "the goal is Top", false, 2))
+        end
+        return unless tautological?(method)
+        Outcome.new(tautological_report(method), LeanResult.new("", "every premise restates the goal", false, 2))
       end
 
       private def report_for(
@@ -85,6 +117,19 @@ module Tartan
           "tartan.vacuous_goal",
           "error",
           "the goal is Top, so nothing was proved about #{method.symbol}",
+          span.try(&.file),
+          span.try(&.start_line),
+          span.try(&.start_column),
+        )
+        Report.new([diagnostic], method.hypotheses)
+      end
+
+      private def tautological_report(method : IR::Method) : Report
+        span = method.span
+        diagnostic = Diagnostic.new(
+          "tartan.tautological_premises",
+          "error",
+          "every premise restates the goal, so nothing was proved about #{method.symbol}",
           span.try(&.file),
           span.try(&.start_line),
           span.try(&.start_column),
