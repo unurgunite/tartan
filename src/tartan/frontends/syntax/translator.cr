@@ -31,8 +31,26 @@ module Tartan
           @parameters = [] of IR::Parameter
           @symbol = ""
           @declared = nil.as(IR::Type?)
+          # Whether the method being translated is a class method, which decides
+          # which kind of sibling a call without a receiver reaches.
+          @class_method = false
           @declaration = nil.as(Contracts::Declarations::Signature?)
           @used_declaration = nil.as(Contracts::Declarations::Signature?)
+        end
+
+        # Types of same-file methods, from a pass that ran before this one.
+        property callee_types : CalleeTypes?
+        # The type of the method being translated, once it is known.
+        property owner : String?
+
+        # The symbol, owner and kind of the method being translated, which later
+        # steps read (a call without a receiver looks the callee up by them).
+        private def start(node : DefNode, owner : String?) : Nil
+          @symbol = node.name
+          @owner = owner
+          @class_method = node.class_method?
+          @declaration = bindable_declaration(owner, node)
+          @used_declaration = @declaration
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
@@ -41,13 +59,11 @@ module Tartan
         getter used_declaration : Contracts::Declarations::Signature?
 
         def translate(node : DefNode, owner : String? = nil) : IR::Method
-          @symbol = node.name
+          start(node, owner)
           problem = node.problem
           raise_problem(problem) if problem
           body = node.body
           raise abstract_method(node) unless body
-          @declaration = bindable_declaration(owner, node)
-          @used_declaration = @declaration
           @declared = node.return_type || declared_return(node)
           bind_params(node)
           expr = translate_expr(body)
@@ -591,10 +607,22 @@ module Tartan
               return resolved
             end
           else
-            signature = @table.lookup(node.name, arity)
-            return signature.return_type if signature
+            resolved = callee_return(node.name, arity, @class_method)
+            return resolved if resolved
           end
           unresolved_return(node, receiver)
+        end
+
+        # A call without a receiver reaches this file's methods and the imported
+        # signatures before it becomes an assumption.  A declared signature wins
+        # over a computed type: it is a promise from outside, and the point of
+        # importing it is to check the body against it.
+        private def callee_return(name : String, arity : Int32, class_method : Bool) : IR::Type?
+          signature = @table.lookup(name, arity)
+          return signature.return_type if signature
+          declared = @declarations.try(&.lookup(@owner, name, class_method))
+          return declared.return_type if declared
+          @callee_types.try(&.lookup(name, arity))
         end
 
         # A receiver of unknown type is a genuine dispatch failure; anything

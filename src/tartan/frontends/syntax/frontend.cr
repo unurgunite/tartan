@@ -6,6 +6,7 @@ require "./unsupported"
 require "./nodes"
 require "./symbol_table"
 require "./translator"
+require "./callee_types"
 
 module Tartan
   module Frontends
@@ -48,6 +49,28 @@ module Tartan
       module Frontend
         extend self
 
+        # Everything one file's translation shares: the tables built from the
+        # tree, the settings every def is translated under, and the cutoffs that
+        # belong to the file rather than to a method.
+        private struct Context
+          getter file : String
+          getter table : SymbolTable
+          getter defs : Array(Tuple(DefNode, String?))
+          getter file_cutoffs : Array(IR::CutoffEvent)
+          getter constants : Hash(String, IR::Type)
+          getter callees : CalleeTypes
+          getter contracts : Contracts::Registry
+          getter provider : String
+          getter? untyped_params : Bool
+          getter declarations : Contracts::Declarations::Set?
+
+          def initialize(
+            @file, @table, @defs, @file_cutoffs, @constants, @callees,
+            @contracts, @provider, @untyped_params, @declarations,
+          )
+          end
+        end
+
         # Symbol reported for a cutoff outside any method.
         FILE_SYMBOL = "<file>"
 
@@ -59,17 +82,35 @@ module Tartan
           untyped_params : Bool = false,
           declarations : Contracts::Declarations::Set? = nil,
         ) : Result
+          context = build_context(tree, file, contracts, provider, untyped_params, declarations)
+          methods = [] of IR::Method
+          cutoffs = [] of IR::CutoffEvent
+          used = translate_defs(context, methods, cutoffs)
+          Result.new(
+            methods, cutoffs, context.file_cutoffs, contracted(context.defs), context.defs.size,
+            unused(declarations, used), premises(methods, context.constants),
+          )
+        end
+
+        # Builds the tables in dependency order: the symbol table first, then the
+        # constants (an initializer may read another), then the callee types (a
+        # body may call a method whose type comes from an initializer).
+        private def build_context(
+          tree : Node,
+          file : String,
+          contracts : Contracts::Registry,
+          provider : String,
+          untyped_params : Bool,
+          declarations : Contracts::Declarations::Set?,
+        ) : Context
           table = SymbolTable.build(tree)
           defs = [] of Tuple(DefNode, String?)
           file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
-          methods = [] of IR::Method
-          cutoffs = [] of IR::CutoffEvent
           constants = constant_types(tree, table, file, contracts, provider)
-          used = translate_defs(defs, table, file, contracts, provider, untyped_params, declarations, constants, methods, cutoffs)
-          Result.new(
-            methods, cutoffs, file_cutoffs, contracted(defs), defs.size, unused(declarations, used),
-            premises(methods, constants),
+          callees = CalleeTypes.resolve(defs, table, file, contracts, provider, untyped_params, declarations, constants)
+          Context.new(
+            file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
           )
         end
 
@@ -95,47 +136,41 @@ module Tartan
         # Every signature a def was proved against, so the ones left over can
         # be reported.
         private def translate_defs(
-          defs : Array(Tuple(DefNode, String?)),
-          table : SymbolTable,
-          file : String,
-          contracts : Contracts::Registry,
-          provider : String,
-          untyped_params : Bool,
-          declarations : Contracts::Declarations::Set?,
-          constants : Hash(String, IR::Type),
+          context : Context,
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
         ) : Array(Contracts::Declarations::Signature)
           used = [] of Contracts::Declarations::Signature
-          defs.each do |node, owner|
-            signature = translate_def(
-              node, owner, table, file, contracts, provider, untyped_params, declarations, constants, methods, cutoffs,
-            )
+          context.defs.each do |node, owner|
+            signature = translate_def(context, node, owner, methods, cutoffs)
             used << signature if signature
           end
           used
         end
 
         private def translate_def(
+          context : Context,
           node : DefNode,
           owner : String?,
-          table : SymbolTable,
-          file : String,
-          contracts : Contracts::Registry,
-          provider : String,
-          untyped_params : Bool,
-          declarations : Contracts::Declarations::Set?,
-          constants : Hash(String, IR::Type),
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
         ) : Contracts::Declarations::Signature?
-          translator = Translator.new(table, file, contracts, provider, untyped_params, declarations, constants)
+          translator = translator_for(context)
           methods << translator.translate(node, owner)
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
           translator.used_declaration
         rescue ex : Unsupported
           cutoffs << IR::CutoffEvent.new(ex.reason, node.name, ex.detail, ex.span || node.span)
           nil
+        end
+
+        private def translator_for(context : Context) : Translator
+          translator = Translator.new(
+            context.table, context.file, context.contracts, context.provider,
+            context.untyped_params?, context.declarations, context.constants,
+          )
+          translator.callee_types = context.callees
+          translator
         end
 
         # A document may describe several files, so a signature this file did

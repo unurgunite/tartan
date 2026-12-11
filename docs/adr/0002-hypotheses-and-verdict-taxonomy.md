@@ -42,6 +42,13 @@ inside a proof can fabricate one:
   it when it types a constant read from that constant's single assignment in the file. The file says what the value is;
   it cannot say that nothing reassigns it later, so that part is stated instead of assumed.
 
+A call into the same file needs no premise at all: the callee's body has a type, and typing it answers the call. The
+answer is only taken when the callee's own translation produced no premise and no cutoff, because a type derived from an
+assumption would carry that assumption into every caller as a fact — the same failure as dropping a premise, one level
+up. Calls are resolved in passes until a pass learns nothing new, so a body that calls a method typed by an earlier
+pass resolves; mutual recursion never settles and keeps the premise, which the tautology rule then turns into a cutoff.
+An imported signature outranks a computed type, because the point of importing it is to check the body against it.
+
 A premise has to say something, and a `CallTyping` whose `ty` is the enclosing method's own goal does not: the
 frontend fills an unresolved call's type with the caller's promise, so the theorem reads "if this call returns what I
 promised, then I return it". Such a premise is still emitted, because the proof needs it, but a method whose premises
