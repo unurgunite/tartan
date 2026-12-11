@@ -188,6 +188,15 @@ module Tartan
       end
 
       # Expressions evaluated in order.
+      # A constant named by its path, such as `Deep::Inner` in `include Deep::Inner`.
+      class ConstantPathNode < Node
+        getter path : String
+
+        def initialize(@path : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       class SeqNode < Node
         getter nodes : Array(Node)
 
@@ -265,6 +274,14 @@ module Tartan
         def initialize(@name : String, span : IR::SourceSpan? = nil)
           super(span)
         end
+      end
+
+      # `self`, the receiver the method was called on.
+      #
+      # The node carries nothing: the type of `self` is the enclosing class,
+      # which the translator already knows.  A call whose receiver is this node
+      # is a call into the same class, so it resolves like a bare call.
+      class SelfNode < Node
       end
 
       # A literal value.

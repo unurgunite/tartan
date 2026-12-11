@@ -428,6 +428,147 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.size.should eq(2)
   end
 
+  it "types a call on self from the callee's body" do
+    source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    self.helper\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    use.return_type.should eq(int_type)
+    use.hypotheses.should be_empty
+  end
+
+  it "tells an instance method from a class method of the same name" do
+    source = "class Calc\n  def label\n    1 + 2\n  end\n\n  def self.label\n    'x'\n  end\n\n  def use\n    self.label\n  end\n\n  def self.build\n    self.label\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |method| method.name == "use" }.return_type.should eq(int_type)
+    result.methods.find! { |method| method.name == "build" }.return_type.should eq(string_type)
+  end
+
+  it "types self as the class the method belongs to" do
+    source = "class Calc\n  def me\n    self\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.first.return_type.should eq(Tartan::IR::Type::Nominal.new("Calc"))
+  end
+
+  it "keeps two classes that define the same method apart" do
+    source = "class A\n  def value\n    1 + 2\n  end\n\n  def use\n    value\n  end\nend\n\nclass B\n  def value\n    'x'\n  end\n\n  def use\n    value\n  end\nend"
+    result = translate_source(source)
+    uses = result.methods.select(&.name.==("use"))
+
+    uses.size.should eq(2)
+    uses.map(&.return_type).should eq([int_type, string_type])
+  end
+
+  it "reads a class method definition out of `class << self`" do
+    source = "class Solo\n  class << self\n    def build\n      1 + 2\n    end\n\n    def other\n      build\n    end\n  end\nend"
+    result = translate_source(source)
+
+    result.cutoffs.should be_empty
+    build = result.methods.find! { |method| method.name == "build" }
+    build.owner.should eq("Solo")
+    build.class_method?.should be_true
+    result.methods.find! { |method| method.name == "other" }.return_type.should eq(int_type)
+  end
+
+  it "types a call to a method of an included module" do
+    source = "module Helpers\n  def helper\n    1 + 2\n  end\nend\n\nclass User\n  include Helpers\n\n  def call_it\n    helper\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "call_it" }
+
+    method.return_type.should eq(int_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "types a class method coming from an extended module" do
+    source = "module ClassHelpers\n  def build\n    'y'\n  end\nend\n\nclass User\n  extend ClassHelpers\n\n  def self.make\n    build\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "make" }
+
+    method.return_type.should eq(string_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "keeps the class's own method over the module's" do
+    source = "module Helpers\n  def value\n    1 + 2\n  end\nend\n\nclass User\n  include Helpers\n\n  def value\n    'x'\n  end\n\n  def use\n    value\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "use" }
+
+    method.return_type.should eq(string_type)
+  end
+
+  it "does not lend an included module's method to the class methods" do
+    source = "module Helpers\n  def build\n    'x'\n  end\nend\n\nclass User\n  include Helpers\n\n  def self.make\n    build\n  end\nend"
+    result = translate_source(source)
+    make = result.methods.find! { |candidate| candidate.name == "make" }
+
+    make.return_type.should eq(top_type)
+    result.cutoffs.map(&.symbol).should contain("make")
+  end
+
+  it "follows a module into the modules it includes" do
+    source = "module Inner\n  def greet\n    'inner'\n  end\nend\n\nmodule Outer\n  include Inner\nend\n\nclass User\n  include Outer\n\n  def call_it\n    greet\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "call_it" }
+
+    method.return_type.should eq(string_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "takes the first definition along the chain, as Ruby does" do
+    source = "module Outer\n  def greet\n    'outer'\n  end\nend\n\nmodule Inner\n  include Outer\n\n  def greet\n    'inner'\n  end\nend\n\nclass User\n  include Inner\n\n  def call_it\n    greet\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |candidate| candidate.name == "call_it" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
+  end
+
+  it "follows a module named by its path" do
+    source = "module Deep\n  module Inner\n    def helper\n      1 + 2\n    end\n  end\nend\n\nclass User\n  include Deep::Inner\n\n  def call_it\n    helper\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "call_it" }
+
+    method.return_type.should eq(int_type)
+    method.hypotheses.should be_empty
+  end
+
+  it "types a method that returns a constant named by its path" do
+    source = "class Calc\n  def literal\n    Math::PI\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Math::PI"))
+  end
+
+  it "declines to answer a call through a prepended module" do
+    source = "module Prepended\n  def greet\n    'pre'\n  end\nend\n\nclass User\n  prepend Prepended\n\n  def greet\n    'own'\n  end\n\n  def call_it\n    greet\n  end\nend"
+    result = translate_source(source)
+    call_it = result.methods.find! { |candidate| candidate.name == "call_it" }
+
+    # Ruby calls the prepended module's method here; answering with the class's
+    # own String would happen to agree, so the type is left unknown instead.
+    call_it.return_type.should eq(top_type)
+    result.cutoffs.map(&.symbol).should contain("call_it")
+  end
+
+  it "answers an attribute reader from the instance variable it reads" do
+    source = "class Calc\n  attr_reader :name\n\n  def initialize\n    @name = 'x'\n  end\n\n  def show\n    name\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |candidate| candidate.name == "show" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
+  end
+
+  it "does not answer a reader whose variables disagree" do
+    source = "class Calc\n  attr_reader :name\n\n  def reset\n    @name = 'x'\n    @name = 1\n  end\n\n  def show\n    name\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "show" }
+
+    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
+  end
+
+  it "does not answer a reader whose variable is built by a call" do
+    source = "class Calc\n  attr_reader :name\n\n  def initialize\n    @name = compute\n  end\n\n  def show\n    name\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |candidate| candidate.name == "show" }.return_type.should eq(top_type)
+    result.cutoffs.map(&.symbol).should contain("show")
+  end
+
   it "prefers an imported signature over the callee's body type" do
     source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    helper\n  end\nend"
     entries = <<-JSON

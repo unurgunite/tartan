@@ -108,7 +108,7 @@ module Tartan
           file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
           constants = constant_types(tree, table, file, contracts, provider)
-          callees = CalleeTypes.resolve(defs, table, file, contracts, provider, untyped_params, declarations, constants)
+          callees = CalleeTypes.resolve(tree, defs, table, file, contracts, provider, untyped_params, declarations, constants)
           Context.new(
             file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
           )

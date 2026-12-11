@@ -440,6 +440,25 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   caller; mutual recursion never settles and stays unknown. A call with no such answer keeps its premise, and a premise
   that only restates the goal is a cutoff. On docscribe with its RBS signatures imported this replaced 225 premises with
   computed types and moved 43 more methods from `cutoff` to `proven`.
+- `self` and calls on it. `self.foo` is a call into the class the method belongs to, so it resolves through the same
+  map as a bare call; the map is keyed by class, name, arity and kind, so `def label` and `def self.label` stay
+  separate methods and two classes that both define `value` are not confused for one another. A bare `self` is typed
+  as the enclosing class. `class << self` reads as the class method body it is. Across 629 installed gems this removed
+  10,970 cutoffs and let 8,384 more methods reach the IR.
+- Methods a class mixes in. `include M` lends `M`'s methods to instances and `extend M` lends them to the class, so a
+  call the class does not define itself is answered from the modules it mixed in, following a module into the modules
+  it includes and taking the first definition along that chain, which is the order Ruby searches. The class's own
+  definition always wins; a module named by its path (`include Deep::Inner`) is found like any other. `prepend` is the
+  exception that cannot be answered: a prepended module comes before the class's own method, so a class that prepends
+  anything does not take its own type for a name it defines, and the call stays a cutoff instead of naming a method
+  Ruby would not call.
+- Attribute readers. `attr_reader :name` creates a method the tree does not contain, so a call to it is answered from
+  the instance variable of that name when every literal assignment to it in the file agrees on a type. `attr_writer`
+  and `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
+  answered this way.
+- Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
+  class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still
+  needs a contract.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,

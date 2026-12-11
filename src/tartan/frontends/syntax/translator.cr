@@ -194,6 +194,7 @@ module Tartan
           when IsANode           then translate_test(node)
           when AssignNode        then translate_assign(node)
           when CallNode          then translate_call(node)
+          when SelfNode          then self_value(node)
           else                        translate_structure(node)
           end
         end
@@ -209,13 +210,21 @@ module Tartan
 
         private def translate_leaf(node : Node) : IR::Expr
           case node
-          when VarNode         then translate_var(node)
-          when LitNode         then IR::Literal.new(node.value).with_span(node.span)
-          when ReturnNode      then IR::Return.new(translate_expr(node.value)).with_span(node.span)
-          when NopNode         then IR::Literal.new(nil).with_span(node.span)
-          when UnsupportedNode then raise_problem(node)
-          else                      raise unsupported_expression(node)
+          when VarNode          then translate_var(node)
+          when LitNode          then IR::Literal.new(node.value).with_span(node.span)
+          when ReturnNode       then IR::Return.new(translate_expr(node.value)).with_span(node.span)
+          when NopNode          then IR::Literal.new(nil).with_span(node.span)
+          when UnsupportedNode  then raise_problem(node)
+          when ConstantPathNode then translate_constant_path(node)
+          else                       raise unsupported_expression(node)
           end
+        end
+
+        # A constant named by its path is an object of some class the file does
+        # not describe, so its type is that class.  Nothing is claimed about its
+        # value: this is what the name says.
+        private def translate_constant_path(node : ConstantPathNode) : IR::Expr
+          IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
         end
 
         private def unsupported_expression(node : Node) : Unsupported
@@ -595,22 +604,31 @@ module Tartan
 
         private def callee(node : CallNode, receiver : IR::Expr?) : String
           return node.name unless receiver
+          return node.name if node.receiver.is_a?(SelfNode)
           "#{label(receiver.static_type.normalize)}##{node.name}"
         end
 
+        # `self` is the object the method was called on, so its type is the
+        # class the method belongs to.
+        private def self_value(node : SelfNode) : IR::Expr
+          IR::Var.new("self", IR::Type::Nominal.new(@owner || "Object")).with_span(node.span)
+        end
+
         private def call_return_type(node : CallNode, receiver : IR::Expr?) : IR::Type
-          arity = node.args.size
-          if receiver
-            resolved = resolve_return(receiver.static_type.normalize, node.name, arity)
-            if resolved
-              hypothesize_trust(receiver, node, resolved)
-              return resolved
-            end
-          else
-            resolved = callee_return(node.name, arity, @class_method)
-            return resolved if resolved
+          return same_class_call(node) if receiver.nil? || node.receiver.is_a?(SelfNode)
+          resolved = resolve_return(receiver.static_type.normalize, node.name, node.args.size)
+          if resolved
+            hypothesize_trust(receiver, node, resolved)
+            return resolved
           end
           unresolved_return(node, receiver)
+        end
+
+        # A call without a receiver, or one on `self`, is a call into the class
+        # the method belongs to, so both resolve the same way.
+        private def same_class_call(node : CallNode) : IR::Type
+          resolved = callee_return(node.name, node.args.size, @class_method)
+          resolved || unresolved_return(node, nil)
         end
 
         # A call without a receiver reaches this file's methods and the imported
@@ -622,7 +640,7 @@ module Tartan
           return signature.return_type if signature
           declared = @declarations.try(&.lookup(@owner, name, class_method))
           return declared.return_type if declared
-          @callee_types.try(&.lookup(name, arity))
+          @callee_types.try(&.lookup(@owner, name, arity, class_method))
         end
 
         # A receiver of unknown type is a genuine dispatch failure; anything
