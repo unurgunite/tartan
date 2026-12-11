@@ -482,6 +482,13 @@ methods there and recorded 145,264 cutoffs; the largest groups were:
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
 
+The same scan over six real project gems (131 files under `lib`) reaches 815 methods and records 1,103 cutoffs, and
+sorts differently: `dynamic_dispatch` 468, `missing_contract` 319, `unsupported_syntax` 316. Only three files translate
+end to end. There the leading blockers are `x[...]` (140), constant paths (113) and multiple assignment (49), followed by
+calls to methods the project defines itself. That is the useful difference: on library code the parser is the limit, on
+application code the limit is that Ruby declares no return types, so a call to a sibling method has nothing to check
+against and the receiver degrades to `Top`.
+
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
 actually has matches the type the theorem assumed. A premise that holds is evidence the frontend's inference is right;
