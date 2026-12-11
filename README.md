@@ -435,6 +435,11 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   the branches with `nil` for the side that never ran, which is how Ruby binds it.
 - `begin`/`rescue`, where the value is either the body's type or the rescue's, and `rescue => error` binds the
   exception as a nominal `Exception` for the rescue body only.
+- Calls into the same file, typed from the callee's body instead of from the caller's promise. A body that needs a
+  premise or hits a cutoff teaches nothing, so it is left out of the map rather than lending its assumption to every
+  caller; mutual recursion never settles and stays unknown. A call with no such answer keeps its premise, and a premise
+  that only restates the goal is a cutoff. On docscribe with its RBS signatures imported this replaced 225 premises with
+  computed types and moved 43 more methods from `cutoff` to `proven`.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,

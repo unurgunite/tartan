@@ -400,6 +400,46 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.body.should be_a(Tartan::IR::Call)
   end
 
+  # A call into the same file has a type that can be read off the callee's body,
+  # so it becomes a fact instead of an assumption about what the caller promised.
+  it "types a call into the same file from the callee's body" do
+    source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    helper\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    use.return_type.should eq(int_type)
+    use.hypotheses.should be_empty
+  end
+
+  it "does not take a callee's type when the callee needed a premise" do
+    source = "class Calc\n  def helper(value)\n    value.shrug\n  end\n\n  def use(value)\n    helper(value)\n  end\nend"
+    result = translate_source(source)
+
+    # `helper` leans on a premise of its own, so using its type here would carry
+    # that assumption into `use` as a fact. The call stays a cutoff instead.
+    result.cutoffs.map(&.message).should contain("cannot determine the return type of helper")
+  end
+
+  it "leaves mutually recursive calls unknown" do
+    source = "class Calc\n  def ping\n    pong\n  end\n\n  def pong\n    ping\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.each(&.return_type.should(eq(top_type)))
+    result.cutoffs.size.should eq(2)
+  end
+
+  it "prefers an imported signature over the callee's body type" do
+    source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  def use\n    helper\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "helper", "class_method": false,
+       "params": [], "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    use.return_type.should eq(string_type)
+  end
+
   it "proves against the declared return type instead of the body type" do
     source = "class Calc\n  def label(value)\n    value + 1\n  end\nend"
     entries = <<-JSON
