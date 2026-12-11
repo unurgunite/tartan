@@ -467,6 +467,13 @@ module Tartan
       lake = Process.find_executable("lake")
       return cert_error(error, "lake not found on PATH") unless lake
       report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean, refute)
+      # Nothing proved means nothing to certify: a bundle whose theorem says
+      # `top <: top` is evidence of nothing at all.
+      if report.verdict.cutoff?
+        output.puts "verdict     #{report.verdict.to_token}"
+        report.diagnostics.each { |diagnostic| output.puts "diagnostic  #{diagnostic.code}: #{diagnostic.message}" }
+        return report.exit_code
+      end
       dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
       print_certificate(report, bundle, dir, output)
       report.exit_code
@@ -741,7 +748,7 @@ module Tartan
     private def self.expansion(inputs : Array(String)) : Array(String)
       inputs.flat_map do |input|
         if File.directory?(input)
-          Dir.glob(File.join(input, "**", "*.cr"))
+          Dir.glob(File.join(input, "**", "*.{cr,rb}"))
         elsif File.file?(input)
           [input]
         else

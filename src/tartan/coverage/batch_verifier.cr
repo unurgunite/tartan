@@ -31,6 +31,10 @@ module Tartan
     # lets the fast path be optional.
     class BatchVerifier
       CUTOFF_REASON = IR::CutoffReason::SearchLimitExceeded.to_token
+      # A method with no goal at all, or one whose premises only restate its goal,
+      # is not a limit of the proof search: the missing piece is a type, so that
+      # is the reason the report names.
+      HOLLOW_REASON = IR::CutoffReason::MissingContract.to_token
 
       def initialize(@lake : String, @workspace : String = Diagnostics::Verifier.project_dir)
       end
@@ -45,7 +49,9 @@ module Tartan
         entries = cutoffs.map do |cutoff|
           Entry.new(file, cutoff.symbol, "cutoff", 0, cutoff.reason.to_token)
         end
-
+        # A method that says nothing never joins the batch: Lean would accept the
+        # module and the report would count it as proven.
+        methods = without_hollow(file, methods, entries)
         return entries if methods.empty?
 
         if run_batch(methods, timeouts)
@@ -57,6 +63,21 @@ module Tartan
 
         methods.each { |method| entries << verify_single(file, method, timeouts) }
         entries
+      end
+
+      # Drops the methods with nothing to prove, recording each as a cutoff.
+      private def without_hollow(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
+        proven, hollow = methods.partition { |method| !hollow?(method) }
+        hollow.each do |method|
+          entries << Entry.new(file, method.symbol, "cutoff", method.hypotheses.size, HOLLOW_REASON)
+        end
+        proven
+      end
+
+      # A goal of `Top` is met by everything, and premises that restate the goal
+      # assume what they prove.  Neither can become a verdict.
+      private def hollow?(method : IR::Method) : Bool
+        Diagnostics::Verifier.vacuous?(method) || Diagnostics::Verifier.tautological?(method)
       end
 
       # The batch succeeded only when Lean accepted the whole module.

@@ -42,6 +42,14 @@ inside a proof can fabricate one:
   it when it types a constant read from that constant's single assignment in the file. The file says what the value is;
   it cannot say that nothing reassigns it later, so that part is stated instead of assumed.
 
+A premise has to say something, and a `CallTyping` whose `ty` is the enclosing method's own goal does not: the
+frontend fills an unresolved call's type with the caller's promise, so the theorem reads "if this call returns what I
+promised, then I return it". Such a premise is still emitted, because the proof needs it, but a method whose premises
+are all of that shape is a `cutoff` with reason `missing_contract` rather than `conditional`. The alternative — dropping
+the premise and letting the goal become `Top` — would hide a real call behind a goal that says nothing, which is the
+problem the vacuous-goal rule already names. One premise backed by a declared signature or a contract keeps the method
+conditional; the rule removes tautologies, not assumptions.
+
 ### Hypothesis identity and discharging
 
 `hypothesis_id = "hyp:sha256:" + sha256(canonical_json{provider, symbol, arity, canonical_contract_signature})`.

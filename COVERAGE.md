@@ -1,7 +1,7 @@
 # Coverage report schema
 
-`tartan coverage <path>...` translates and proves every method under the given files or directories, then reports how
-they split between proven, conditional, refuted and cut off. The report is versioned and deterministic, so two runs over
+`tartan coverage <path>...` translates and proves every method under the given files or directories (`.cr` and `.rb`
+alike), then reports how they split between proven, conditional, refuted and cut off. The report is versioned and deterministic, so two runs over
 the same source produce byte-identical output.
 
 `--write-baseline` stores the report unchanged, so the baseline in `.tartan/coverage-baseline.json` is the same document
@@ -56,7 +56,7 @@ that define the same method name stay apart.
 | `proven` | Methods whose type obligation Lean proved with nothing assumed. |
 | `conditional` | Methods proven only under undischarged hypotheses. |
 | `refuted` | Methods where the obligation is false. |
-| `cutoff` | Methods the frontend could not translate or the run could not check, one reason each. |
+| `cutoff` | Methods the frontend could not translate, or the run could not check, or whose goal says nothing, one reason each. |
 | `unproven_hypotheses_total` | Hypotheses still open across the run. |
 | `proven_ratio` | `proven / total_methods`, rounded to four places. |
 | `effective_proven_ratio` | `(proven + conditional) / total_methods`, rounded to four places. |
@@ -73,21 +73,35 @@ the taxonomy is wrong, not that the site is special.
 
 | Reason | Cause |
 | --- | --- |
-| `cutoff.missing_contract` | The method or a call lacks a declared type. |
+| `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. |
 | `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. |
 | `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |
 | `cutoff.unsupported_syntax` | A construct with no IR shape yet, such as a block or `self`. |
 | `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. |
 | `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation, or Lean rejected a module TARTAN expected to hold. |
 
+A method is also counted here rather than as conditional when every premise it carries only restates its own goal: the
+frontend fills an unresolved call's type with the caller's promise, so such a theorem assumes what it proves. Premises
+on a cutoff still count towards `unproven_hypotheses_total`; a cutoff is a verdict about the proof, not about the
+assumptions hiding in it.
+
+A method whose goal is `Top` is counted here rather than as proven. `Subtype x top` holds for every `x`, so such a
+theorem is true however wrong the method is, and counting it would let a run report coverage it never checked. The
+reason is `cutoff.missing_contract` because the missing piece is a type. On a real project this is not an edge case:
+over one gem's `lib` directory, 555 of 694 translated methods had a `Top` goal, so the honest proven ratio went from
+98% to 19% when the rule was introduced.
+
 Every reason key is emitted even when its count is zero, so a missing key never hides a regression.
 
 ## The baseline gate
 
 ```shell
-tartan coverage corpus/crystal samples/crystal --write-baseline .tartan/coverage-baseline.json
-tartan coverage corpus/crystal samples/crystal --baseline .tartan/coverage-baseline.json
+tartan coverage corpus/crystal corpus/ruby samples/crystal --write-baseline .tartan/coverage-baseline.json
+tartan coverage corpus/crystal corpus/ruby samples/crystal --baseline .tartan/coverage-baseline.json
 ```
+
+The checked-in baseline covers `corpus/crystal`, `corpus/ruby` and `samples/crystal`, so a Crystal or Ruby case that
+loses its verdict fails the gate. CI runs the same command over the same paths.
 
 A run fails when any of these is true:
 

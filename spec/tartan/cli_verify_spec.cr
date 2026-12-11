@@ -423,13 +423,18 @@ describe "tartan verify --declarations" do
     end
   end
 
-  # Without a declaration the goal is the type inferred from the body, so the
-  # same file proves while saying nothing about the program.
-  it "proves the same file without declarations because the goal is the body type" do
+  # Without a declaration the goal is the type inferred from the body, which for
+  # a method whose body the frontend cannot type is `Top`.  `Subtype x top` holds
+  # however wrong the method is, so it is reported as a cutoff rather than a
+  # proof: the old answer, "proven", was coverage of nothing.
+  it "reports a goal of Top as a cutoff when the body type says nothing" do
     with_fake_lake("#!/bin/sh\nexit 0\n") do
       with_verify_source("calc.rb", source) do |path|
-        _code, output, _error = run_verify_path(path)
-        output.should contain(%("verdict":"proven"))
+        code, output, _error = run_verify_path(path)
+
+        code.should eq(2)
+        output.should contain(%("verdict":"cutoff"))
+        output.should contain("tartan.vacuous_goal")
       end
     end
   end
