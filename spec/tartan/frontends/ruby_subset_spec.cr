@@ -31,10 +31,10 @@ describe Tartan::Frontends::Ruby::Subset do
   end
 
   it "names the construct rather than the node" do
-    reason = Tartan::Frontends::Ruby::Subset.reason("MultiWriteNode")
+    reason = Tartan::Frontends::Ruby::Subset.reason("MultiTargetNode")
 
-    reason.should eq("multiple assignment is not modelled")
-    reason.should_not contain("MultiWriteNode")
+    reason.should eq("a nested or splatted assignment target is not modelled")
+    reason.should_not contain("MultiTargetNode")
   end
 
   it "has a reason for a node nobody decided about yet" do

@@ -120,7 +120,7 @@ describe Tartan::Frontends::Ruby::Frontend do
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
       def split_up
-        first, second = 1, 2
+        first, *rest = 1, 2
       end
       RUBY
     result.methods.should be_empty
@@ -922,6 +922,47 @@ describe Tartan::Frontends::Ruby::Frontend do
   it "leaves an empty collection unparameterised" do
     single_method("def label\n  []\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
     single_method("def label\n  {}\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
+  end
+
+  # `a, b = 1, 2` binds both names to a part of one value, so each name gets the
+  # element type of that value.
+  it "binds every name of a multiple assignment" do
+    method = single_method(<<-RUBY)
+      class Split
+        def pair
+          a, b = 1, 2
+          a + b
+        end
+      end
+      RUBY
+    method.return_type.should eq(int_type)
+    writes = method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::Seq).exprs
+    writes.map(&.as(Tartan::IR::Assign).name).should eq(["a", "b"])
+  end
+
+  it "gives every name the union of a mixed multiple assignment" do
+    method = single_method(<<-RUBY)
+      class Split
+        def mixed
+          x, y = 1, "two"
+          x
+        end
+      end
+      RUBY
+    expected = Tartan::IR::Type::Union.new([int_type, string_type] of Tartan::IR::Type).normalize
+    method.return_type.should eq(expected)
+  end
+
+  it "leaves a name top when the destructured value has no element type" do
+    method = single_method(<<-RUBY)
+      class Split
+        def from_array(nums)
+          first, second = nums
+          first
+        end
+      end
+      RUBY
+    method.return_type.should eq(top_type)
   end
 
   # `@x ||= v` keeps the old value or the new one, so the slot afterwards holds

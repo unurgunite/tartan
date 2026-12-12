@@ -99,8 +99,9 @@ module Tartan
                "InstanceVariableOrWriteNode", "InstanceVariableAndWriteNode",
                "InstanceVariableOperatorWriteNode",
                "GlobalVariableOrWriteNode", "GlobalVariableAndWriteNode",
-               "GlobalVariableOperatorWriteNode"
-            convert_op_assign(node, span)
+               "GlobalVariableOperatorWriteNode",
+               "MultiWriteNode"
+            convert_slot_write(node, span)
           else value(node, span)
           end
         end
@@ -249,7 +250,8 @@ module Tartan
         # both keep the old value or the new one.  `x += v` is `x = x + v`, so its
         # operator is a call on whatever the slot held.  One node covers all
         # three, since they differ only in the slot and in that operator.
-        private def convert_op_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+        private def convert_slot_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          return convert_multi_write(node, span) if node.name == "MultiWriteNode"
           operator = op_assign_operator(node)
           return unsupported("an assignment without an operator", span) if operator == ""
           Syntax::OpAssignNode.new(
@@ -272,6 +274,17 @@ module Tartan
         private def op_assign_operator(node : Serializer::Node) : String?
           return unless node.name.ends_with?("OperatorWriteNode")
           node.string?("binary_operator") || ""
+        end
+
+        # `a, b = 1, 2`.  Only plain names are targets: a splat, a nested group or
+        # an attribute write on the left is a different construct, not another
+        # name for the same value.
+        private def convert_multi_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          targets = node.fetch_nodes("lefts")
+          names = targets.map(&.string?("name"))
+          plain = node.node?("rest").nil? && !targets.empty? && names.all?(&.itself)
+          return unsupported("a multiple assignment with more than plain names", span) unless plain
+          Syntax::MultiAssignNode.new(names.compact, convert(node.fetch_node("value")), span)
         end
 
         private def convert_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node

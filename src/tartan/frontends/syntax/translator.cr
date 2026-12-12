@@ -216,6 +216,7 @@ module Tartan
           when RescueNode        then translate_rescue(node)
           when ConstructNode     then translate_construct(node)
           when OpAssignNode      then translate_op_assign(node)
+          when MultiAssignNode   then translate_multi_assign(node)
           else                        translate_leaf(node)
           end
         end
@@ -683,6 +684,26 @@ module Tartan
           result = resolve_return(old, operator, 1)
           return read unless result
           IR::Call.new("#{label(old)}##{operator}", [value], result.normalize, IR::Purity::Pure)
+        end
+
+        # `a, b = 1, 2` binds each name to a part of one value.  The parts are not
+        # tracked positionally, so every name gets the element type of the value:
+        # the type of a name is what could be in it, not which slot it took.
+        private def translate_multi_assign(node : MultiAssignNode) : IR::Expr
+          value = translate_expr(node.value)
+          element = element_of(value.static_type.normalize)
+          writes = node.names.map do |name|
+            @locals[name] = element
+            IR::Assign.new(name, value).with_span(node.span).as(IR::Expr)
+          end
+          return IR::Literal.new(nil).with_span(node.span) if writes.empty?
+          IR::Seq.new(writes).with_span(node.span)
+        end
+
+        private def element_of(type : IR::Type) : IR::Type
+          return type if type.is_a?(IR::Type::StringTy)
+          return IR::Type::Top.new unless type.is_a?(IR::Type::Nominal)
+          type.args.first? || IR::Type::Top.new
         end
 
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr

@@ -2,20 +2,20 @@
   "schema_version": 3,
   "summary": {
     "total_methods": 12,
-    "proven": 7,
+    "proven": 8,
     "conditional": 0,
     "refuted": 2,
-    "cutoff": 3,
+    "cutoff": 2,
     "unproven_hypotheses_total": 0,
-    "proven_ratio": 0.5833,
-    "effective_proven_ratio": 0.5833,
+    "proven_ratio": 0.6667,
+    "effective_proven_ratio": 0.6667,
     "cutoffs_by_reason": {
       "cutoff.dynamic_dispatch": 0,
       "cutoff.external_dependency": 0,
       "cutoff.metaprogramming": 0,
       "cutoff.missing_contract": 1,
       "cutoff.search_limit_exceeded": 0,
-      "cutoff.unsupported_syntax": 2
+      "cutoff.unsupported_syntax": 1
     }
   },
   "methods": [
@@ -69,15 +69,15 @@
       "cutoff_reason": null
     },
     {
-      "file": "corpus/ruby/cutoff_multi_write.rb",
-      "symbol": "split_up",
-      "verdict": "cutoff",
-      "unproven_hypotheses": 0,
-      "cutoff_reason": "cutoff.unsupported_syntax"
-    },
-    {
       "file": "corpus/ruby/proven_block.rb",
       "symbol": "Calc#doubled",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/ruby/proven_multi_write.rb",
+      "symbol": "Calc#split_up",
       "verdict": "proven",
       "unproven_hypotheses": 0,
       "cutoff_reason": null

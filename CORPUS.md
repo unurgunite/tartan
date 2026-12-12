@@ -67,7 +67,7 @@ refusal or a counterexample, never a false proof.
 | --- | --- | --- |
 | `proven_refl.rb` | `proven` | A Ruby method whose body type is the goal, reached from a class. |
 | `proven_block.rb` | `proven` | A block parameter is bound from the receiver's element type, so the body proves. |
-| `cutoff_multi_write.rb` | `cutoff` | Multiple assignment is outside the translated subset. |
+| `proven_multi_write.rb` | `proven` | A multiple assignment binds each name to a part of one value. |
 
 ## In CI
 
