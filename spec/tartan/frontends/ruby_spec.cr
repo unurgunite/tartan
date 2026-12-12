@@ -411,6 +411,26 @@ describe Tartan::Frontends::Ruby::Frontend do
     use.hypotheses.should be_empty
   end
 
+  it "types `defined?` as a string or nil without translating its argument" do
+    source = "def check(value)\n  defined?(value)\nend"
+    result = translate_source(source)
+    method = result.methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Union.new(
+      [string_type, Tartan::IR::Type::NilTy.new] of Tartan::IR::Type,
+    ).normalize)
+    result.cutoffs.should be_empty
+  end
+
+  it "does not fail a method on an unsupported construct inside `defined?`" do
+    source = "def check(value)\n  defined?(yield value)\nend"
+    result = translate_source(source)
+
+    # `defined?` never evaluates its argument, so `yield` there cannot refuse
+    # the method.
+    result.cutoffs.should be_empty
+  end
+
   it "types a call through an alias as a call to the target" do
     source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  alias compute helper\n\n  def use\n    compute\n  end\nend"
     result = translate_source(source)

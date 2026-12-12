@@ -105,10 +105,20 @@ module Tartan
           when "InterpolatedStringNode" then construct("String", IR::Type::StringTy.new, span)
           when "InterpolatedSymbolNode" then construct("Symbol", IR::Type::SymbolTy.new, span)
           when "RegularExpressionNode"  then construct("Regexp", IR::Type::Nominal.new("Regexp"), span)
+          when "DefinedNode"            then convert_defined(span)
           when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
                "TrueNode", "FalseNode", "NilNode"
             literal(node, span)
           end
+        end
+
+        # `defined?(expr)` answers with the kind of thing the expression names,
+        # as a string, or nil.  The argument is not evaluated at runtime, so it
+        # is not translated either: a construct inside it cannot fail the method
+        # because it never runs.
+        private def convert_defined(span : IR::SourceSpan?) : Syntax::Node
+          type = IR::Type::Union.new([IR::Type::StringTy.new, IR::Type::NilTy.new] of IR::Type).normalize
+          construct("String", type, span)
         end
 
         # A literal list or hash.  The elements are kept so a body can be

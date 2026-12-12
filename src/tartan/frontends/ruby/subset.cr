@@ -47,7 +47,6 @@ module Tartan
           "ConstantPathTargetNode"            => "an assignment target is not modelled",
           "ConstantPathWriteNode"             => "a constant path assignment is not modelled",
           "ConstantTargetNode"                => "an assignment target is not modelled",
-          "DefinedNode"                       => "`defined?` is not modelled",
           "EmbeddedStatementsNode"            => "an embedded expression is read through its string",
           "EmbeddedVariableNode"              => "an embedded variable is read through its string",
           "EnsureNode"                        => "`ensure` is not modelled",
