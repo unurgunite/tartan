@@ -118,6 +118,20 @@ module Tartan
         end
       end
 
+      # `a, b = 1, 2` binds several names to parts of one value.
+      #
+      # The parts are not tracked positionally: every target gets the element
+      # type of the value, so `a, b = 1, "two"` gives both `Int | String`.  That
+      # is sound and, unlike a positional guess, needs no tuple type.
+      class MultiAssignNode < Node
+        getter names : Array(String)
+        getter value : Node
+
+        def initialize(@names : Array(String), @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       # `alias new old` gives one method body a second name.
       #
       # The alias carries no code of its own, so it is not a second method: a
