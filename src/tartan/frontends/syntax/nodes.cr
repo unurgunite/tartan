@@ -118,6 +118,36 @@ module Tartan
         end
       end
 
+      # A read and a write of the same slot: `@x ||= v`, `x += v`, `$x &&= v`.
+      #
+      # The slot keeps one of two values, the one it held or the one assigned, so
+      # the type after the statement is their union.  `||=` and `&&=` differ only
+      # in whether the right side runs, which no type records, so both leave
+      # `operator` empty.  An operator form carries the operator instead and
+      # yields what that call yields.
+      class OpAssignNode < Node
+        enum Target
+          Local
+          Ivar
+          Global
+        end
+
+        getter name : String
+        getter target : Target
+        getter value : Node
+        getter operator : String?
+
+        def initialize(
+          @name : String,
+          @target : Target,
+          @value : Node,
+          @operator : String? = nil,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
+        end
+      end
+
       # `a, b = 1, 2` binds several names to parts of one value.
       #
       # The parts are not tracked positionally: every target gets the element

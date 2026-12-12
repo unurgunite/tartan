@@ -965,6 +965,90 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(top_type)
   end
 
+  # `@x ||= v` keeps the old value or the new one, so the slot afterwards holds
+  # their union and a later read sees it.
+  it "keeps the old value or the new one for `||=`" do
+    method = single_method(<<-RUBY)
+      class Cache
+        def fetch(key)
+          @value = nil
+          @value ||= key
+          @value
+        end
+      end
+      RUBY
+    body = method.body.as(Tartan::IR::Seq)
+    write = body.exprs[1].as(Tartan::IR::IvarWrite)
+    write.value.should be_a(Tartan::IR::Phi)
+    write.value.static_type.should eq(top_type)
+    body.exprs.last.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "records a union when `||=` has a typed old value" do
+    method = single_method(<<-RUBY)
+      class Cache
+        def fetch
+          @value = 1
+          @value ||= "text"
+          @value
+        end
+      end
+      RUBY
+    expected = Tartan::IR::Type::Union.new([int_type, string_type] of Tartan::IR::Type).normalize
+    method.return_type.should eq(expected)
+  end
+
+  # `@x += 1` is `@x = @x + 1`, so the operator is the call a plain `@x + 1` is.
+  it "translates `+=` as a call on the slot's value" do
+    method = single_method(<<-RUBY)
+      class Counter
+        def tick
+          @count = 0
+          @count += 1
+          @count
+        end
+      end
+      RUBY
+    body = method.body.as(Tartan::IR::Seq)
+    write = body.exprs[1].as(Tartan::IR::IvarWrite)
+    call = write.value.as(Tartan::IR::Call)
+    call.callee.should eq("Int32#+")
+    method.return_type.should eq(int_type)
+  end
+
+  it "reads an unwritten slot as top for `+=`" do
+    method = single_method(<<-RUBY)
+      class Counter
+        def tick
+          @count += 1
+          @count
+        end
+      end
+      RUBY
+    method.return_type.should eq(top_type)
+  end
+
+  it "applies `&&=` and the operator form to a local and a global" do
+    result = translate_source(<<-RUBY)
+      class Counter
+        def bump
+          total = 1
+          total &&= 2
+          total += 3
+          $seen += 1
+          total
+        end
+      end
+      RUBY
+    result.cutoffs.should be_empty
+    method = result.methods.first
+    method.return_type.should eq(int_type)
+    exprs = method.body.as(Tartan::IR::Seq).exprs
+    exprs[1].as(Tartan::IR::Assign).value.should be_a(Tartan::IR::Phi)
+    exprs[2].as(Tartan::IR::Assign).value.as(Tartan::IR::Call).callee.should eq("Int32#+")
+    exprs[3].as(Tartan::IR::GlobalWrite).name.should eq("$seen")
+  end
+
   it "matches a singleton method only through its class-method flag" do
     source = "class Calc\n  def self.build\n    42\n  end\nend"
     entries = <<-JSON
