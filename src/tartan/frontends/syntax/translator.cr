@@ -29,6 +29,10 @@ module Tartan
           # Instance variables written by this method, so a write followed by a
           # read is typed.  A call that may mutate the receiver clears it.
           @ivars = Hash(String, IR::Type).new
+          # Globals written by this method.  A global belongs to the process, so
+          # another file may hold it too; only a write in this method, with no
+          # call in between that could run other code, says what it holds.
+          @globals = Hash(String, IR::Type).new
           @cutoffs = [] of IR::CutoffEvent
           @hypotheses = [] of IR::Hypothesis
           @parameters = [] of IR::Parameter
@@ -43,6 +47,8 @@ module Tartan
 
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # `alias $new $old`: a second name for the same global slot.
+        property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
         property owner : String?
 
@@ -188,26 +194,28 @@ module Tartan
 
         private def translate_expr(node : Node) : IR::Expr
           case node
-          when SeqNode           then translate_seq(node)
-          when IvarReadNode      then translate_ivar_read(node)
-          when IvarWriteNode     then translate_ivar_write(node)
-          when ConstantReadNode  then translate_constant_read(node)
-          when ConstantWriteNode then raise constant_inside_method(node)
-          when IfNode            then translate_if(node)
-          when IsANode           then translate_test(node)
-          when AssignNode        then translate_assign(node)
-          when CallNode          then translate_call(node)
-          when SelfNode          then self_value(node)
-          else                        translate_structure(node)
+          when SeqNode          then translate_seq(node)
+          when IvarReadNode     then translate_ivar_read(node)
+          when GlobalReadNode   then translate_global_read(node)
+          when IvarWriteNode    then translate_ivar_write(node)
+          when GlobalWriteNode  then translate_global_write(node)
+          when ConstantReadNode then translate_constant_read(node)
+          when IfNode           then translate_if(node)
+          when IsANode          then translate_test(node)
+          when AssignNode       then translate_assign(node)
+          when CallNode         then translate_call(node)
+          when SelfNode         then self_value(node)
+          else                       translate_structure(node)
           end
         end
 
         private def translate_structure(node : Node) : IR::Expr
           case node
-          when CaseNode      then translate_case(node)
-          when RescueNode    then translate_rescue(node)
-          when ConstructNode then translate_construct(node)
-          else                    translate_leaf(node)
+          when ConstantWriteNode then raise constant_inside_method(node)
+          when CaseNode          then translate_case(node)
+          when RescueNode        then translate_rescue(node)
+          when ConstructNode     then translate_construct(node)
+          else                        translate_leaf(node)
           end
         end
 
@@ -436,7 +444,10 @@ module Tartan
           call_purity = purity(node, receiver)
           # A pure or read-only call cannot change what an instance variable
           # holds; anything else may, so what was written before it is dropped.
-          @ivars.clear unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+          unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+            @ivars.clear
+            @globals.clear
+          end
           block = node.block
           return plain_call(node, receiver, args, call_purity) unless block
           body = translate_block(block, node, receiver)
@@ -599,6 +610,28 @@ module Tartan
           )
         end
 
+        private def translate_global_read(node : GlobalReadNode) : IR::Expr
+          name = global_name(node.name)
+          IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new).with_span(node.span)
+        end
+
+        private def translate_global_write(node : GlobalWriteNode) : IR::Expr
+          name = global_name(node.name)
+          value = translate_expr(node.value)
+          @globals[name] = value.static_type.normalize
+          IR::GlobalWrite.new(name, value).with_span(node.span)
+        end
+
+        # `alias $new $old` names the same global twice, so both names read and
+        # write one slot.  The guard stops an alias chain that loops back.
+        private def global_name(name : String) : String
+          seen = Set(String).new
+          while (target = @global_aliases[name]?) && seen.add?(name)
+            name = target
+          end
+          name
+        end
+
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr
           value = translate_expr(node.value)
           @ivars[node.name] = value.static_type.normalize
@@ -682,11 +715,22 @@ module Tartan
         # over a computed type: it is a promise from outside, and the point of
         # importing it is to check the body against it.
         private def callee_return(name : String, arity : Int32, class_method : Bool) : IR::Type?
+          declared = declared_return(name, arity, class_method)
+          # A contract is written against a name, and an alias is a second name
+          # for a body proved under the target, so the target's declared
+          # signature answers for the alias before anything is inferred.
+          if declared.nil? && (target = @callee_types.try(&.resolve_alias(@owner, name, class_method)))
+            declared = declared_return(target, arity, class_method)
+          end
+          declared || @callee_types.try(&.lookup(@owner, name, arity, class_method))
+        end
+
+        # A signature imported from elsewhere, from the symbol table or from a
+        # declarations document.  Nothing is inferred here.
+        private def declared_return(name : String, arity : Int32, class_method : Bool) : IR::Type?
           signature = @table.lookup(name, arity)
           return signature.return_type if signature
-          declared = @declarations.try(&.lookup(@owner, name, class_method))
-          return declared.return_type if declared
-          @callee_types.try(&.lookup(@owner, name, arity, class_method))
+          @declarations.try(&.lookup(@owner, name, class_method)).try(&.return_type)
         end
 
         # A receiver of unknown type is a genuine dispatch failure; anything

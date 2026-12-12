@@ -122,10 +122,10 @@ module Tartan
           check_name(expr.name, "phi")
         when RespondsTo
           check_name(expr.method_name, "responds_to method")
-        when IvarRead
+        when IvarRead, IvarWrite
           check_name(expr.name, "ivar")
-        when IvarWrite
-          check_name(expr.name, "ivar")
+        when GlobalRead, GlobalWrite
+          check_name(expr.name, "global")
         when ConstantRead
           check_name(expr.name, "constant")
         end

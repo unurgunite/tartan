@@ -57,8 +57,9 @@ module Tartan
           untyped_params : Bool,
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
+          aliases : Hash(String, String) = {} of String => String,
         ) : CalleeTypes
-          types = new(mixed_in(tree), declared_accessors(tree))
+          types = new(mixed_in(tree), declared_accessors(tree), aliases)
           ROUNDS.times do
             learned = types.round(defs, table, file, contracts, provider, untyped_params, declarations, constants)
             break unless learned
@@ -72,13 +73,25 @@ module Tartan
         @prepended = Set(String).new
         @accessors = Hash(String, Array(String)).new
         @ivars = Hash(String, IR::Type).new
+        # Every name the file defines a body for, whatever its arity: a `def`
+        # replaces the name, so it also takes back a name an alias had.
+        @names = Set(String).new
+        # `alias new old`: `<owner>/<name>/<class_method>` to the name the body
+        # lives under.  No arity, because an alias copies the target's parameter
+        # list and the caller knows the arity it calls with.
+        @aliases = Hash(String, String).new
 
         # `attr_reader :name` is a method the tree does not contain, so the type
         # of the instance variable it reads is the best answer there is. The name
         # keys are `<owner>/<name>/<arity>/<class_method>`, like the method map.
-        def initialize(edges : Hash(String, Edges) = {} of String => Edges, accessors : Hash(String, Array(String)) = {} of String => Array(String))
+        def initialize(
+          edges : Hash(String, Edges) = {} of String => Edges,
+          accessors : Hash(String, Array(String)) = {} of String => Array(String),
+          aliases : Hash(String, String) = {} of String => String,
+        )
           @edges = closure(edges)
           @accessors = accessors
+          @aliases = aliases
           inherit_accessors
           @prepended = edges.keys.select { |owner| !(edges[owner]?.try(&.prepends) || [] of String).empty? }.to_set
         end
@@ -113,6 +126,16 @@ module Tartan
         # and then the first module in the chain that defines it answers: the
         # chain is in `include` order, which is the order Ruby searches.
         def lookup(owner : String?, name : String, arity : Int32, class_method : Bool) : IR::Type?
+          lookup(owner, name, arity, class_method, Set(String).new)
+        end
+
+        private def lookup(
+          owner : String?,
+          name : String,
+          arity : Int32,
+          class_method : Bool,
+          seen : Set(String),
+        ) : IR::Type?
           exact = key(owner, name, arity, class_method)
           found = @types[exact]? || accessor(exact)
           # A class that prepends a module has that module's method ahead of its
@@ -122,6 +145,8 @@ module Tartan
           # and it is rare, so the weaker answer is preferred to none.
           return if prepended?(owner)
           return found if found
+          alias_key = key(owner, name, class_method)
+          return aliased(owner, name, arity, class_method, seen) if @aliases.has_key?(alias_key)
           # The owner defines the method but its body taught nothing, so the
           # answer is unknown.  Falling back to a module here would report the
           # module's type for a method the class overrides.
@@ -143,6 +168,20 @@ module Tartan
 
         def size : Int32
           @types.size
+        end
+
+        # The name an alias finally stands for, or nil when the name is not an
+        # alias.  Following the chain here lets the declared signatures answer
+        # for an alias too: a contract is written against a name, and the target
+        # is the name the body is proved under.
+        def resolve_alias(owner : String?, name : String, class_method : Bool) : String?
+          current = name
+          BOUNDS.times do
+            target = @aliases[key(owner, current, class_method)]?
+            return current == name ? nil : current unless target
+            current = target
+          end
+          current == name ? nil : current
         end
 
         # One pass over every def, keeping the widest type seen for a method.
@@ -183,6 +222,7 @@ module Tartan
           defs.each do |node, owner|
             key = key(owner, node.name, node.params.size, node.class_method?)
             @defined << key
+            @names << key(owner, node.name, node.class_method?)
             learn_ivars(owner, node)
             type = type_of(node, owner, table, file, contracts, provider, untyped_params, declarations, constants)
             next unless type
@@ -238,8 +278,34 @@ module Tartan
           @ivars[stored] = current.nil? ? type : IR::Type::Union.new([current, type]).normalize
         end
 
+        # An alias is a method of this class under another name, so it wins over
+        # a mixed-in module exactly as a `def` would.  The guard stops an alias
+        # chain that loops back on itself.
+        private def aliased(
+          owner : String?,
+          name : String,
+          arity : Int32,
+          class_method : Bool,
+          seen : Set(String),
+        ) : IR::Type?
+          alias_key = key(owner, name, class_method)
+          # A `def` of the name takes it back.  Ruby copies the target's body
+          # into the alias when the alias is made, so a later definition of the
+          # name replaces it however many parameters it takes.
+          return if @names.includes?(alias_key)
+          target = @aliases[alias_key]?
+          return unless target && seen.add?(alias_key)
+          lookup(owner, target, arity, class_method, seen)
+        end
+
         private def key(owner : String?, name : String, arity : Int32, class_method : Bool) : String
           "#{owner}/#{name}/#{arity}/#{class_method}"
+        end
+
+        # The alias key leaves out the arity: an alias copies the target's
+        # parameter list, so the arity belongs to the call, not to the name.
+        private def key(owner : String?, name : String, class_method : Bool) : String
+          "#{owner}/#{name}/#{class_method}"
         end
 
         # The type of one body, or nil when the body cannot answer on its own.
