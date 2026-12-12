@@ -73,6 +73,9 @@ module Tartan
         @prepended = Set(String).new
         @accessors = Hash(String, Array(String)).new
         @ivars = Hash(String, IR::Type).new
+        # Every name the file defines a body for, whatever its arity: a `def`
+        # replaces the name, so it also takes back a name an alias had.
+        @names = Set(String).new
         # `alias new old`: `<owner>/<name>/<class_method>` to the name the body
         # lives under.  No arity, because an alias copies the target's parameter
         # list and the caller knows the arity it calls with.
@@ -167,6 +170,20 @@ module Tartan
           @types.size
         end
 
+        # The name an alias finally stands for, or nil when the name is not an
+        # alias.  Following the chain here lets the declared signatures answer
+        # for an alias too: a contract is written against a name, and the target
+        # is the name the body is proved under.
+        def resolve_alias(owner : String?, name : String, class_method : Bool) : String?
+          current = name
+          BOUNDS.times do
+            target = @aliases[key(owner, current, class_method)]?
+            return current == name ? nil : current unless target
+            current = target
+          end
+          current == name ? nil : current
+        end
+
         # One pass over every def, keeping the widest type seen for a method.
         # Returns whether anything changed.
         def round(
@@ -205,6 +222,7 @@ module Tartan
           defs.each do |node, owner|
             key = key(owner, node.name, node.params.size, node.class_method?)
             @defined << key
+            @names << key(owner, node.name, node.class_method?)
             learn_ivars(owner, node)
             type = type_of(node, owner, table, file, contracts, provider, untyped_params, declarations, constants)
             next unless type
@@ -271,6 +289,10 @@ module Tartan
           seen : Set(String),
         ) : IR::Type?
           alias_key = key(owner, name, class_method)
+          # A `def` of the name takes it back.  Ruby copies the target's body
+          # into the alias when the alias is made, so a later definition of the
+          # name replaces it however many parameters it takes.
+          return if @names.includes?(alias_key)
           target = @aliases[alias_key]?
           return unless target && seen.add?(alias_key)
           lookup(owner, target, arity, class_method, seen)

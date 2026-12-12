@@ -88,6 +88,26 @@ module Tartan
         end
       end
 
+      # A read of `$name`.  A global is shared by the whole process, so the type
+      # comes from a write earlier in the same method and is `Top` otherwise.
+      class GlobalReadNode < Node
+        getter name : String
+
+        def initialize(@name : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A write to `$name`.
+      class GlobalWriteNode < Node
+        getter name : String
+        getter value : Node
+
+        def initialize(@name : String, @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       # A write to `@name`.
       class IvarWriteNode < Node
         getter name : String
@@ -103,21 +123,23 @@ module Tartan
       # The alias carries no code of its own, so it is not a second method: a
       # call to the new name is a call to the target, and the target is what gets
       # proved.  A delegating `def` would need splat and arity modelling to be
-      # faithful, and it would prove the same body twice.
+      # faithful, and it would prove the same body twice.  A later `def` of the
+      # same name takes the name back, because Ruby copies the body at the alias.
       #
-      # shortcut: a later `def` of the same name does not invalidate an earlier
-      # alias here, so `alias a b` followed by `def b` keeps pointing at the old
-      # body; track definition order when a file depends on it.
+      # `alias $new $old` is the same idea over globals, which is why the node
+      # carries a flag instead of being a second type.
       class AliasNode < Node
         getter name : String
         getter target : String
         getter? class_method : Bool
+        getter? global : Bool
 
         def initialize(
           @name : String,
           @target : String,
           span : IR::SourceSpan? = nil,
           @class_method : Bool = false,
+          @global : Bool = false,
         )
           super(span)
         end

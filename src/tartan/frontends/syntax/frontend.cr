@@ -63,10 +63,11 @@ module Tartan
           getter provider : String
           getter? untyped_params : Bool
           getter declarations : Contracts::Declarations::Set?
+          getter global_aliases : Hash(String, String)
 
           def initialize(
             @file, @table, @defs, @file_cutoffs, @constants, @callees,
-            @contracts, @provider, @untyped_params, @declarations,
+            @contracts, @provider, @untyped_params, @declarations, @global_aliases,
           )
           end
         end
@@ -107,13 +108,14 @@ module Tartan
           defs = [] of Tuple(DefNode, String?)
           file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
-          aliases = alias_map(tree)
+          aliases, global_aliases = alias_maps(tree)
           constants = constant_types(tree, table, file, contracts, provider)
           callees = CalleeTypes.resolve(
             tree, defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases,
           )
           Context.new(
             file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
+            global_aliases,
           )
         end
 
@@ -173,6 +175,7 @@ module Tartan
             context.untyped_params?, context.declarations, context.constants,
           )
           translator.callee_types = context.callees
+          translator.global_aliases = context.global_aliases
           translator
         end
 
@@ -247,13 +250,22 @@ module Tartan
 
         # `alias new old`, keyed by owner and name.  An alias adds no body of its
         # own: it is a second name for a method the file already defines, so the
-        # call resolves to the target and the target is what gets proved.
-        private def alias_map(tree : Node) : Hash(String, String)
+        # call resolves to the target and the target is what gets proved.  A
+        # `alias $new $old` is the same idea over globals, which belong to no
+        # class, so its key is the name alone.
+        private def alias_maps(tree : Node) : Tuple(Hash(String, String), Hash(String, String))
           found = [] of Tuple(AliasNode, String?)
           collect_aliases(tree, found)
-          found.each_with_object(Hash(String, String).new) do |(node, owner), map|
-            map["#{owner}/#{node.name}/#{node.class_method?}"] = node.target
+          methods = Hash(String, String).new
+          globals = Hash(String, String).new
+          found.each do |node, owner|
+            if node.global?
+              globals[node.name] = node.target
+            else
+              methods["#{owner}/#{node.name}/#{node.class_method?}"] = node.target
+            end
           end
+          {methods, globals}
         end
 
         private def collect_aliases(node : Node?, found : Array(Tuple(AliasNode, String?)), owner : String? = nil) : Nil

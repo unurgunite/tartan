@@ -16,7 +16,6 @@ module Tartan
         extend self
 
         UNSUPPORTED = {
-          "AliasGlobalVariableNode"           => "global aliases are not modelled",
           "AlternationPatternNode"            => "pattern matching is not modelled",
           "ArgumentsNode"                     => "an argument list is read through its call",
           "ArrayPatternNode"                  => "pattern matching is not modelled",
@@ -57,12 +56,10 @@ module Tartan
           "ForwardingArgumentsNode"           => "argument forwarding is not modelled",
           "ForwardingParameterNode"           => "argument forwarding is not modelled",
           "ForwardingSuperNode"               => "`super` without arguments is not modelled",
-          "GlobalVariableAndWriteNode"        => "global variables are not modelled",
-          "GlobalVariableOperatorWriteNode"   => "global variables are not modelled",
-          "GlobalVariableOrWriteNode"         => "global variables are not modelled",
-          "GlobalVariableReadNode"            => "global variables are not modelled",
+          "GlobalVariableAndWriteNode"        => "`$x &&= v` is not modelled",
+          "GlobalVariableOperatorWriteNode"   => "`$x += v` is not modelled",
+          "GlobalVariableOrWriteNode"         => "`$x ||= v` is not modelled",
           "GlobalVariableTargetNode"          => "an assignment target is not modelled",
-          "GlobalVariableWriteNode"           => "global variables are not modelled",
           "HashPatternNode"                   => "pattern matching is not modelled",
           "ImaginaryNode"                     => "an imaginary number is not modelled",
           "ImplicitNode"                      => "an implicit value is not modelled",

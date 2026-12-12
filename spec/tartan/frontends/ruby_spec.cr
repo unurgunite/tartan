@@ -411,6 +411,64 @@ describe Tartan::Frontends::Ruby::Frontend do
     use.hypotheses.should be_empty
   end
 
+  it "lets a `def` of the name take back an earlier alias" do
+    source = "class Calc\n  def helper\n    'text'\n  end\n\n  alias compute helper\n\n  def compute\n    1 + 2\n  end\n\n  def use\n    compute\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    # Ruby copies the target's body into the alias when the alias is made, so a
+    # later definition of the same name replaces it.
+    use.return_type.should eq(int_type)
+  end
+
+  it "answers a call through an alias with the target's declared signature" do
+    source = "class Calc\n  def helper(value)\n    value.shrug\n  end\n\n  alias compute helper\n\n  def use(value)\n    compute(value)\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "helper", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    # The contract is written against the target, but `compute` runs the same
+    # body, so it must not become a premise of its own.
+    use.return_type.should eq(string_type)
+    use.hypotheses.should be_empty
+  end
+
+  it "types a global written earlier in the same method" do
+    method = single_method("class Settings\n  def setup\n    $level = 3\n    $level\n  end\nend")
+    setup = method.body.as(Tartan::IR::Seq)
+
+    setup.exprs.first.as(Tartan::IR::GlobalWrite).name.should eq("$level")
+    setup.exprs.last.as(Tartan::IR::GlobalRead).static_type.should eq(int_type)
+  end
+
+  it "leaves a global it did not write at Top" do
+    method = single_method("class Settings\n  def peek\n    $level\n  end\nend")
+
+    # A global belongs to the process, so another file may hold anything there.
+    method.return_type.should eq(top_type)
+  end
+
+  it "forgets a global write when a call that may mutate intervenes" do
+    source = "class Settings\n  def setup\n    $level = 3\n    puts 1\n    $level\n  end\nend"
+    method = single_method(source)
+    last = method.body.as(Tartan::IR::Seq).exprs.last
+
+    last.as(Tartan::IR::GlobalRead).static_type.should eq(top_type)
+  end
+
+  it "reads a global alias as the global it names" do
+    source = "alias $renamed $level\n\nclass Settings\n  def setup\n    $renamed = 3\n    $renamed + 1\n  end\nend"
+    method = single_method(source)
+
+    # Both names address one slot, so the write is recorded under `$level`.
+    method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::GlobalWrite).name.should eq("$level")
+    method.return_type.should eq(int_type)
+  end
+
   it "types `defined?` as a string or nil without translating its argument" do
     source = "def check(value)\n  defined?(value)\nend"
     result = translate_source(source)

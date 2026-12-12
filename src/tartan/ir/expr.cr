@@ -294,6 +294,41 @@ module Tartan
       end
     end
 
+    # A read of a global.  A global is shared by the whole process rather than
+    # owned by the class that writes it, so the file can answer only when it
+    # wrote the global itself earlier in the same method, with nothing in
+    # between that could run other code.
+    class GlobalRead < Expr
+      getter name : String
+      getter static_type : Type
+
+      def initialize(@name : String, @static_type : Type)
+        raise ArgumentError.new("global name must not be empty") if @name.empty?
+      end
+
+      def purity : Purity
+        Purity::ReadOnly
+      end
+    end
+
+    # A write to a global.  The value is what the assignment evaluates to.
+    class GlobalWrite < Expr
+      getter name : String
+      getter value : Expr
+
+      def initialize(@name : String, @value : Expr)
+        raise ArgumentError.new("global name must not be empty") if @name.empty?
+      end
+
+      def static_type : Type
+        @value.static_type
+      end
+
+      def purity : Purity
+        Purity.combine(@value.purity, Purity::Stateful)
+      end
+    end
+
     # A read of a constant.  The type comes from the constant's single
     # assignment in the file, and the generated theorem carries a premise that
     # the constant holds that type at runtime (ADR 0002).

@@ -62,6 +62,7 @@ module Tartan
           when "SingletonClassNode"      then convert_singleton(node, span)
           when "DefNode"                 then convert_def(node, span)
           when "AliasMethodNode"         then convert_alias(node, span)
+          when "AliasGlobalVariableNode" then convert_global_alias(node, span)
           end
         end
 
@@ -71,6 +72,7 @@ module Tartan
           when "StatementsNode"            then sequence(node, span)
           when "LocalVariableWriteNode"    then convert_assign(node, span)
           when "InstanceVariableWriteNode" then convert_ivar_write(node, span)
+          when "GlobalVariableWriteNode"   then convert_global_write(node, span)
           when "ConstantWriteNode"         then convert_constant_write(node, span)
           when "IfNode"                    then convert_if(node, span)
           when "UnlessNode"                then convert_unless(node, span)
@@ -87,6 +89,7 @@ module Tartan
           when "CallNode"                 then convert_call(node, span)
           when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
+          when "GlobalVariableReadNode"   then convert_global_read(node, span)
           when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
           when "ConstantPathNode"         then convert_constant_path(node, span)
           when "SelfNode"                 then Syntax::SelfNode.new(span)
@@ -303,7 +306,7 @@ module Tartan
 
         # `alias new old`.  The two names refer to one body, so the alias records
         # the indirection and carries no code: the target is the method that gets
-        # proved.  `alias $new $old` is a different node and stays a cutoff.
+        # proved.  `alias $new $old` is a different node with the same shape.
         private def convert_alias(node : Serializer::Node, span : IR::SourceSpan?, class_method : Bool = false) : Syntax::Node
           name = symbol_name(node.node?("new_name"))
           target = symbol_name(node.node?("old_name"))
@@ -411,6 +414,34 @@ module Tartan
 
         private def convert_ivar_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
           Syntax::IvarReadNode.new(node.string?("name") || "", span)
+        end
+
+        private def convert_global_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::GlobalReadNode.new(node.string?("name") || "", span)
+        end
+
+        private def convert_global_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::GlobalWriteNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
+        end
+
+        private def convert_global_alias(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          name = global_name_of(node.node?("new_name"))
+          target = global_name_of(node.node?("old_name"))
+          return unsupported("a global alias with two literal names", span) unless name && target
+          Syntax::AliasNode.new(name, target, span, global: true)
+        end
+
+        # A global name in `alias $new $old`.  Both sides are reads, not symbol
+        # nodes: the alias renames a variable, not a method.  A symbol node has no
+        # `name` field, so a method alias cannot slip through here; `$!` and `$~`
+        # are back-reference reads that address a global slot like any other,
+        # which is all the alias needs to know about them.
+        private def global_name_of(node : Serializer::Node?) : String?
+          node.try(&.string?("name"))
         end
 
         private def convert_ivar_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
