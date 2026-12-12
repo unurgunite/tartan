@@ -3,6 +3,7 @@ require "../backends/lean4/batch_emitter"
 require "../diagnostics/verifier"
 require "../diagnostics/lean_runner"
 require "../certificate"
+require "../cache"
 
 module Tartan
   module Coverage
@@ -52,17 +53,50 @@ module Tartan
         # A method that says nothing never joins the batch: Lean would accept the
         # module and the report would count it as proven.
         methods = without_hollow(file, methods, entries)
+        methods = with_cache(file, methods, entries)
         return entries if methods.empty?
+        prove(file, methods, entries, timeouts)
+        entries
+      end
 
+      private def prove(
+        file : String,
+        methods : Array(IR::Method),
+        entries : Array(Entry),
+        timeouts : Timeouts,
+      ) : Nil
         if run_batch(methods, timeouts)
           methods.each do |method|
             entries << Entry.new(file, method.symbol, verdict_for(method), method.hypotheses.size)
+            remember(method)
           end
-          return entries
+          return
         end
 
         methods.each { |method| entries << verify_single(file, method, timeouts) }
-        entries
+      end
+
+      # Reads the answers that exist and returns the methods still to prove.
+      private def with_cache(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
+        return methods unless Cache.enabled?
+        methods.select do |method|
+          cached = Cache.fetch(Cache.key(method, @workspace, @lake))
+          entries << entry_from(file, method, cached) if cached
+          cached.nil?
+        end
+      end
+
+      private def entry_from(file : String, method : IR::Method, cached : Diagnostics::Report) : Entry
+        reason = cached.verdict.cutoff? ? CUTOFF_REASON : nil
+        Entry.new(file, method.symbol, cached.verdict.to_token, method.hypotheses.size, reason)
+      end
+
+      # A batch that Lean accepted proves every method in it, so the answer can
+      # be kept without asking again.
+      private def remember(method : IR::Method) : Nil
+        return unless Cache.enabled?
+        report = Diagnostics::Report.new([] of Diagnostics::Diagnostic, method.hypotheses)
+        Cache.store(Cache.key(method, @workspace, @lake), report)
       end
 
       # Drops the methods with nothing to prove, recording each as a cutoff.

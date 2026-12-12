@@ -23,6 +23,17 @@ module Tartan
         in .cutoff?      then "cutoff"
         end
       end
+
+      # The inverse of `to_token`, for a report read back from the cache.
+      def self.from_token(token : String) : Verdict
+        case token
+        when "proven"      then Proven
+        when "conditional" then Conditional
+        when "refuted"     then Refuted
+        when "cutoff"      then Cutoff
+        else                    raise ArgumentError.new("unknown verdict: #{token}")
+        end
+      end
     end
 
     # The versioned diagnostics report printed by `tartan verify`.
