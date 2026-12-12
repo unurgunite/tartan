@@ -5,6 +5,7 @@ require "./lean_runner"
 require "./reporter"
 require "../backends/lean4/emitter"
 require "./report"
+require "../cache"
 
 module Tartan
   module Diagnostics
@@ -75,6 +76,23 @@ module Tartan
       ) : Outcome
         settled = settled_outcome(method)
         return settled if settled
+        # A probe asks Lean a question the cache cannot answer (the axiom list),
+        # so a run that carries one always compiles.
+        cache_key = Cache.key(method, workspace, lake) if probe.empty? && Cache.enabled?
+        cached = Cache.fetch(cache_key) if cache_key
+        return Outcome.new(cached, LeanResult.new("", "cached", true, 0)) if cached
+        compile(method, lake, workspace, lean, probe, timeout, cache_key)
+      end
+
+      private def compile(
+        method : IR::Method,
+        lake : String,
+        workspace : String,
+        lean : String?,
+        probe : String,
+        timeout : Time::Span?,
+        cache_key : String?,
+      ) : Outcome
         lean ||= Backends::Lean4::Emitter.new.emit(method)
         hypotheses = method.hypotheses
         File.tempfile("tartan-verify", ".lean") do |file|
@@ -82,7 +100,9 @@ module Tartan
           file.print probe
           file.flush
           result = LeanRunner.run(lake, file.path, workspace, timeout)
-          return Outcome.new(report_for(result, method, file.path, hypotheses), result)
+          report = report_for(result, method, file.path, hypotheses)
+          Cache.store(cache_key, report) if cache_key
+          return Outcome.new(report, result)
         end
         raise IO::Error.new("could not write a temporary Lean module")
       end
