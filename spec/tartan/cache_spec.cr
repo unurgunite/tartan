@@ -75,6 +75,22 @@ describe Tartan::Cache do
     left.should_not eq(right)
   end
 
+  it "answers a different key when the emitter changed" do
+    method = tartan_cache_method
+    before = Tartan::Cache.key(method, ".", "lake")
+
+    begin
+      Tartan::Cache.emitter_digest = "0" * 64
+      Tartan::Cache.key(method, ".", "lake").should_not eq(before)
+    ensure
+      Tartan::Cache.emitter_digest = nil
+    end
+  end
+
+  it "digests the emitter sources it was built from" do
+    Tartan::Cache.emitter_digest.should match(/\A[0-9a-f]{64}\z/)
+  end
+
   it "answers a different key for a different core" do
     digests = {"one" => "theorem t : True := trivial\n", "two" => "theorem t : False := trivial\n"}.map do |_name, source|
       root = File.tempname("tartan-project")

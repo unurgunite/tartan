@@ -25,9 +25,10 @@ compiler.
 - `Foo.new` is an instance of the class the name denotes, taken as a stated assumption because Ruby lets a class
   replace `new`.
 - `raise` has the type with no values (`Bot`), so a method that only raises is not a cutoff.
-- A proof cache. The key is the method's canonical payload, the pinned toolchain and the digest of `lean/Tartan`, so a
-  changed contract, signature or core lemma is a miss. A file whose methods are all cached runs no Lean at all, and
-  `tartan cert` still compiles because the certificate records the axiom list.
+- A proof cache. The key is the method's canonical payload, the pinned toolchain, the digest of `lean/Tartan` and the
+  digest of the emitter sources compiled into the binary, so a changed contract, a signature, a core lemma or a change
+  to how modules are written is a miss — nothing has to be remembered or bumped. A file whose methods are all cached
+  runs no Lean at all, and `tartan cert` still compiles because the certificate records the axiom list.
 
 ### Measured
 
