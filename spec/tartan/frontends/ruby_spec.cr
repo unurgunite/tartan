@@ -535,6 +535,49 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(Tartan::IR::Type::Nominal.new("Math::PI"))
   end
 
+  it "reads the element out of a collection literal" do
+    source = "class Calc\n  def label\n    [1, 2][0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize)
+  end
+
+  it "reads the value out of a constant hash" do
+    source = "class Calc\n  CODES = { 'a' => 1 }\n\n  def code(key)\n    CODES[key]\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "code" }
+
+    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize)
+  end
+
+  it "takes the slice of a string constant" do
+    source = "class Calc\n  LABEL = 'hey'\n\n  def letter\n    LABEL[0]\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "letter" }
+
+    method.return_type.should eq(Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::NilTy.new]).normalize)
+  end
+
+  it "types a constructed object as the class it names" do
+    source = "class Calc\n  def build\n    Counter.new\n  end\nend\n\nclass Counter\n  def label\n    'x'\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "build" }
+
+    method.return_type.should eq(nominal_type("Counter"))
+  end
+
+  it "gives raise the type with no values" do
+    source = "class Calc\n  def refuse\n    raise 'no'\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Bot.new)
+  end
+
+  it "returns the value a write stores" do
+    source = "class Calc\n  def store(list, index, value)\n    list[index] = value\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(top_type)
+    translate_source(source).cutoffs.should be_empty
+  end
+
   it "declines to answer a call through a prepended module" do
     source = "module Prepended\n  def greet\n    'pre'\n  end\nend\n\nclass User\n  prepend Prepended\n\n  def greet\n    'own'\n  end\n\n  def call_it\n    greet\n  end\nend"
     result = translate_source(source)

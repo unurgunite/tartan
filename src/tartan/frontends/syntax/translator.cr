@@ -13,6 +13,9 @@ module Tartan
       # The translator tracks the type of every local, because the IR has no
       # inference of its own.  A local without a known type is a frontend bug.
       class Translator
+        # Types whose `<<` returns the receiver instead of the appended value.
+        COLLECTIONS = %w[Array Hash String]
+
         def initialize(
           @table : SymbolTable,
           @file : String,
@@ -449,7 +452,7 @@ module Tartan
           IR::Call.new(
             callee(node, receiver),
             args,
-            call_return_type(node, receiver),
+            call_return_type(node, receiver, args),
             call_purity,
           ).with_span(node.span)
         end
@@ -521,7 +524,7 @@ module Tartan
         private def block_return_type(node : CallNode, receiver : IR::Expr?, body : IR::Expr) : IR::Type
           type = receiver.try(&.static_type.normalize)
           resolved = type.try { |known| block_type_of(known, node.name, body) }
-          resolved || call_return_type(node, receiver)
+          resolved || call_return_type(node, receiver, [body])
         end
 
         private def block_type_of(type : IR::Type, name : String, body : IR::Expr) : IR::Type?
@@ -614,9 +617,13 @@ module Tartan
           IR::Var.new("self", IR::Type::Nominal.new(@owner || "Object")).with_span(node.span)
         end
 
-        private def call_return_type(node : CallNode, receiver : IR::Expr?) : IR::Type
+        private def call_return_type(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr)) : IR::Type
           return same_class_call(node) if receiver.nil? || node.receiver.is_a?(SelfNode)
-          resolved = resolve_return(receiver.static_type.normalize, node.name, node.args.size)
+          if built = constructed(node, receiver)
+            return built
+          end
+          resolved = argument_return(node, receiver, args) ||
+                     resolve_return(receiver.static_type.normalize, node.name, node.args.size)
           if resolved
             hypothesize_trust(receiver, node, resolved)
             return resolved
@@ -624,11 +631,50 @@ module Tartan
           unresolved_return(node, receiver)
         end
 
+        # `Foo.new` is an instance of `Foo`.  Ruby allows a class to replace
+        # `new`, so this is a stated assumption rather than a fact, and it only
+        # applies to a name the file does not type as something else.
+        private def constructed(node : CallNode, receiver : IR::Expr) : IR::Type?
+          return unless node.name == "new"
+          name = case reference = node.receiver
+                 when ConstantReadNode then reference.name
+                 when ConstantPathNode then reference.path
+                 end
+          return unless name
+          known = receiver.static_type.normalize
+          return unless known.is_a?(IR::Type::Top) || known.is_a?(IR::Type::Nominal)
+          IR::Type::Nominal.new(name)
+        end
+
+        # A call whose result comes from its argument rather than from the
+        # receiver.  `a[i] = v` evaluates to `v`, and pushing onto a collection
+        # returns the collection.
+        private def argument_return(node : CallNode, receiver : IR::Expr, args : Array(IR::Expr)) : IR::Type?
+          type = receiver.static_type.normalize
+          case node.name
+          when "[]="
+            # `a[i] = v` evaluates to the value assigned, whatever `a` is.
+            args.last?.try(&.static_type.normalize)
+          when "store"
+            args.last?.try(&.static_type.normalize) if collection?(type)
+          when "<<", "push", "unshift", "append", "prepend", "concat"
+            type if collection?(type)
+          end
+        end
+
+        private def collection?(type : IR::Type) : Bool
+          return true if type.is_a?(IR::Type::StringTy)
+          type.is_a?(IR::Type::Nominal) && COLLECTIONS.includes?(type.name)
+        end
+
         # A call without a receiver, or one on `self`, is a call into the class
         # the method belongs to, so both resolve the same way.
         private def same_class_call(node : CallNode) : IR::Type
           resolved = callee_return(node.name, node.args.size, @class_method)
-          resolved || unresolved_return(node, nil)
+          return resolved if resolved
+          # `raise` never returns a value, and `Bot` is the type with none.
+          return IR::Type::Bot.new if node.name == "raise"
+          unresolved_return(node, nil)
         end
 
         # A call without a receiver reaches this file's methods and the imported
@@ -710,7 +756,7 @@ module Tartan
             entry = @contracts.lookup(receiver, name, arity)
             return entry.return_type if entry
           end
-          element_return(type, name, arity)
+          container_return(type, name, arity)
         end
 
         private def receiver_name(type : IR::Type) : String?
@@ -725,13 +771,65 @@ module Tartan
           end
         end
 
-        # `Array#first` and `Array#last` return the element type, which comes
-        # from the type argument rather than from the contract set.
-        private def element_return(type : IR::Type, name : String, arity : Int32) : IR::Type?
-          return unless type.is_a?(IR::Type::Nominal) && arity.zero?
-          return unless type.name == "Array" && %w[first last].includes?(name)
-          element = type.args.first? || IR::Type::Top.new
-          IR::Type::Union.new([element, IR::Type::NilTy.new])
+        # A container's methods answer from its type argument rather than from
+        # the contract set: the element read out of an `Array(Int)` is an `Int`
+        # or nothing at all, and the collection itself comes back from a write.
+        private def container_return(type : IR::Type, name : String, arity : Int32) : IR::Type?
+          return string_return(name) if type.is_a?(IR::Type::StringTy)
+          return unless type.is_a?(IR::Type::Nominal)
+          case type.name
+          when "Array" then array_return(type_element(type, 0), name)
+          when "Hash"  then hash_return(type_element(type, 0), name)
+          end
+        end
+
+        private def array_return(element : IR::Type, name : String) : IR::Type?
+          case name
+          when "first", "last", "[]", "at", "slice", "pop", "shift", "min", "max"
+            optional(element)
+          when "fetch" then element
+          when "join"  then IR::Type::StringTy.new
+          when "to_a"  then IR::Type::Nominal.new("Array", [element]) unless element.is_a?(IR::Type::Top)
+          end || sized(name)
+        end
+
+        # A hash carries the type of its values; the keys are checked by shape,
+        # not by a type argument.
+        private def hash_return(value : IR::Type, name : String) : IR::Type?
+          case name
+          when "[]", "fetch" then optional(value)
+          when "values"      then IR::Type::Nominal.new("Array", [value]) unless value.is_a?(IR::Type::Top)
+          when "keys"        then IR::Type::Nominal.new("Array")
+          end || sized(name)
+        end
+
+        # `String` is a primitive type rather than a nominal one, so its
+        # container methods are answered here.
+        private def string_return(name : String) : IR::Type?
+          case name
+          when "[]", "slice", "at", "byteslice"           then optional(IR::Type::StringTy.new)
+          when "chars"                                    then IR::Type::Nominal.new("Array", [IR::Type::StringTy.new])
+          when "split"                                    then IR::Type::Nominal.new("Array", [IR::Type::StringTy.new])
+          when "to_sym"                                   then IR::Type::SymbolTy.new
+          when "to_s", "to_str", "dup", "clone", "freeze" then IR::Type::StringTy.new
+          when "size", "length", "bytesize"               then IR::Type::IntTy.new
+          when "empty?"                                   then IR::Type::BoolTy.new
+          end
+        end
+
+        private def sized(name : String) : IR::Type?
+          case name
+          when "size", "length", "count" then IR::Type::IntTy.new
+          when "empty?"                  then IR::Type::BoolTy.new
+          end
+        end
+
+        private def optional(type : IR::Type) : IR::Type
+          IR::Type::Union.new([type, IR::Type::NilTy.new]).normalize
+        end
+
+        private def type_element(type : IR::Type::Nominal, index : Int32) : IR::Type
+          type.args[index]? || IR::Type::Top.new
         end
 
         # A union resolves only when every member has the same contract.
