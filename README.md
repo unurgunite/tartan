@@ -537,6 +537,15 @@ Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the C
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
 describe, and a spec fails if the two sets drift apart.
 
+## Proof cache
+
+A verification whose inputs did not change is answered from a content-addressed store instead of starting Lean
+again: the key is the method's canonical payload, the pinned toolchain and the digest of `lean/Tartan`. A contract,
+a signature or a core lemma that changes is a miss, so a cached verdict cannot go stale. A file whose methods are all
+cached runs no Lean at all — over docscribe's library the second run takes 0.2 seconds instead of 20.
+`TARTAN_CACHE_DIR` moves the store and `TARTAN_NO_CACHE=1` turns it off. `tartan cert` always compiles, because the
+certificate records which axioms the proof used.
+
 ## Status
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
