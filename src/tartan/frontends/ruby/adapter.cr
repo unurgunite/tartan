@@ -61,6 +61,7 @@ module Tartan
           when "ModuleNode", "ClassNode" then convert_scope(node, span)
           when "SingletonClassNode"      then convert_singleton(node, span)
           when "DefNode"                 then convert_def(node, span)
+          when "AliasMethodNode"         then convert_alias(node, span)
           end
         end
 
@@ -286,7 +287,26 @@ module Tartan
         private def convert_class_member(node : Serializer::Node) : Syntax::Node
           span = span_of(node)
           return convert_def(node, span, class_method: true) if node.name == "DefNode"
+          return convert_alias(node, span, class_method: true) if node.name == "AliasMethodNode"
           convert(node)
+        end
+
+        # `alias new old`.  The two names refer to one body, so the alias records
+        # the indirection and carries no code: the target is the method that gets
+        # proved.  `alias $new $old` is a different node and stays a cutoff.
+        private def convert_alias(node : Serializer::Node, span : IR::SourceSpan?, class_method : Bool = false) : Syntax::Node
+          name = symbol_name(node.node?("new_name"))
+          target = symbol_name(node.node?("old_name"))
+          return unsupported(Subset.reason("AliasMethodNode"), span) unless name && target
+          Syntax::AliasNode.new(name, target, span, class_method)
+        end
+
+        # A method name in an `alias`.  An operator alias (`alias == eql?`) is a
+        # symbol node like any other name.
+        private def symbol_name(node : Serializer::Node?) : String?
+          return unless node
+          return unless node.name == "SymbolNode"
+          node.string?("unescaped")
         end
 
         private def convert_def(node : Serializer::Node, span : IR::SourceSpan?, class_method : Bool = false) : Syntax::Node

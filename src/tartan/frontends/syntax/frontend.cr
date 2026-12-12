@@ -107,8 +107,11 @@ module Tartan
           defs = [] of Tuple(DefNode, String?)
           file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
+          aliases = alias_map(tree)
           constants = constant_types(tree, table, file, contracts, provider)
-          callees = CalleeTypes.resolve(tree, defs, table, file, contracts, provider, untyped_params, declarations, constants)
+          callees = CalleeTypes.resolve(
+            tree, defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases,
+          )
           Context.new(
             file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
           )
@@ -240,6 +243,30 @@ module Tartan
 
           resolved[name] = type
           true
+        end
+
+        # `alias new old`, keyed by owner and name.  An alias adds no body of its
+        # own: it is a second name for a method the file already defines, so the
+        # call resolves to the target and the target is what gets proved.
+        private def alias_map(tree : Node) : Hash(String, String)
+          found = [] of Tuple(AliasNode, String?)
+          collect_aliases(tree, found)
+          found.each_with_object(Hash(String, String).new) do |(node, owner), map|
+            map["#{owner}/#{node.name}/#{node.class_method?}"] = node.target
+          end
+        end
+
+        private def collect_aliases(node : Node?, found : Array(Tuple(AliasNode, String?)), owner : String? = nil) : Nil
+          case node
+          when Nil
+            nil
+          when ModuleNode, ClassNode
+            collect_aliases(node.body, found, qualify(owner, node.name))
+          when SeqNode
+            node.nodes.each { |child| collect_aliases(child, found, owner) }
+          when AliasNode
+            found << {node, owner}
+          end
         end
 
         # Constant assignments anywhere but inside a method.  A method body is

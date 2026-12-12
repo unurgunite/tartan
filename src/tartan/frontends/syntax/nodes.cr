@@ -98,6 +98,31 @@ module Tartan
         end
       end
 
+      # `alias new old` gives one method body a second name.
+      #
+      # The alias carries no code of its own, so it is not a second method: a
+      # call to the new name is a call to the target, and the target is what gets
+      # proved.  A delegating `def` would need splat and arity modelling to be
+      # faithful, and it would prove the same body twice.
+      #
+      # shortcut: a later `def` of the same name does not invalidate an earlier
+      # alias here, so `alias a b` followed by `def b` keeps pointing at the old
+      # body; track definition order when a file depends on it.
+      class AliasNode < Node
+        getter name : String
+        getter target : String
+        getter? class_method : Bool
+
+        def initialize(
+          @name : String,
+          @target : String,
+          span : IR::SourceSpan? = nil,
+          @class_method : Bool = false,
+        )
+          super(span)
+        end
+      end
+
       # A read of a constant.
       class ConstantReadNode < Node
         getter name : String

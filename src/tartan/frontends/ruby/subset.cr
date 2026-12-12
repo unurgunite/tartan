@@ -17,7 +17,6 @@ module Tartan
 
         UNSUPPORTED = {
           "AliasGlobalVariableNode"           => "global aliases are not modelled",
-          "AliasMethodNode"                   => "method aliases are not modelled",
           "AlternationPatternNode"            => "pattern matching is not modelled",
           "ArgumentsNode"                     => "an argument list is read through its call",
           "ArrayPatternNode"                  => "pattern matching is not modelled",
