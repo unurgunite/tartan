@@ -91,6 +91,17 @@ describe Tartan::Cache do
     Tartan::Cache.emitter_digest.should match(/\A[0-9a-f]{64}\z/)
   end
 
+  it "covers every file that writes a module" do
+    root = File.join("src", "tartan", "backends", "lean4")
+    digest = Digest::SHA256.new
+    Dir.glob(File.join(root, "*.cr")).sort.each do |path|
+      digest.update(File.basename(path))
+      digest.update(File.read(path))
+    end
+
+    Tartan::Cache.emitter_digest.should eq(digest.final.hexstring)
+  end
+
   it "answers a different key for a different core" do
     digests = {"one" => "theorem t : True := trivial\n", "two" => "theorem t : False := trivial\n"}.map do |_name, source|
       root = File.tempname("tartan-project")
