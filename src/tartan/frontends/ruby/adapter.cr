@@ -94,7 +94,14 @@ module Tartan
           when "ConstantPathNode"         then convert_constant_path(node, span)
           when "SelfNode"                 then Syntax::SelfNode.new(span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
-          else                                 value(node, span)
+          when "LocalVariableOrWriteNode", "LocalVariableAndWriteNode",
+               "LocalVariableOperatorWriteNode",
+               "InstanceVariableOrWriteNode", "InstanceVariableAndWriteNode",
+               "InstanceVariableOperatorWriteNode",
+               "GlobalVariableOrWriteNode", "GlobalVariableAndWriteNode",
+               "GlobalVariableOperatorWriteNode"
+            convert_op_assign(node, span)
+          else value(node, span)
           end
         end
 
@@ -236,6 +243,35 @@ module Tartan
 
         private def symbol(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
           Syntax::LitNode.new(IR::SymbolLiteral.new(node.string?("unescaped") || ""), span)
+        end
+
+        # `x ||= v` and `x &&= v` differ only in whether the right side runs, so
+        # both keep the old value or the new one.  `x += v` is `x = x + v`, so its
+        # operator is a call on whatever the slot held.  One node covers all
+        # three, since they differ only in the slot and in that operator.
+        private def convert_op_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          operator = op_assign_operator(node)
+          return unsupported("an assignment without an operator", span) if operator == ""
+          Syntax::OpAssignNode.new(
+            node.string?("name") || "",
+            op_assign_target(node),
+            convert(node.fetch_node("value")),
+            operator,
+            span,
+          )
+        end
+
+        private def op_assign_target(node : Serializer::Node) : Syntax::OpAssignNode::Target
+          return Syntax::OpAssignNode::Target::Ivar if node.name.starts_with?("InstanceVariable")
+          return Syntax::OpAssignNode::Target::Global if node.name.starts_with?("GlobalVariable")
+          Syntax::OpAssignNode::Target::Local
+        end
+
+        # An operator form carries the operator it applies; `||=` and `&&=` have
+        # none, and an operator form without one is a bug rather than a union.
+        private def op_assign_operator(node : Serializer::Node) : String?
+          return unless node.name.ends_with?("OperatorWriteNode")
+          node.string?("binary_operator") || ""
         end
 
         private def convert_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node

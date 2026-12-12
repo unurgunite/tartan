@@ -218,7 +218,7 @@ module Tartan
       end
 
       def static_type : Type
-        Type::Union.new(@incoming.map(&.static_type))
+        Type::Union.new(@incoming.map(&.static_type)).normalize
       end
 
       def purity : Purity

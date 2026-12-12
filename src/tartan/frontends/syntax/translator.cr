@@ -215,6 +215,7 @@ module Tartan
           when CaseNode          then translate_case(node)
           when RescueNode        then translate_rescue(node)
           when ConstructNode     then translate_construct(node)
+          when OpAssignNode      then translate_op_assign(node)
           else                        translate_leaf(node)
           end
         end
@@ -630,6 +631,58 @@ module Tartan
             name = target
           end
           name
+        end
+
+        # `@x ||= v` keeps the old value or the new one, so the slot afterwards
+        # holds their union; `@x += v` holds what the operator returns.  The read
+        # is the expression a plain read would produce, so a slot this method has
+        # not written reads as `Top` here too.
+        private def translate_op_assign(node : OpAssignNode) : IR::Expr
+          read = op_assign_read(node)
+          value = translate_expr(node.value)
+          if operator = node.operator
+            return op_assign_write(node, operator_assign(read, operator, value))
+          end
+          op_assign_write(node, IR::Phi.new(node.name, [read, value]).with_span(node.span))
+        end
+
+        private def op_assign_read(node : OpAssignNode) : IR::Expr
+          case node.target
+          when .ivar?
+            IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new)
+          when .global?
+            name = global_name(node.name)
+            IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new)
+          else
+            IR::Var.new(node.name, @locals[node.name]? || IR::Type::Top.new)
+          end.with_span(node.span)
+        end
+
+        private def op_assign_write(node : OpAssignNode, value : IR::Expr) : IR::Expr
+          type = value.static_type.normalize
+          case node.target
+          when .ivar?
+            @ivars[node.name] = type
+            IR::IvarWrite.new(node.name, value)
+          when .global?
+            name = global_name(node.name)
+            @globals[name] = type
+            IR::GlobalWrite.new(name, value)
+          else
+            @locals[node.name] = type
+            IR::Assign.new(node.name, value)
+          end.with_span(node.span)
+        end
+
+        # `@x += v` is `@x = @x + v`, so it is the call a plain `@x + v` would be.
+        # An operator nobody typed leaves the slot with what it held, which for an
+        # unknown slot is unknown; nothing is claimed about it.
+        private def operator_assign(read : IR::Expr, operator : String, value : IR::Expr) : IR::Expr
+          old = read.static_type.normalize
+          return read if old.is_a?(IR::Type::Top)
+          result = resolve_return(old, operator, 1)
+          return read unless result
+          IR::Call.new("#{label(old)}##{operator}", [value], result.normalize, IR::Purity::Pure)
         end
 
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr
