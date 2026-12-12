@@ -94,6 +94,7 @@ module Tartan
           when "ConstantPathNode"         then convert_constant_path(node, span)
           when "SelfNode"                 then Syntax::SelfNode.new(span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
+          when "MultiWriteNode"           then convert_multi_write(node, span)
           else                                 value(node, span)
           end
         end
@@ -236,6 +237,17 @@ module Tartan
 
         private def symbol(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
           Syntax::LitNode.new(IR::SymbolLiteral.new(node.string?("unescaped") || ""), span)
+        end
+
+        # `a, b = 1, 2`.  Only plain names are targets: a splat, a nested group or
+        # an attribute write on the left is a different construct, not another
+        # name for the same value.
+        private def convert_multi_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          targets = node.fetch_nodes("lefts")
+          names = targets.map(&.string?("name"))
+          plain = node.node?("rest").nil? && !targets.empty? && names.all?(&.itself)
+          return unsupported("a multiple assignment with more than plain names", span) unless plain
+          Syntax::MultiAssignNode.new(names.compact, convert(node.fetch_node("value")), span)
         end
 
         private def convert_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
