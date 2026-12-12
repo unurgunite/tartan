@@ -8,7 +8,47 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [0.1.7] — unreleased
+## [0.1.8] — unreleased
+
+This release is about what the types already know. A collection's literal carries its element type, so calls on it
+answer from that instead of asking for a contract; and a verification whose inputs did not change no longer starts a
+compiler.
+
+### Added
+
+- Container and constructor types. `array[i]`, `first`, `last`, `at`, `slice`, `pop`, `shift`, `min`, `max` give the
+  element or `Nil`; `fetch` gives the element; `join` a string; `size`/`length`/`count` an integer; `empty?` a boolean;
+  `to_a` the array back. A hash answers `[]`/`fetch` with its value type, `keys` with an array, `values` with an array
+  of its values. A string answers `[]`/`slice`/`at` with a string or `Nil`, `chars`/`split` with an array of strings,
+  `to_sym` with a symbol. `<<`, `push`, `unshift`, `append`, `prepend` and `concat` give the collection back, and
+  `a[i] = v` evaluates to `v`.
+- `Foo.new` is an instance of the class the name denotes, taken as a stated assumption because Ruby lets a class
+  replace `new`.
+- `raise` has the type with no values (`Bot`), so a method that only raises is not a cutoff.
+- A proof cache. The key is the method's canonical payload, the pinned toolchain and the digest of `lean/Tartan`, so a
+  changed contract, signature or core lemma is a miss. A file whose methods are all cached runs no Lean at all, and
+  `tartan cert` still compiles because the certificate records the axiom list.
+
+### Measured
+
+Over six application gems the number of methods stays at 1,558 while goals other than `Top` go 317 → 373; over Ruby
+3.4.13's whole standard library methods stay at 11,458 while goals go 2,174 → 3,172. On docscribe with its signatures
+imported, proven goes 228 → 239, open premises 1,480 → 1,229 and the effective ratio 0.1069 → 0.1176.
+
+Cold and warm, on this machine: docscribe's 76 library files take 20.3 s then 0.21 s; the gating corpus run 2.38 s then
+0.008 s; `tartan verify` on a small file 3.0 s then 0.014 s. Output is identical either way.
+
+### Limitations
+
+- `Foo.new` is an assumption, not a fact, and a class that replaces `new` with something else would be typed wrongly.
+- `a[i] = v` is typed as `v` even when the receiver is unknown: that is Ruby's rule for the expression's value, but the
+  write itself is not checked.
+- A hash carries the type of its values only; a key read is checked by shape, not against the key's type.
+- The cache has no eviction, so `~/.cache/tartan/proofs` grows with the number of distinct methods.
+- Everything from 0.1.7 that is still not translated is still not translated: `@x ||= v`, `super`, splat arguments,
+  method aliases, `yield`, `while`/`next` and multiple assignment.
+
+## [0.1.7] — 2026-12-11
 
 The release answers one question the previous one left open: when a method's body calls a method of the same file,
 TARTAN reads that method's body and takes its type, so the obligation stops being a promise.
