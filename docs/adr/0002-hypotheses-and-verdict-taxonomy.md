@@ -42,6 +42,42 @@ inside a proof can fabricate one:
   it when it types a constant read from that constant's single assignment in the file. The file says what the value is;
   it cannot say that nothing reassigns it later, so that part is stated instead of assumed.
 
+A call into the same file needs no premise at all: the callee's body has a type, and typing it answers the call. The
+answer is only taken when the callee's own translation produced no premise and no cutoff, because a type derived from an
+assumption would carry that assumption into every caller as a fact — the same failure as dropping a premise, one level
+up. Calls are resolved in passes until a pass learns nothing new, so a body that calls a method typed by an earlier
+pass resolves; mutual recursion never settles and keeps the premise, which the tautology rule then turns into a cutoff.
+An imported signature outranks a computed type, because the point of importing it is to check the body against it. A
+call on `self` is the same call: `self.foo` inside `Calc` targets `Calc`'s own method, so it resolves through the same
+map, keyed by name, arity and kind — `def label` and `def self.label` are different methods and are never merged. A
+bare `self` is typed as the class the method belongs to.
+
+The key is scoped to the class, not to the file, because two classes that both define `value` are two methods: the map
+stores the class the definition belongs to alongside the name, so `A#use` and `B#use` get their own answers instead of a
+union of the file. `class << self` is not a separate scope either — its definitions are class methods of the enclosing
+class and are spliced in as such. A class that mixes a module in (`include` for instances, `extend` for the class) is
+the one case where a method really does come from elsewhere in the file, so a call with no definition in the class
+falls back to the modules it mixed in. The chain is followed into the modules those modules include, and it is walked
+rather than unioned: the first definition along it answers, because that is the one Ruby finds. The class's own
+definition still wins, and if the class defines the name but its body taught nothing the answer is unknown rather than
+the module's type — reporting the mixin's type for a method the class overrides would be wrong. A module named by a
+path (`include Deep::Inner`) is the module the file defines under that path, so it is followed like a bare name.
+
+`prepend` is not modelled, and it is the one mixing-in that a call cannot be answered through even in a single file: a
+prepended module comes before the class's own method, so a class that prepends anything does not take its own type for
+a name it defines, and the call stays a cutoff rather than naming a method Ruby would not call. Answering it from the
+class's definition would be plausible and wrong, which is the class of mistake this whole map exists to avoid.
+
+An `attr_reader` is a method the tree does not contain, so it is answered separately: the declaration names an
+instance variable, and if every literal assignment to that variable in the class agrees on a type, that is the
+reader's type. It is a real answer for a reader of a string or an integer set in `initialize` and no answer at all when
+the variable is built by a call, and it is never extended to a writer, which returns what was assigned rather than what
+is stored.
+
+A constant named by its path (`Math::PI`) is likewise translated as a value of the class the name denotes, because
+that is what the name says and nothing more. It is not a lookup the map can answer; it is the type the source writes
+down, so a call on that value still needs a contract like any other object of an unknown class.
+
 A premise has to say something, and a `CallTyping` whose `ty` is the enclosing method's own goal does not: the
 frontend fills an unresolved call's type with the caller's promise, so the theorem reads "if this call returns what I
 promised, then I return it". Such a premise is still emitted, because the proof needs it, but a method whose premises

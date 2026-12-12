@@ -23,10 +23,19 @@ module Tartan
 
         DEFAULT_NAMESPACE = "Tartan.Generated"
 
+        # Every name Lean reserves, plus the commands that start a declaration
+        # and the attributes a module may use, because a method named `show` or
+        # `private` would otherwise land in the emitted module as a keyword.
+        # Lean reads a command keyword at the start of a declaration, and these
+        # are the ones a generated name could collide with.  `initialize` is in
+        # Lean's own list because deriving handlers generate `initialize` methods.
         LEAN_KEYWORDS = %w[
-          axiom by class def deriving do else end example export fun have if
-          import in inductive instance let lemma macro match namespace opaque
-          open section structure theorem then universe variable where
+          abbrev axiom assert_assumption_by by catch class def depends_on deriving do
+          else end eval_expr example exhaustive export fun have hiding if import in
+          inductive init initialize instance let lemma macro match mutual namespace
+          noncomputable notation opaque open partial prefix private protected public
+          recursive section set_option show structure syntax theorem then universe
+          variable where with
         ]
 
         def initialize(@namespace : String = DEFAULT_NAMESPACE)
