@@ -78,6 +78,12 @@ A constant named by its path (`Math::PI`) is likewise translated as a value of t
 that is what the name says and nothing more. It is not a lookup the map can answer; it is the type the source writes
 down, so a call on that value still needs a contract like any other object of an unknown class.
 
+Collections answer from their element type rather than from a contract, because the type argument already says what the
+elements are: a read gives the element or `Nil`, a write gives the value, and `<<` gives the collection back. `Foo.new`
+is where an assumption enters: Ruby lets a class replace `new`, so "an instance of the class it names" is a stated
+assumption, not a fact, and it is only taken when the file does not type the name as something else. `raise` returns
+nothing, so its type is `Bot`, and no assumption is involved there.
+
 A premise has to say something, and a `CallTyping` whose `ty` is the enclosing method's own goal does not: the
 frontend fills an unresolved call's type with the caller's promise, so the theorem reads "if this call returns what I
 promised, then I return it". Such a premise is still emitted, because the proof needs it, but a method whose premises

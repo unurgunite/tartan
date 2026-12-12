@@ -463,6 +463,13 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
   class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still
   needs a contract.
+- Container and constructor types. A collection answers from its element type, which the literal already carries:
+  `array[i]`, `first`, `pop` give the element or nothing, `keys`/`values`/`chars`/`split` give a collection, `size`
+  gives an integer, and `<<`/`push` give the collection back. `Foo.new` is an instance of `Foo` — an assumption, since
+  a class may replace `new`, and one that only applies when the file does not type the name as something else. `raise`
+  has the type with no values, and `a[i] = v` evaluates to `v`. On docscribe with its signatures imported this took
+  the number of goals that say something from 317 to 373 over six application gems, and from 2,174 to 3,172 over Ruby's
+  standard library, without changing the method count.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,
@@ -529,6 +536,15 @@ an `Array(Int)` holding a string is a violation rather than a value that matches
 Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
 describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
 describe, and a spec fails if the two sets drift apart.
+
+## Proof cache
+
+A verification whose inputs did not change is answered from a content-addressed store instead of starting Lean
+again: the key is the method's canonical payload, the pinned toolchain and the digest of `lean/Tartan`. A contract,
+a signature or a core lemma that changes is a miss, so a cached verdict cannot go stale. A file whose methods are all
+cached runs no Lean at all — over docscribe's library the second run takes 0.2 seconds instead of 20.
+`TARTAN_CACHE_DIR` moves the store and `TARTAN_NO_CACHE=1` turns it off. `tartan cert` always compiles, because the
+certificate records which axioms the proof used.
 
 ## Status
 
