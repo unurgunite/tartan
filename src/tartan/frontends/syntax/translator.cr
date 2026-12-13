@@ -29,6 +29,10 @@ module Tartan
           # Instance variables written by this method, so a write followed by a
           # read is typed.  A call that may mutate the receiver clears it.
           @ivars = Hash(String, IR::Type).new
+          # Globals written by this method.  A global belongs to the process, so
+          # another file may hold it too; only a write in this method, with no
+          # call in between that could run other code, says what it holds.
+          @globals = Hash(String, IR::Type).new
           @cutoffs = [] of IR::CutoffEvent
           @hypotheses = [] of IR::Hypothesis
           @parameters = [] of IR::Parameter
@@ -43,6 +47,8 @@ module Tartan
 
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # `alias $new $old`: a second name for the same global slot.
+        property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
         property owner : String?
 
@@ -188,26 +194,30 @@ module Tartan
 
         private def translate_expr(node : Node) : IR::Expr
           case node
-          when SeqNode           then translate_seq(node)
-          when IvarReadNode      then translate_ivar_read(node)
-          when IvarWriteNode     then translate_ivar_write(node)
-          when ConstantReadNode  then translate_constant_read(node)
-          when ConstantWriteNode then raise constant_inside_method(node)
-          when IfNode            then translate_if(node)
-          when IsANode           then translate_test(node)
-          when AssignNode        then translate_assign(node)
-          when CallNode          then translate_call(node)
-          when SelfNode          then self_value(node)
-          else                        translate_structure(node)
+          when SeqNode          then translate_seq(node)
+          when IvarReadNode     then translate_ivar_read(node)
+          when GlobalReadNode   then translate_global_read(node)
+          when IvarWriteNode    then translate_ivar_write(node)
+          when GlobalWriteNode  then translate_global_write(node)
+          when ConstantReadNode then translate_constant_read(node)
+          when IfNode           then translate_if(node)
+          when IsANode          then translate_test(node)
+          when AssignNode       then translate_assign(node)
+          when CallNode         then translate_call(node)
+          when SelfNode         then self_value(node)
+          else                       translate_structure(node)
           end
         end
 
         private def translate_structure(node : Node) : IR::Expr
           case node
-          when CaseNode      then translate_case(node)
-          when RescueNode    then translate_rescue(node)
-          when ConstructNode then translate_construct(node)
-          else                    translate_leaf(node)
+          when ConstantWriteNode then raise constant_inside_method(node)
+          when CaseNode          then translate_case(node)
+          when RescueNode        then translate_rescue(node)
+          when ConstructNode     then translate_construct(node)
+          when OpAssignNode      then translate_op_assign(node)
+          when MultiAssignNode   then translate_multi_assign(node)
+          else                        translate_leaf(node)
           end
         end
 
@@ -436,7 +446,10 @@ module Tartan
           call_purity = purity(node, receiver)
           # A pure or read-only call cannot change what an instance variable
           # holds; anything else may, so what was written before it is dropped.
-          @ivars.clear unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+          unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+            @ivars.clear
+            @globals.clear
+          end
           block = node.block
           return plain_call(node, receiver, args, call_purity) unless block
           body = translate_block(block, node, receiver)
@@ -599,6 +612,100 @@ module Tartan
           )
         end
 
+        private def translate_global_read(node : GlobalReadNode) : IR::Expr
+          name = global_name(node.name)
+          IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new).with_span(node.span)
+        end
+
+        private def translate_global_write(node : GlobalWriteNode) : IR::Expr
+          name = global_name(node.name)
+          value = translate_expr(node.value)
+          @globals[name] = value.static_type.normalize
+          IR::GlobalWrite.new(name, value).with_span(node.span)
+        end
+
+        # `alias $new $old` names the same global twice, so both names read and
+        # write one slot.  The guard stops an alias chain that loops back.
+        private def global_name(name : String) : String
+          seen = Set(String).new
+          while (target = @global_aliases[name]?) && seen.add?(name)
+            name = target
+          end
+          name
+        end
+
+        # `@x ||= v` keeps the old value or the new one, so the slot afterwards
+        # holds their union; `@x += v` holds what the operator returns.  The read
+        # is the expression a plain read would produce, so a slot this method has
+        # not written reads as `Top` here too.
+        private def translate_op_assign(node : OpAssignNode) : IR::Expr
+          read = op_assign_read(node)
+          value = translate_expr(node.value)
+          if operator = node.operator
+            return op_assign_write(node, operator_assign(read, operator, value))
+          end
+          op_assign_write(node, IR::Phi.new(node.name, [read, value]).with_span(node.span))
+        end
+
+        private def op_assign_read(node : OpAssignNode) : IR::Expr
+          case node.target
+          when .ivar?
+            IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new)
+          when .global?
+            name = global_name(node.name)
+            IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new)
+          else
+            IR::Var.new(node.name, @locals[node.name]? || IR::Type::Top.new)
+          end.with_span(node.span)
+        end
+
+        private def op_assign_write(node : OpAssignNode, value : IR::Expr) : IR::Expr
+          type = value.static_type.normalize
+          case node.target
+          when .ivar?
+            @ivars[node.name] = type
+            IR::IvarWrite.new(node.name, value)
+          when .global?
+            name = global_name(node.name)
+            @globals[name] = type
+            IR::GlobalWrite.new(name, value)
+          else
+            @locals[node.name] = type
+            IR::Assign.new(node.name, value)
+          end.with_span(node.span)
+        end
+
+        # `@x += v` is `@x = @x + v`, so it is the call a plain `@x + v` would be.
+        # An operator nobody typed leaves the slot with what it held, which for an
+        # unknown slot is unknown; nothing is claimed about it.
+        private def operator_assign(read : IR::Expr, operator : String, value : IR::Expr) : IR::Expr
+          old = read.static_type.normalize
+          return read if old.is_a?(IR::Type::Top)
+          result = resolve_return(old, operator, 1)
+          return read unless result
+          IR::Call.new("#{label(old)}##{operator}", [value], result.normalize, IR::Purity::Pure)
+        end
+
+        # `a, b = 1, 2` binds each name to a part of one value.  The parts are not
+        # tracked positionally, so every name gets the element type of the value:
+        # the type of a name is what could be in it, not which slot it took.
+        private def translate_multi_assign(node : MultiAssignNode) : IR::Expr
+          value = translate_expr(node.value)
+          element = element_of(value.static_type.normalize)
+          writes = node.names.map do |name|
+            @locals[name] = element
+            IR::Assign.new(name, value).with_span(node.span).as(IR::Expr)
+          end
+          return IR::Literal.new(nil).with_span(node.span) if writes.empty?
+          IR::Seq.new(writes).with_span(node.span)
+        end
+
+        private def element_of(type : IR::Type) : IR::Type
+          return type if type.is_a?(IR::Type::StringTy)
+          return IR::Type::Top.new unless type.is_a?(IR::Type::Nominal)
+          type.args.first? || IR::Type::Top.new
+        end
+
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr
           value = translate_expr(node.value)
           @ivars[node.name] = value.static_type.normalize
@@ -682,11 +789,22 @@ module Tartan
         # over a computed type: it is a promise from outside, and the point of
         # importing it is to check the body against it.
         private def callee_return(name : String, arity : Int32, class_method : Bool) : IR::Type?
+          declared = declared_return(name, arity, class_method)
+          # A contract is written against a name, and an alias is a second name
+          # for a body proved under the target, so the target's declared
+          # signature answers for the alias before anything is inferred.
+          if declared.nil? && (target = @callee_types.try(&.resolve_alias(@owner, name, class_method)))
+            declared = declared_return(target, arity, class_method)
+          end
+          declared || @callee_types.try(&.lookup(@owner, name, arity, class_method))
+        end
+
+        # A signature imported from elsewhere, from the symbol table or from a
+        # declarations document.  Nothing is inferred here.
+        private def declared_return(name : String, arity : Int32, class_method : Bool) : IR::Type?
           signature = @table.lookup(name, arity)
           return signature.return_type if signature
-          declared = @declarations.try(&.lookup(@owner, name, class_method))
-          return declared.return_type if declared
-          @callee_types.try(&.lookup(@owner, name, arity, class_method))
+          @declarations.try(&.lookup(@owner, name, class_method)).try(&.return_type)
         end
 
         # A receiver of unknown type is a genuine dispatch failure; anything

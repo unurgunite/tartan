@@ -250,6 +250,10 @@ module Tartan
           "ivar_read"
         when IvarWrite
           "ivar_write"
+        when GlobalRead
+          "global_read"
+        when GlobalWrite
+          "global_write"
         when ConstantRead
           "constant_read"
         when Raise
@@ -269,7 +273,7 @@ module Tartan
           write_control_expr(json, expr)
         when Phi, EqLiteral, RespondsTo
           write_extended_expr(json, expr)
-        when IvarRead, IvarWrite, ConstantRead, Raise, Rescue, Loop
+        when IvarRead, IvarWrite, GlobalRead, GlobalWrite, ConstantRead, Raise, Rescue, Loop
           write_state_expr(json, expr)
         end
       end
@@ -330,10 +334,10 @@ module Tartan
 
       private def write_state_expr(json : JSON::Builder, expr : Expr) : Nil
         case expr
-        when IvarRead
+        when IvarRead, GlobalRead
           json.field "name", expr.name
           write_type_field(json, "static_type", expr.static_type)
-        when IvarWrite
+        when IvarWrite, GlobalWrite
           json.field "name", expr.name
           write_expr_field(json, "value", expr.value)
         when ConstantRead
@@ -587,12 +591,26 @@ module Tartan
         end
       end
 
+      # An instance variable and a global are both a named cell, so the stored
+      # shape is the same and only the class differs.
+      private def slot_read(kind : String, any : JSON::Any) : Expr
+        name = field(any, "name").as_s
+        type = parse_type(field(any, "static_type"))
+        kind == "ivar_read" ? IvarRead.new(name, type) : GlobalRead.new(name, type)
+      end
+
+      private def slot_write(kind : String, any : JSON::Any) : Expr
+        name = field(any, "name").as_s
+        value = parse_expr(field(any, "value"))
+        kind == "ivar_write" ? IvarWrite.new(name, value) : GlobalWrite.new(name, value)
+      end
+
       private def parse_state_expr(kind : String, any : JSON::Any) : Expr?
         case kind
-        when "ivar_read"
-          IvarRead.new(field(any, "name").as_s, parse_type(field(any, "static_type")))
-        when "ivar_write"
-          IvarWrite.new(field(any, "name").as_s, parse_expr(field(any, "value")))
+        when "ivar_read", "global_read"
+          slot_read(kind, any)
+        when "ivar_write", "global_write"
+          slot_write(kind, any)
         when "constant_read"
           ConstantRead.new(field(any, "name").as_s, parse_type(field(any, "static_type")))
         when "raise"

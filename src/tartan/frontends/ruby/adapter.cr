@@ -61,6 +61,8 @@ module Tartan
           when "ModuleNode", "ClassNode" then convert_scope(node, span)
           when "SingletonClassNode"      then convert_singleton(node, span)
           when "DefNode"                 then convert_def(node, span)
+          when "AliasMethodNode"         then convert_alias(node, span)
+          when "AliasGlobalVariableNode" then convert_global_alias(node, span)
           end
         end
 
@@ -70,6 +72,7 @@ module Tartan
           when "StatementsNode"            then sequence(node, span)
           when "LocalVariableWriteNode"    then convert_assign(node, span)
           when "InstanceVariableWriteNode" then convert_ivar_write(node, span)
+          when "GlobalVariableWriteNode"   then convert_global_write(node, span)
           when "ConstantWriteNode"         then convert_constant_write(node, span)
           when "IfNode"                    then convert_if(node, span)
           when "UnlessNode"                then convert_unless(node, span)
@@ -86,11 +89,20 @@ module Tartan
           when "CallNode"                 then convert_call(node, span)
           when "LocalVariableReadNode"    then Syntax::VarNode.new(node.string?("name") || "", span)
           when "InstanceVariableReadNode" then convert_ivar_read(node, span)
+          when "GlobalVariableReadNode"   then convert_global_read(node, span)
           when "ConstantReadNode"         then Syntax::ConstantReadNode.new(node.string?("name") || "", span)
           when "ConstantPathNode"         then convert_constant_path(node, span)
           when "SelfNode"                 then Syntax::SelfNode.new(span)
           when "ParenthesesNode"          then convert(node.fetch_node("body"))
-          else                                 value(node, span)
+          when "LocalVariableOrWriteNode", "LocalVariableAndWriteNode",
+               "LocalVariableOperatorWriteNode",
+               "InstanceVariableOrWriteNode", "InstanceVariableAndWriteNode",
+               "InstanceVariableOperatorWriteNode",
+               "GlobalVariableOrWriteNode", "GlobalVariableAndWriteNode",
+               "GlobalVariableOperatorWriteNode",
+               "MultiWriteNode"
+            convert_slot_write(node, span)
+          else value(node, span)
           end
         end
 
@@ -104,10 +116,20 @@ module Tartan
           when "InterpolatedStringNode" then construct("String", IR::Type::StringTy.new, span)
           when "InterpolatedSymbolNode" then construct("Symbol", IR::Type::SymbolTy.new, span)
           when "RegularExpressionNode"  then construct("Regexp", IR::Type::Nominal.new("Regexp"), span)
+          when "DefinedNode"            then convert_defined(span)
           when "IntegerNode", "FloatNode", "StringNode", "SymbolNode",
                "TrueNode", "FalseNode", "NilNode"
             literal(node, span)
           end
+        end
+
+        # `defined?(expr)` answers with the kind of thing the expression names,
+        # as a string, or nil.  The argument is not evaluated at runtime, so it
+        # is not translated either: a construct inside it cannot fail the method
+        # because it never runs.
+        private def convert_defined(span : IR::SourceSpan?) : Syntax::Node
+          type = IR::Type::Union.new([IR::Type::StringTy.new, IR::Type::NilTy.new] of IR::Type).normalize
+          construct("String", type, span)
         end
 
         # A literal list or hash.  The elements are kept so a body can be
@@ -224,6 +246,47 @@ module Tartan
           Syntax::LitNode.new(IR::SymbolLiteral.new(node.string?("unescaped") || ""), span)
         end
 
+        # `x ||= v` and `x &&= v` differ only in whether the right side runs, so
+        # both keep the old value or the new one.  `x += v` is `x = x + v`, so its
+        # operator is a call on whatever the slot held.  One node covers all
+        # three, since they differ only in the slot and in that operator.
+        private def convert_slot_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          return convert_multi_write(node, span) if node.name == "MultiWriteNode"
+          operator = op_assign_operator(node)
+          return unsupported("an assignment without an operator", span) if operator == ""
+          Syntax::OpAssignNode.new(
+            node.string?("name") || "",
+            op_assign_target(node),
+            convert(node.fetch_node("value")),
+            operator,
+            span,
+          )
+        end
+
+        private def op_assign_target(node : Serializer::Node) : Syntax::OpAssignNode::Target
+          return Syntax::OpAssignNode::Target::Ivar if node.name.starts_with?("InstanceVariable")
+          return Syntax::OpAssignNode::Target::Global if node.name.starts_with?("GlobalVariable")
+          Syntax::OpAssignNode::Target::Local
+        end
+
+        # An operator form carries the operator it applies; `||=` and `&&=` have
+        # none, and an operator form without one is a bug rather than a union.
+        private def op_assign_operator(node : Serializer::Node) : String?
+          return unless node.name.ends_with?("OperatorWriteNode")
+          node.string?("binary_operator") || ""
+        end
+
+        # `a, b = 1, 2`.  Only plain names are targets: a splat, a nested group or
+        # an attribute write on the left is a different construct, not another
+        # name for the same value.
+        private def convert_multi_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          targets = node.fetch_nodes("lefts")
+          names = targets.map(&.string?("name"))
+          plain = node.node?("rest").nil? && !targets.empty? && names.all?(&.itself)
+          return unsupported("a multiple assignment with more than plain names", span) unless plain
+          Syntax::MultiAssignNode.new(names.compact, convert(node.fetch_node("value")), span)
+        end
+
         private def convert_assign(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
           Syntax::AssignNode.new(
             node.string?("name") || "",
@@ -286,7 +349,26 @@ module Tartan
         private def convert_class_member(node : Serializer::Node) : Syntax::Node
           span = span_of(node)
           return convert_def(node, span, class_method: true) if node.name == "DefNode"
+          return convert_alias(node, span, class_method: true) if node.name == "AliasMethodNode"
           convert(node)
+        end
+
+        # `alias new old`.  The two names refer to one body, so the alias records
+        # the indirection and carries no code: the target is the method that gets
+        # proved.  `alias $new $old` is a different node with the same shape.
+        private def convert_alias(node : Serializer::Node, span : IR::SourceSpan?, class_method : Bool = false) : Syntax::Node
+          name = symbol_name(node.node?("new_name"))
+          target = symbol_name(node.node?("old_name"))
+          return unsupported(Subset.reason("AliasMethodNode"), span) unless name && target
+          Syntax::AliasNode.new(name, target, span, class_method)
+        end
+
+        # A method name in an `alias`.  An operator alias (`alias == eql?`) is a
+        # symbol node like any other name.
+        private def symbol_name(node : Serializer::Node?) : String?
+          return unless node
+          return unless node.name == "SymbolNode"
+          node.string?("unescaped")
         end
 
         private def convert_def(node : Serializer::Node, span : IR::SourceSpan?, class_method : Bool = false) : Syntax::Node
@@ -381,6 +463,34 @@ module Tartan
 
         private def convert_ivar_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
           Syntax::IvarReadNode.new(node.string?("name") || "", span)
+        end
+
+        private def convert_global_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::GlobalReadNode.new(node.string?("name") || "", span)
+        end
+
+        private def convert_global_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          Syntax::GlobalWriteNode.new(
+            node.string?("name") || "",
+            convert(node.fetch_node("value")),
+            span,
+          )
+        end
+
+        private def convert_global_alias(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          name = global_name_of(node.node?("new_name"))
+          target = global_name_of(node.node?("old_name"))
+          return unsupported("a global alias with two literal names", span) unless name && target
+          Syntax::AliasNode.new(name, target, span, global: true)
+        end
+
+        # A global name in `alias $new $old`.  Both sides are reads, not symbol
+        # nodes: the alias renames a variable, not a method.  A symbol node has no
+        # `name` field, so a method alias cannot slip through here; `$!` and `$~`
+        # are back-reference reads that address a global slot like any other,
+        # which is all the alias needs to know about them.
+        private def global_name_of(node : Serializer::Node?) : String?
+          node.try(&.string?("name"))
         end
 
         private def convert_ivar_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node

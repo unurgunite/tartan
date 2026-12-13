@@ -1,4 +1,4 @@
-# expect: cutoff
+# expect: proven
 class Calc
   def split_up
     first, second = 1, 2

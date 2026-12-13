@@ -120,7 +120,7 @@ describe Tartan::Frontends::Ruby::Frontend do
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
       def split_up
-        first, second = 1, 2
+        first, *rest = 1, 2
       end
       RUBY
     result.methods.should be_empty
@@ -409,6 +409,119 @@ describe Tartan::Frontends::Ruby::Frontend do
 
     use.return_type.should eq(int_type)
     use.hypotheses.should be_empty
+  end
+
+  it "lets a `def` of the name take back an earlier alias" do
+    source = "class Calc\n  def helper\n    'text'\n  end\n\n  alias compute helper\n\n  def compute\n    1 + 2\n  end\n\n  def use\n    compute\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    # Ruby copies the target's body into the alias when the alias is made, so a
+    # later definition of the same name replaces it.
+    use.return_type.should eq(int_type)
+  end
+
+  it "answers a call through an alias with the target's declared signature" do
+    source = "class Calc\n  def helper(value)\n    value.shrug\n  end\n\n  alias compute helper\n\n  def use(value)\n    compute(value)\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "helper", "class_method": false,
+       "params": [{"name": "value", "type": "Int", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    # The contract is written against the target, but `compute` runs the same
+    # body, so it must not become a premise of its own.
+    use.return_type.should eq(string_type)
+    use.hypotheses.should be_empty
+  end
+
+  it "types a global written earlier in the same method" do
+    method = single_method("class Settings\n  def setup\n    $level = 3\n    $level\n  end\nend")
+    setup = method.body.as(Tartan::IR::Seq)
+
+    setup.exprs.first.as(Tartan::IR::GlobalWrite).name.should eq("$level")
+    setup.exprs.last.as(Tartan::IR::GlobalRead).static_type.should eq(int_type)
+  end
+
+  it "leaves a global it did not write at Top" do
+    method = single_method("class Settings\n  def peek\n    $level\n  end\nend")
+
+    # A global belongs to the process, so another file may hold anything there.
+    method.return_type.should eq(top_type)
+  end
+
+  it "forgets a global write when a call that may mutate intervenes" do
+    source = "class Settings\n  def setup\n    $level = 3\n    puts 1\n    $level\n  end\nend"
+    method = single_method(source)
+    last = method.body.as(Tartan::IR::Seq).exprs.last
+
+    last.as(Tartan::IR::GlobalRead).static_type.should eq(top_type)
+  end
+
+  it "reads a global alias as the global it names" do
+    source = "alias $renamed $level\n\nclass Settings\n  def setup\n    $renamed = 3\n    $renamed + 1\n  end\nend"
+    method = single_method(source)
+
+    # Both names address one slot, so the write is recorded under `$level`.
+    method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::GlobalWrite).name.should eq("$level")
+    method.return_type.should eq(int_type)
+  end
+
+  it "types `defined?` as a string or nil without translating its argument" do
+    source = "def check(value)\n  defined?(value)\nend"
+    result = translate_source(source)
+    method = result.methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Union.new(
+      [string_type, Tartan::IR::Type::NilTy.new] of Tartan::IR::Type,
+    ).normalize)
+    result.cutoffs.should be_empty
+  end
+
+  it "does not fail a method on an unsupported construct inside `defined?`" do
+    source = "def check(value)\n  defined?(yield value)\nend"
+    result = translate_source(source)
+
+    # `defined?` never evaluates its argument, so `yield` there cannot refuse
+    # the method.
+    result.cutoffs.should be_empty
+  end
+
+  it "types a call through an alias as a call to the target" do
+    source = "class Calc\n  def helper\n    1 + 2\n  end\n\n  alias compute helper\n\n  def use\n    compute\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    use.return_type.should eq(int_type)
+    result.cutoffs.should be_empty
+    result.file_cutoffs.should be_empty
+  end
+
+  it "keeps an alias to a method the file does not define a cutoff" do
+    source = "class Calc\n  alias to_text inspect\n\n  def use\n    to_text\n  end\nend"
+    result = translate_source(source)
+
+    # The alias names a body this file cannot see, so the call is a cutoff
+    # rather than a guess. The alias itself is not a syntax refusal.
+    result.file_cutoffs.should be_empty
+    result.cutoffs.map(&.message).should contain("cannot determine the return type of to_text")
+  end
+
+  it "reads an alias inside `class << self` as a class method" do
+    source = "class Calc\n  def self.helper\n    1 + 2\n  end\n\n  class << self\n    alias compute helper\n  end\n\n  def self.use\n    compute\n  end\nend"
+    result = translate_source(source)
+    use = result.methods.find! { |method| method.name == "use" }
+
+    use.return_type.should eq(int_type)
+  end
+
+  it "leaves an alias chain that loops back on itself unknown" do
+    source = "class Calc\n  alias first second\n  alias second first\n\n  def use\n    first\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.first.return_type.should eq(top_type)
   end
 
   it "does not take a callee's type when the callee needed a premise" do
@@ -809,6 +922,131 @@ describe Tartan::Frontends::Ruby::Frontend do
   it "leaves an empty collection unparameterised" do
     single_method("def label\n  []\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
     single_method("def label\n  {}\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
+  end
+
+  # `a, b = 1, 2` binds both names to a part of one value, so each name gets the
+  # element type of that value.
+  it "binds every name of a multiple assignment" do
+    method = single_method(<<-RUBY)
+      class Split
+        def pair
+          a, b = 1, 2
+          a + b
+        end
+      end
+      RUBY
+    method.return_type.should eq(int_type)
+    writes = method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::Seq).exprs
+    writes.map(&.as(Tartan::IR::Assign).name).should eq(["a", "b"])
+  end
+
+  it "gives every name the union of a mixed multiple assignment" do
+    method = single_method(<<-RUBY)
+      class Split
+        def mixed
+          x, y = 1, "two"
+          x
+        end
+      end
+      RUBY
+    expected = Tartan::IR::Type::Union.new([int_type, string_type] of Tartan::IR::Type).normalize
+    method.return_type.should eq(expected)
+  end
+
+  it "leaves a name top when the destructured value has no element type" do
+    method = single_method(<<-RUBY)
+      class Split
+        def from_array(nums)
+          first, second = nums
+          first
+        end
+      end
+      RUBY
+    method.return_type.should eq(top_type)
+  end
+
+  # `@x ||= v` keeps the old value or the new one, so the slot afterwards holds
+  # their union and a later read sees it.
+  it "keeps the old value or the new one for `||=`" do
+    method = single_method(<<-RUBY)
+      class Cache
+        def fetch(key)
+          @value = nil
+          @value ||= key
+          @value
+        end
+      end
+      RUBY
+    body = method.body.as(Tartan::IR::Seq)
+    write = body.exprs[1].as(Tartan::IR::IvarWrite)
+    write.value.should be_a(Tartan::IR::Phi)
+    write.value.static_type.should eq(top_type)
+    body.exprs.last.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "records a union when `||=` has a typed old value" do
+    method = single_method(<<-RUBY)
+      class Cache
+        def fetch
+          @value = 1
+          @value ||= "text"
+          @value
+        end
+      end
+      RUBY
+    expected = Tartan::IR::Type::Union.new([int_type, string_type] of Tartan::IR::Type).normalize
+    method.return_type.should eq(expected)
+  end
+
+  # `@x += 1` is `@x = @x + 1`, so the operator is the call a plain `@x + 1` is.
+  it "translates `+=` as a call on the slot's value" do
+    method = single_method(<<-RUBY)
+      class Counter
+        def tick
+          @count = 0
+          @count += 1
+          @count
+        end
+      end
+      RUBY
+    body = method.body.as(Tartan::IR::Seq)
+    write = body.exprs[1].as(Tartan::IR::IvarWrite)
+    call = write.value.as(Tartan::IR::Call)
+    call.callee.should eq("Int32#+")
+    method.return_type.should eq(int_type)
+  end
+
+  it "reads an unwritten slot as top for `+=`" do
+    method = single_method(<<-RUBY)
+      class Counter
+        def tick
+          @count += 1
+          @count
+        end
+      end
+      RUBY
+    method.return_type.should eq(top_type)
+  end
+
+  it "applies `&&=` and the operator form to a local and a global" do
+    result = translate_source(<<-RUBY)
+      class Counter
+        def bump
+          total = 1
+          total &&= 2
+          total += 3
+          $seen += 1
+          total
+        end
+      end
+      RUBY
+    result.cutoffs.should be_empty
+    method = result.methods.first
+    method.return_type.should eq(int_type)
+    exprs = method.body.as(Tartan::IR::Seq).exprs
+    exprs[1].as(Tartan::IR::Assign).value.should be_a(Tartan::IR::Phi)
+    exprs[2].as(Tartan::IR::Assign).value.as(Tartan::IR::Call).callee.should eq("Int32#+")
+    exprs[3].as(Tartan::IR::GlobalWrite).name.should eq("$seen")
   end
 
   it "matches a singleton method only through its class-method flag" do

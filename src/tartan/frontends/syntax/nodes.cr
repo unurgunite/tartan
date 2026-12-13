@@ -88,12 +88,103 @@ module Tartan
         end
       end
 
+      # A read of `$name`.  A global is shared by the whole process, so the type
+      # comes from a write earlier in the same method and is `Top` otherwise.
+      class GlobalReadNode < Node
+        getter name : String
+
+        def initialize(@name : String, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A write to `$name`.
+      class GlobalWriteNode < Node
+        getter name : String
+        getter value : Node
+
+        def initialize(@name : String, @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       # A write to `@name`.
       class IvarWriteNode < Node
         getter name : String
         getter value : Node
 
         def initialize(@name : String, @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # A read and a write of the same slot: `@x ||= v`, `x += v`, `$x &&= v`.
+      #
+      # The slot keeps one of two values, the one it held or the one assigned, so
+      # the type after the statement is their union.  `||=` and `&&=` differ only
+      # in whether the right side runs, which no type records, so both leave
+      # `operator` empty.  An operator form carries the operator instead and
+      # yields what that call yields.
+      class OpAssignNode < Node
+        enum Target
+          Local
+          Ivar
+          Global
+        end
+
+        getter name : String
+        getter target : Target
+        getter value : Node
+        getter operator : String?
+
+        def initialize(
+          @name : String,
+          @target : Target,
+          @value : Node,
+          @operator : String? = nil,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
+        end
+      end
+
+      # `a, b = 1, 2` binds several names to parts of one value.
+      #
+      # The parts are not tracked positionally: every target gets the element
+      # type of the value, so `a, b = 1, "two"` gives both `Int | String`.  That
+      # is sound and, unlike a positional guess, needs no tuple type.
+      class MultiAssignNode < Node
+        getter names : Array(String)
+        getter value : Node
+
+        def initialize(@names : Array(String), @value : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
+      # `alias new old` gives one method body a second name.
+      #
+      # The alias carries no code of its own, so it is not a second method: a
+      # call to the new name is a call to the target, and the target is what gets
+      # proved.  A delegating `def` would need splat and arity modelling to be
+      # faithful, and it would prove the same body twice.  A later `def` of the
+      # same name takes the name back, because Ruby copies the body at the alias.
+      #
+      # `alias $new $old` is the same idea over globals, which is why the node
+      # carries a flag instead of being a second type.
+      class AliasNode < Node
+        getter name : String
+        getter target : String
+        getter? class_method : Bool
+        getter? global : Bool
+
+        def initialize(
+          @name : String,
+          @target : String,
+          span : IR::SourceSpan? = nil,
+          @class_method : Bool = false,
+          @global : Bool = false,
+        )
           super(span)
         end
       end
