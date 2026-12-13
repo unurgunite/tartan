@@ -134,7 +134,26 @@ module Tartan
           end
           # An abstract def has no implementation; `Nop` here is not a nil literal.
           body = node.abstract? ? nil : optional(node.body, file)
+          problem ||= declaration_problem(node, body, return_type, span)
           DefNode.new(node.name, params, return_type, body, span, problem, !node.receiver.nil?)
+        end
+
+        # An empty body with a declared non-`Nil` return type is a method the
+        # compiler implements itself (`def crystal_type_id : Int32` inside
+        # `struct Object`, and the pseudo-methods in `docs_pseudo_methods.cr`).
+        # Its body is not in the source, so reading the empty body as `nil`
+        # would refute a declaration instead of admitting it was never checked.
+        private def declaration_problem(
+          node : ::Crystal::Def,
+          body : Node?,
+          return_type : IR::Type?,
+          span : IR::SourceSpan?,
+        ) : UnsupportedNode?
+          return if node.abstract? || !body.is_a?(NopNode)
+          declared = return_type
+          return if declared.nil? || declared.is_a?(IR::Type::NilTy)
+
+          UnsupportedNode.new(IR::CutoffReason::UnsupportedSyntax, "a method declared without a body is not modelled", span)
         end
 
         # Collects the parameters and reports the first problem that makes the
