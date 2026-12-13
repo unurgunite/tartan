@@ -91,6 +91,10 @@ project's `sig/` declarations the premise fix turns 270 → 328 proven, `proven_
 cutoffs, because this release translates nothing new: the gem corpus over 21,241 files is likewise unchanged at 134,725
 methods and 143,438 cutoffs.
 
+The later changes in this release move those numbers again, without a declaration document this time: 305 proven and 10
+conditional of the 1,379 methods, 18 open premises, `proven_ratio` 0.2212 and effective 0.2284. The contract-table audit
+is what moves them — Ruby's `include?`, `start_with?` and `end_with?` now answer, and `ceil`/`floor` answer `Integer`.
+
 The later changes in this release move the same project again. Auditing the two contract tables takes the per-method
 census over the 1,251 translated methods to 366 proven (from 328 at the premise fix), 9 conditional, 876 cutoffs and 23
 open premises — down from 1,070 before the premise fix. `tartan premises` over the project's 76 library files finds no
