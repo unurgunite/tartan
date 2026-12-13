@@ -34,8 +34,24 @@ describe Tartan::Contracts::Registry do
       .should eq(Tartan::IR::Type::BoolTy.new)
     registry.lookup("Array", "include?", 1).as(Tartan::Contracts::Entry).return_type
       .should eq(Tartan::IR::Type::BoolTy.new)
+    registry.lookup("String", "include?", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::BoolTy.new)
+    registry.lookup("String", "start_with?", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::BoolTy.new)
+    registry.lookup("String", "end_with?", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::BoolTy.new)
     registry.lookup("String", "match?", 1).as(Tartan::Contracts::Entry).return_type
       .should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
+  # Ruby answers an Integer, so a claim of Float here would be a false one.
+  it "follows the Ruby answer where it differs from the Crystal one" do
+    registry = Tartan::Contracts.ruby
+
+    registry.lookup("Float", "ceil", 0).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::IntTy.new)
+    registry.lookup("Float", "floor", 0).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::IntTy.new)
   end
 
   it "computes a stable digest regardless of entry order" do
@@ -142,29 +158,45 @@ describe "declarative contracts in the Crystal frontend" do
 end
 
 describe "language contract manifests" do
-  # The two manifests share the primitive entries and differ in spelling: Ruby
-  # calls `include?` where Crystal calls `includes?`, so each manifest carries
-  # the name its own code uses and neither can be kept as a copy of the other.
-  it "keeps every claim the Crystal manifest makes and answers it the same way" do
-    crystal = Tartan::Contracts::Loader.load("contracts/crystal/core.json")
+  # The two manifests are not copies of each other.  Ruby calls `String#include?`
+  # where Crystal calls `includes?`, and Ruby's `Float#ceil` answers an Integer
+  # where Crystal's answers a Float: each table names what its own language does.
+  it "keeps the Crystal-only spellings out of the Ruby manifest" do
     ruby = Tartan::Contracts.ruby
     ruby.namespace.should eq("ruby")
-    key = ->(entry : Tartan::Contracts::Entry) { "#{entry.receiver}.#{entry.method}/#{entry.arity}" }
-
-    (crystal.entries.map(&key) - ruby.entries.map(&key)).should be_empty
-    crystal.entries.each do |entry|
-      twin = ruby.lookup(entry.receiver, entry.method, entry.arity)
-      next unless twin
-      twin.return_type.should eq(entry.return_type)
-      twin.purity.should eq(entry.purity)
+    crystal_only = {
+      "String" => ["includes?", "starts_with?", "ends_with?"],
+      "Int"    => ["//"],
+      "Float"  => ["//"],
+    }
+    crystal_only.each do |receiver, methods|
+      methods.each do |method|
+        named = ruby.entries.select { |entry| entry.receiver == receiver && entry.method == method }
+        named.should be_empty
+      end
     end
   end
 
-  it "lists no signature twice" do
+  # Crystal answers `Int#/` with a Float, and `has_key?` rather than `key?`.
+  # Both were once copied from the Ruby table, so neither claim is about Crystal.
+  it "keeps the Crystal table to the methods Crystal answers" do
+    crystal = Tartan::Contracts.default
+    answers = ->(receiver : String, method : String, arity : Int32) do
+      crystal.lookup(receiver, method, arity).try(&.return_type)
+    end
+    answers.call("Int", "/", 1).should eq(Tartan::IR::Type::FloatTy.new)
+    answers.call("Hash", "key?", 1).should be_nil
+    answers.call("Hash", "has_key?", 1).should eq(Tartan::IR::Type::BoolTy.new)
+    answers.call("String", "count", 0).should be_nil
+    answers.call("String", "count", 1).should eq(Tartan::IR::Type::IntTy.new)
+  end
+
+  it "lists one signature once and states the arity it takes" do
     [Tartan::Contracts.default, Tartan::Contracts.ruby].each do |registry|
       key = ->(entry : Tartan::Contracts::Entry) { "#{entry.receiver}.#{entry.method}/#{entry.arity}" }
       keys = registry.entries.map(&key)
       keys.sort!.uniq.should eq(keys)
+      registry.entries.each { |entry| entry.params.size.should eq(entry.arity) }
     end
   end
 end

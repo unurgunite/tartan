@@ -18,10 +18,17 @@ contracts/
 ```
 
 The two manifests share their primitive entries, because `Integer#+` describes the primitive and not the language, but
-they are separate files so each set of claims names the runtime it describes. They are not copies: Ruby calls
-`String#include?` and `Array#any?` where Crystal calls `includes?` and has no `any?` of that shape, so each manifest
-carries the name its own code uses. A spec loads both and fails if a claim the Crystal manifest makes is missing from the
-Ruby one or answered differently there, and fails if either lists one signature twice.
+they are separate files so each set of claims names the runtime it describes. They are not copies of each other, and
+copying one into the other is a mistake that has been made: Ruby calls `String#include?` where Crystal calls `includes?`,
+and Ruby's `Float#ceil` answers an Integer where Crystal's answers a Float. A Ruby table that says `Float` for `ceil` is
+a false claim, not a stale one, and a claim about a method Ruby does not have is dead weight that will never match a call.
+
+A spec keeps the Crystal-only spellings out of the Ruby table (`String#includes?`, `starts_with?`, `ends_with?`,
+`Int#//`, `Float#//`), and another checks that each table lists one signature once and states the arity that signature
+takes. Both tables were audited entry by entry against their own runtime — every method called on a sample receiver of
+the declared type, `responds_to?` asked first so a missing method is not mistaken for a wrong type, and the result
+compared with the declared type. That is how the Ruby `ceil`/`floor` claims, the zero-argument `String#count`, the
+Crystal spelling `Hash#key?` (Crystal answers `has_key?`) and Crystal's `Int#/` answering a Float were found.
 
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 
