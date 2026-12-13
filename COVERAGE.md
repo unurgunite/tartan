@@ -143,9 +143,9 @@ be cut off, it may not be refuted.
 
 ## What the numbers look like on real code
 
-Over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 275 proven, 27 conditional, 0 refuted, 372
-`cutoff.missing_contract`, 578 `cutoff.dynamic_dispatch`, 126 `cutoff.unsupported_syntax`, `proven_ratio` 0.1994 and
-`effective_proven_ratio` 0.219. The rate is low because Ruby writes down almost no types: a method whose goal is `Top`
+Over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 305 proven, 10 conditional, 0 refuted, 18 open
+premises, `proven_ratio` 0.2212 and `effective_proven_ratio` 0.2284. The rate is low because Ruby writes down almost no
+types: a method whose goal is `Top`
 proves nothing and is counted as `cutoff.missing_contract`, so the ratio measures how many methods carry a type an
 obligation can be built on, not how much of the code was read.
 
