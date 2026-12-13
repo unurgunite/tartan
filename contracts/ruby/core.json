@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "namespace": "ruby",
-  "contract_set_version": "0.1.0",
+  "contract_set_version": "0.1.1",
   "target_runtime": "ruby >= 3.0",
   "entries": [
     {
@@ -23,6 +23,28 @@
 
       ],
       "return_type": "Int",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "Array",
+      "method": "any?",
+      "arity": 0,
+      "params": [
+
+      ],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "Array",
+      "method": "include?",
+      "arity": 1,
+      "params": [
+        "Object"
+      ],
+      "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
     },
@@ -670,6 +692,17 @@
       "arity": 1,
       "params": [
         "String"
+      ],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
+      "method": "match?",
+      "arity": 1,
+      "params": [
+        "Object"
       ],
       "return_type": "Bool",
       "purity": "pure",

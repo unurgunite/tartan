@@ -24,6 +24,20 @@ describe Tartan::Contracts::Registry do
     entry.return_type.should eq(Tartan::IR::Type::StringTy.new)
   end
 
+  # Ruby spells its string and array predicates differently from Crystal
+  # (`include?` rather than `includes?`), so the Ruby manifest has to carry the
+  # spelling the code actually calls.
+  it "answers for the Ruby spellings a Ruby file calls" do
+    registry = Tartan::Contracts.ruby
+
+    registry.lookup("Array", "any?", 0).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::BoolTy.new)
+    registry.lookup("Array", "include?", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::BoolTy.new)
+    registry.lookup("String", "match?", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
   it "computes a stable digest regardless of entry order" do
     registry = contracts_registry
     reversed = Tartan::Contracts::Registry.new(
@@ -128,11 +142,29 @@ describe "declarative contracts in the Crystal frontend" do
 end
 
 describe "language contract manifests" do
-  it "keeps the Ruby manifest in step with the Crystal one" do
+  # The two manifests share the primitive entries and differ in spelling: Ruby
+  # calls `include?` where Crystal calls `includes?`, so each manifest carries
+  # the name its own code uses and neither can be kept as a copy of the other.
+  it "keeps every claim the Crystal manifest makes and answers it the same way" do
     crystal = Tartan::Contracts::Loader.load("contracts/crystal/core.json")
     ruby = Tartan::Contracts.ruby
     ruby.namespace.should eq("ruby")
     key = ->(entry : Tartan::Contracts::Entry) { "#{entry.receiver}.#{entry.method}/#{entry.arity}" }
-    ruby.entries.map(&key).sort!.should eq(crystal.entries.map(&key).sort!)
+
+    (crystal.entries.map(&key) - ruby.entries.map(&key)).should be_empty
+    crystal.entries.each do |entry|
+      twin = ruby.lookup(entry.receiver, entry.method, entry.arity)
+      next unless twin
+      twin.return_type.should eq(entry.return_type)
+      twin.purity.should eq(entry.purity)
+    end
+  end
+
+  it "lists no signature twice" do
+    [Tartan::Contracts.default, Tartan::Contracts.ruby].each do |registry|
+      key = ->(entry : Tartan::Contracts::Entry) { "#{entry.receiver}.#{entry.method}/#{entry.arity}" }
+      keys = registry.entries.map(&key)
+      keys.sort!.uniq.should eq(keys)
+    end
   end
 end

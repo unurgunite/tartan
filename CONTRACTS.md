@@ -17,9 +17,11 @@ contracts/
     core.json
 ```
 
-The two manifests hold the same entries today, because `Integer#+` describes the primitive and not the language, but
-they are separate files so each set of claims names the runtime it describes. A spec loads both and fails if the entry
-sets drift apart.
+The two manifests share their primitive entries, because `Integer#+` describes the primitive and not the language, but
+they are separate files so each set of claims names the runtime it describes. They are not copies: Ruby calls
+`String#include?` and `Array#any?` where Crystal calls `includes?` and has no `any?` of that shape, so each manifest
+carries the name its own code uses. A spec loads both and fails if a claim the Crystal manifest makes is missing from the
+Ruby one or answered differently there, and fails if either lists one signature twice.
 
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 
