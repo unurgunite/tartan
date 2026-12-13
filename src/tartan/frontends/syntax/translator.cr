@@ -16,6 +16,13 @@ module Tartan
         # Types whose `<<` returns the receiver instead of the appended value.
         COLLECTIONS = %w[Array Hash String]
 
+        # `X.new` on one of these builds a class instead of an instance of `X`.
+        CLASS_FACTORIES = %w[Struct Class Module]
+
+        # Constants this file assigns a value built by one of CLASS_FACTORIES.
+        # The constant holds the class itself, not an instance of it.
+        property class_constants : Set(String) = Set(String).new
+
         def initialize(
           @table : SymbolTable,
           @file : String,
@@ -93,9 +100,30 @@ module Tartan
         def type_of(node : Node, symbol : String) : IR::Type
           @symbol = symbol
           @unresolved_constants = [] of String
+          if class_factory(node)
+            # `X = Struct.new(...)` builds a class and Ruby names it after the
+            # constant, so the constant holds that class. Its instances are of
+            # `X`, which is what a later `X.new` builds.
+            @class_constants << symbol
+            return IR::Type::Nominal.new(symbol.split("::").last)
+          end
           translate_expr(node).static_type.normalize
         rescue Unsupported | InternalError
           IR::Type::Top.new
+        end
+
+        # The receiver of a call that builds a class rather than an instance of
+        # one: `Struct.new`, `Class.new`, `Module.new`.
+        private def class_factory(node : Node) : String?
+          return unless node.is_a?(CallNode)
+          return unless node.name == "new"
+          reference = case receiver = node.receiver
+                      when ConstantReadNode then receiver.name
+                      when ConstantPathNode then receiver.path
+                      end
+          return unless reference
+          last = reference.split("::").last
+          last if CLASS_FACTORIES.includes?(last)
         end
 
         # Constants this file assigns but whose value was not known yet when the
@@ -616,6 +644,13 @@ module Tartan
         end
 
         private def premise(type : IR::Type, name : String) : Nil
+          # Nothing is claimed when nothing is known: "this constant holds
+          # something" is not a premise worth carrying into a theorem.
+          return if type.normalize.is_a?(IR::Type::Top)
+          # A constant that holds a class holds the class itself, not an
+          # instance of it, and the type language has no name for a class
+          # object. The claim would be false, so it is not made.
+          return if @class_constants.includes?(name)
           proposition = %(Tartan.ConstantValue #{name.inspect} (#{type.normalize.to_lean}))
           return if @hypotheses.any? { |hypothesis| hypothesis.lean_prop == proposition }
           contract = "constant #{name} -> #{type.normalize.to_lean}"

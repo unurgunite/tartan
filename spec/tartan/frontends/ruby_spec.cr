@@ -297,6 +297,53 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.hypotheses.map(&.lean_prop).should eq([%(Tartan.ConstantValue "MAX_SIZE" (Tartan.Ty.intTy))])
   end
 
+  # `Struct.new` and `Class.new` build a class, and the constant the class
+  # lands in names it. Typing that constant as an instance of `Struct` was a
+  # claim Ruby contradicts: the value is the class itself.
+  it "types a class built by a factory as the constant's own class" do
+    source = <<-RUBY
+      class Stats
+        Row = Struct.new(:total)
+        Base = Class.new
+
+        def build
+          Row.new
+        end
+
+        def kind
+          Base
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    build = result.methods.find(&.name.==("build")).as(Tartan::IR::Method)
+    kind = result.methods.find(&.name.==("kind")).as(Tartan::IR::Method)
+
+    build.return_type.should eq(Tartan::IR::Type::Nominal.new("Row"))
+    kind.return_type.should eq(Tartan::IR::Type::Nominal.new("Base"))
+    # The constant holds the class, not an instance of it, so there is nothing
+    # a `ConstantValue` premise could say truthfully.
+    build.hypotheses.should be_empty
+    kind.hypotheses.should be_empty
+  end
+
+  # A premise of `Top` says only that the constant holds something, which tells
+  # a reader nothing and still counts against the method as an open premise.
+  it "makes no premise about a constant it could not type" do
+    source = <<-RUBY
+      class Conf
+        SETTINGS = Loader.fetch
+
+        def use
+          SETTINGS
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(top_type)
+    method.hypotheses.should be_empty
+  end
+
   it "leaves a constant the file assigns twice unknown" do
     source = <<-RUBY
       class Limits
