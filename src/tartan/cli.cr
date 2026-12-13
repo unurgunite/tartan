@@ -387,9 +387,10 @@ module Tartan
       cutoffs : Array(IR::CutoffEvent),
       file_cutoffs : Array(IR::CutoffEvent),
       error : IO,
+      label : String = "tartan ir",
     ) : Nil
       (cutoffs + file_cutoffs).each do |cutoff|
-        error.puts "tartan ir: #{cutoff.reason.to_token}: #{cutoff.symbol}: #{cutoff.message}"
+        error.puts "#{label}: #{cutoff.reason.to_token}: #{cutoff.symbol}: #{cutoff.message}"
       end
     end
 
@@ -460,7 +461,8 @@ module Tartan
 
     private def self.write_cert(path : String, options : CertOptions, output : IO, error : IO, input_io : IO) : Int32
       payload = read_payload(path, input_io)
-      method = IR::Serializer.load_method(payload)
+      method = cert_method(payload, error)
+      return EXIT_ERROR unless method
       # Emission runs first so an emitter limit is reported on machines that do
       # not have Lean installed.
       lean, refute = emit_for_cert(method)
@@ -477,6 +479,24 @@ module Tartan
       dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
       print_certificate(report, bundle, dir, output)
       report.exit_code
+    end
+
+    # `tartan ir FILE` prints a list of methods.  A certificate covers one of
+    # them, and choosing one for the caller would certify a method it did not
+    # name, so the list is refused rather than read as a method.
+    private def self.cert_method(payload : String, error : IO) : IR::Method?
+      document = begin
+        JSON.parse(payload)
+      rescue JSON::ParseException
+        cert_error(error, "cannot parse the method payload")
+        return
+      end
+      if list = document.as_a?
+        count = list.size
+        cert_error(error, "the payload holds #{count} method#{count == 1 ? "" : "s"}; a certificate covers one")
+        return
+      end
+      IR::Serializer.load_method(payload)
     end
 
     # A pair the emitter cannot prove is either a refutation or an execution
@@ -586,9 +606,11 @@ module Tartan
       return premises_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
 
       result = translate_file(input)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error)
+      report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan premises")
       if result.premises.empty?
-        output.puts "tartan premises: no open premises in #{input}"
+        # An empty answer is still an answer: a consumer reading the JSON stream
+        # must not have to parse prose to learn there was nothing to check.
+        output.puts(format == "json" ? premises_json_empty(input) : "tartan premises: no open premises in #{input}")
         return EXIT_OK
       end
 
@@ -624,6 +646,10 @@ module Tartan
         io << report.checks.size << " premises: "
         io << counts.map { |token, count| "#{count} #{token}" }.join(", ")
       end
+    end
+
+    private def self.premises_json_empty(input : String) : String
+      %({"file":#{input.inspect},"violated":0,"premises":[]})
     end
 
     private def self.premises_json(input : String, report : Premises::Runner::Report) : String
@@ -908,7 +934,7 @@ module Tartan
       # The toolchain is looked up per method, so a refutable obligation is
       # reported without Lean and a file of cutoffs needs none at all.
       reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, output)
+      report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan verify")
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
       worst = reports.max_of? { |report| strict_exit(report, options) || report.exit_code }
@@ -939,10 +965,31 @@ module Tartan
       print_report(report, options.format, output)
       report
     rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
-      raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
-      report = refuted_report(method, ex)
+      # A refutation is a verdict TARTAN can state; an obligation the emitter
+      # cannot write a proof for is a limit of this method.  Neither is a reason
+      # to stop before the other methods of the file are looked at.
+      report = if Certificate.refutable?(method.body.static_type, method.return_type)
+                 refuted_report(method, ex)
+               else
+                 unsupported_report(method, ex)
+               end
       print_report(report, options.format, output)
       report
+    end
+
+    # The obligation the emitter could not express, reported against the method
+    # it belongs to so a file run continues and reaches the same verdict
+    # `tartan coverage` would give that method.
+    private def self.unsupported_report(method : IR::Method, ex : Exception) : Diagnostics::Report
+      diagnostic = Diagnostics::Diagnostic.new(
+        "tartan.unsupported_subtyping",
+        "error",
+        ex.message || "unsupported subtyping",
+        method.span.try(&.file),
+        method.span.try(&.start_line),
+        method.span.try(&.start_column),
+      )
+      Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Cutoff)
     end
 
     # A false obligation needs no toolchain: two different primitive types are

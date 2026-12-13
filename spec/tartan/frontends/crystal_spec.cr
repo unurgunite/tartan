@@ -106,6 +106,20 @@ describe Tartan::Frontends::Crystal::Frontend do
     result.cutoffs.first.symbol.should eq("bad")
   end
 
+  # The Crystal compiler implements these methods itself, so an empty body is
+  # not a body: reading it as `nil` refuted a declaration nobody checked.
+  it "cuts off a declared method whose body is implemented by the compiler" do
+    result = translate_source("def crystal_type_id : Int32\nend\ndef ok : Int32\n  1\nend")
+    result.methods.map(&.name).should eq(["ok"])
+    result.cutoffs.size.should eq(1)
+    result.cutoffs.first.symbol.should eq("crystal_type_id")
+    result.cutoffs.first.message.should match(/without a body/)
+
+    # An empty body that is really `nil` stays a body of type `Nil`.
+    nil_body = single_method("def reset : Nil\nend")
+    nil_body.return_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
   it "reports a parse error instead of crashing" do
     expect_raises(Tartan::Frontends::Syntax::ParseError) do
       translate_source("def f(")

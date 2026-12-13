@@ -40,6 +40,29 @@ private def multi_message_report : Tartan::Diagnostics::Report
   )
 end
 
+# Lean bails before it elaborates anything: the module could not be loaded, so
+# the message is about the toolchain and not about the method.
+it "reports a module that could not be reached as a toolchain error" do
+  method = Tartan::IR::Method.new(
+    "label",
+    [] of Tartan::IR::Parameter,
+    Tartan::IR::Type::StringTy.new,
+    Tartan::IR::Literal.new("x"),
+    nil,
+    Tartan::IR::SourceSpan.new("src/example.cr", 1, 1, 1, 9),
+  )
+  result = Tartan::Diagnostics::LeanResult.new(
+    "",
+    "x.lean:1:0: error: unknown module prefix 'Tartan'\nNo directory 'Tartan' or file 'Tartan.olean'\n",
+    false,
+    1,
+  )
+
+  codes = Tartan::Diagnostics::Reporter.diagnostics_for(result, method, "x.lean").map(&.code)
+
+  codes.should eq(["tartan.toolchain_error"])
+end
+
 describe Tartan::Diagnostics::Report do
   it "serializes the versioned JSON schema deterministically" do
     expected = %q({"version":2,"verdict":"refuted","diagnostics":[{"code":"lean.unsolved_goals","severity":"error","message":"unsolved goals","file":"src/example.cr","line":10,"column":2,"goal":"x : Ty\n⊢ P x","trace":["branch IsA"]}],"hypotheses":[]})

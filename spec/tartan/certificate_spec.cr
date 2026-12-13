@@ -124,6 +124,46 @@ describe "Tartan::Certificate" do
     end
   end
 
+  # A certificate pins down the table it was derived from.  Recording the
+  # Crystal table under a Ruby payload would name a claim set nothing used.
+  describe "the trust base" do
+    it "records the contract table of the language the payload came from" do
+      crystal = Tartan::Certificate::Tcb.current(".", "crystal")
+      ruby = Tartan::Certificate::Tcb.current(".", "ruby")
+
+      crystal.frontend_adapter.should eq("crystal")
+      ruby.frontend_adapter.should eq("ruby")
+      crystal.contracts_sha256.should eq(Tartan::Contracts.default.contracts_sha256)
+      ruby.contracts_sha256.should eq(Tartan::Contracts.ruby.contracts_sha256)
+      ruby.contracts_sha256.should_not eq(crystal.contracts_sha256)
+    end
+  end
+
+  describe "the payload's language" do
+    it "reads it from the file the payload came from" do
+      span = Tartan::IR::SourceSpan.new("sample.rb", 1, 1, 1, 4)
+      method = Tartan::IR::Method.new(
+        "counter", [] of Tartan::IR::Parameter, Tartan::IR::Type::IntTy.new,
+        Tartan::IR::Literal.new(1), nil, span)
+
+      Tartan::Certificate.language_of(method).should eq("ruby")
+    end
+
+    it "falls back to the language the premises name" do
+      method = Tartan::IR::Method.new(
+        "counter", [] of Tartan::IR::Parameter, Tartan::IR::Type::IntTy.new,
+        Tartan::IR::Literal.new(1), nil, nil, [Tartan::IR::Hypothesis.new(
+        "ruby", "String#frobnicate", "String#frobnicate -> Tartan.Ty.stringTy",
+        %(Tartan.CallTyping "String#frobnicate" Tartan.Ty.stringTy))])
+
+      Tartan::Certificate.language_of(method).should eq("ruby")
+    end
+
+    it "takes the default when nothing says otherwise" do
+      Tartan::Certificate.language_of(cert_method).should eq("crystal")
+    end
+  end
+
   describe "store" do
     it "writes three files under the certificate id" do
       with_cert_dir do |dir|
@@ -204,6 +244,28 @@ describe "tartan cert" do
 
     code.should eq(2)
     error.should contain("unknown option --bogus")
+  end
+
+  # `tartan ir FILE` prints a list of every method in the file, and a
+  # certificate covers one.  Reading the list as a method used to crash with a
+  # JSON type error instead of saying what to do.
+  it "refuses a payload that holds several methods" do
+    with_cert_dir do |dir|
+      path = File.join(dir, "methods.json")
+      method = Tartan::IR::Method.new(
+        "counter",
+        [] of Tartan::IR::Parameter,
+        Tartan::IR::Type::IntTy.new,
+        Tartan::IR::Literal.new(1),
+      )
+      File.write(path, "[#{Tartan::IR::Serializer.dump_method(method)},#{Tartan::IR::Serializer.dump_method(method)}]")
+
+      code, _output, error = run_cert_cli([path, "--cert-dir", File.join(dir, "certs")])
+
+      code.should eq(2)
+      error.should contain("the payload holds 2 methods")
+      error.should contain("a certificate covers one")
+    end
   end
 
   it "reports an unsupported subtyping before looking for a toolchain" do

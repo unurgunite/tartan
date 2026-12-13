@@ -20,10 +20,12 @@ module Tartan
 
       PRIMITIVES = {
         "Int"     => IR::Type::IntTy.new,
+        "Integer" => IR::Type::IntTy.new,
         "Float"   => IR::Type::FloatTy.new,
         "String"  => IR::Type::StringTy.new,
         "Bool"    => IR::Type::BoolTy.new,
         "bool"    => IR::Type::BoolTy.new,
+        "Boolean" => IR::Type::BoolTy.new,
         "Symbol"  => IR::Type::SymbolTy.new,
         "Nil"     => IR::Type::NilTy.new,
         "nil"     => IR::Type::NilTy.new,

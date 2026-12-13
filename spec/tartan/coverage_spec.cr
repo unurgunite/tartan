@@ -107,6 +107,50 @@ describe Tartan::Coverage::Report do
     json.should contain(%("methods":[{"file":"sample.cr","symbol":"f","verdict":"cutoff"))
   end
 
+  # Lean proves the type a method carries, not its body, so a proof and a cutoff
+  # inside the body are two facts about one method.  Counting both would make
+  # `total_methods` a count of diagnostics and the denominator depend on whether
+  # a file-level run happened to fail.
+  it "keeps one entry per method when a run reports it twice" do
+    proven = Tartan::Coverage::Entry.new("sample.rb", "A#f", "proven", 2)
+    cut_off = Tartan::Coverage::Entry.new("sample.rb", "A#f", "cutoff", 0, "cutoff.unsupported_syntax")
+    report = Tartan::Coverage::Report.build([proven, cut_off])
+
+    report.total_methods.should eq(1)
+    report.proven.should eq(1)
+    report.cutoff.should eq(0)
+    report.summary.unproven_hypotheses_total.should eq(2)
+    report.methods.first.cutoff_reason.should be_nil
+  end
+
+  # Two cutoffs for one method: the reason that names the construct is the one
+  # a reader can act on, and the proof-search and missing-contract reasons only
+  # say the proof was not reached.
+  it "prefers a reason that names a construct over a fallback one" do
+    first = Tartan::Coverage::Entry.new("sample.rb", "A#f", "cutoff", 1, "cutoff.missing_contract")
+    second = Tartan::Coverage::Entry.new("sample.rb", "A#f", "cutoff", 4, "cutoff.unsupported_syntax")
+    report = Tartan::Coverage::Report.build([first, second])
+
+    report.total_methods.should eq(1)
+    report.cutoff.should eq(1)
+    report.cutoffs_by_reason["cutoff.unsupported_syntax"].should eq(1)
+    report.cutoffs_by_reason["cutoff.missing_contract"].should eq(0)
+    report.summary.unproven_hypotheses_total.should eq(4)
+  end
+
+  it "keeps the weaker of two proofs for one method" do
+    report = Tartan::Coverage::Report.build(
+      [
+        Tartan::Coverage::Entry.new("sample.rb", "A#f", "proven"),
+        Tartan::Coverage::Entry.new("sample.rb", "A#f", "conditional", 1),
+      ],
+    )
+
+    report.total_methods.should eq(1)
+    report.conditional.should eq(1)
+    report.proven.should eq(0)
+  end
+
   it "recomputes the summary from the methods when it loads a baseline" do
     report = Tartan::Coverage::Report.build(
       [Tartan::Coverage::Entry.new("sample.cr", "f", "proven")],

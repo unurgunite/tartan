@@ -44,8 +44,15 @@ module Tartan
           toolchain(root),
           lean_commit(lean_version),
           core_sha256(root),
-          Contracts.default.contracts_sha256,
+          registry(adapter).contracts_sha256,
         )
+      end
+
+      # The table the frontend read for this language.  Naming a language the
+      # tool does not have would record a digest for a table nothing used, so an
+      # unknown adapter takes the default one.
+      private def self.registry(adapter : String) : Contracts::Registry
+        adapter == "ruby" ? Contracts.ruby : Contracts.default
       end
 
       # `path\0content` per file, over the lexicographically sorted list of

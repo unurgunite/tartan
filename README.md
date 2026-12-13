@@ -476,7 +476,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   with three additions: a collection literal keeps its element type, a call through the contract set keeps its declared
   return type, and a constant whose initializer reads another constant is typed after it, so `FIRST = SECOND` resolves
   whatever order the two are written in. A cycle resolves to nothing, so it stays `Top`. A constant assigned twice, or
-  not at all, stays `Top` as well.
+  not at all, stays `Top` as well. Two constants make no premise at all: one the initializer leaves `Top`, because the
+  premise would say only that it holds something, and one built by `Struct.new`, `Class.new` or `Module.new`, because
+  the value is the class the constant names — `Row = Struct.new(:total)` types `Row` as the class `Row`, and `Row.new`
+  is an instance of it.
 - Calls whose receiver type resolves through the primitive contract set.
 - Blocks. The body is translated rather than skipped, with the parameters bound from the receiver: `[1, 2].each { |x|
   x + 1 }` knows `x` is an `Int`, `{a: 1}.each { |k, v| v }` knows the value is one, and `"ab".each_char { |c| c }`
@@ -520,12 +523,12 @@ construct in the file, so fixing one entry does not remove its whole number. It 
 Reaching the IR is also not the same as proving something. Ruby declares no types, so a method whose body the frontend
 cannot type gets the goal `Top`, and `Subtype x top` holds however wrong the method is. Such a method is counted as a
 cutoff rather than as proven, and `tartan verify` names the reason `tartan.vacuous_goal`. The same goes one level
-down: when a call has no declared type, the frontend assumes the type the calling method promised, so the theorem says
-"if this call returns what I promised, then I return it". A method whose premises all take that shape is a cutoff
-(`tartan.tautological_premises`), not a conditional proof. On docscribe that moved 121 methods out of `conditional`
-while keeping their 501 premises visible in the totals. On the six project gems only
-163 of 815 methods have a goal other than `Top`; on the largest of them, imported declarations raise that from 139 to
-258 of 694. The ratio in COVERAGE.md is the number to watch, not the method count.
+down: a call with no declared type is a cutoff, and only the call the method's body itself is may take the type the
+method promised, so the theorem says "if this call returns what I promised, then I return it" for that one call and
+nothing else. A premise that only restates the goal still makes the verdict a cutoff (`tartan.tautological_premises`)
+rather than a conditional proof. The frontend used to fill every unresolved call with the calling method's promise,
+which restated the goal in bulk; on the audited project that reason fell from 203 diagnostics to 7 once it stopped.
+The ratio in COVERAGE.md is the number to watch, not the method count.
 
 A constant premise is also the one kind of premise that can be checked without inventing arguments, so
 `tartan premises notes.rb` turns each of them into a runtime assertion and reports whether the value the program
@@ -533,9 +536,11 @@ actually has matches the type the theorem assumed. A premise that holds is evide
 one that is violated is a bug found without a proof. A parameterised collection is checked through its elements too, so
 an `Array(Int)` holding a string is a violation rather than a value that matches the container's class.
 
-Ruby reads its own manifest, `contracts/ruby/core.json`. The entries match the Crystal set today because `Integer#+`
-describes the primitive and not the language, but the file is separate so the claims stay tied to the runtime they
-describe, and a spec fails if the two sets drift apart.
+Ruby reads its own manifest, `contracts/ruby/core.json`. The two files share their primitive entries — `Integer#+`
+describes the primitive and not the language — but they are not copies: Ruby calls `String#include?` where Crystal
+calls `includes?`, and Ruby's `Float#ceil` answers an `Integer` where Crystal's answers a `Float`. Each table was
+checked entry by entry against its own runtime, and the spec fails if a Crystal claim is missing from the Ruby table or
+answered differently there, if either table lists a signature twice, or if an entry's params do not match its arity.
 
 ## Proof cache
 

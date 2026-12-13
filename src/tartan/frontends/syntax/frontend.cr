@@ -64,10 +64,11 @@ module Tartan
           getter? untyped_params : Bool
           getter declarations : Contracts::Declarations::Set?
           getter global_aliases : Hash(String, String)
+          getter class_constants : Set(String)
 
           def initialize(
             @file, @table, @defs, @file_cutoffs, @constants, @callees,
-            @contracts, @provider, @untyped_params, @declarations, @global_aliases,
+            @contracts, @provider, @untyped_params, @declarations, @global_aliases, @class_constants,
           )
           end
         end
@@ -109,13 +110,13 @@ module Tartan
           file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
           aliases, global_aliases = alias_maps(tree)
-          constants = constant_types(tree, table, file, contracts, provider)
+          constants, class_constants = constant_types(tree, table, file, contracts, provider)
           callees = CalleeTypes.resolve(
             tree, defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases,
           )
           Context.new(
             file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
-            global_aliases,
+            global_aliases, class_constants,
           )
         end
 
@@ -165,7 +166,8 @@ module Tartan
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
           translator.used_declaration
         rescue ex : Unsupported
-          cutoffs << IR::CutoffEvent.new(ex.reason, node.name, ex.detail, ex.span || node.span)
+          symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
+          cutoffs << IR::CutoffEvent.new(ex.reason, symbol, ex.detail, ex.span || node.span)
           nil
         end
 
@@ -176,6 +178,7 @@ module Tartan
           )
           translator.callee_types = context.callees
           translator.global_aliases = context.global_aliases
+          translator.class_constants = context.class_constants
           translator
         end
 
@@ -204,7 +207,7 @@ module Tartan
           file : String,
           contracts : Contracts::Registry,
           provider : String,
-        ) : Hash(String, IR::Type)
+        ) : Tuple(Hash(String, IR::Type), Set(String))
           writes = Hash(String, Array(Node)).new
           collect_constants(tree, writes)
           single = Hash(String, Node).new
@@ -218,15 +221,18 @@ module Tartan
           file : String,
           contracts : Contracts::Registry,
           provider : String,
-        ) : Hash(String, IR::Type)
+        ) : Tuple(Hash(String, IR::Type), Set(String))
           resolved = Hash(String, IR::Type).new
+          class_constants = Set(String).new
           pending = single.keys
           loop do
-            progressed = pending.any? { |name| resolve_constant(name, single, resolved, table, file, contracts, provider) }
+            progressed = pending.any? do |name|
+              resolve_constant(name, single, resolved, class_constants, table, file, contracts, provider)
+            end
             pending = pending.reject { |name| resolved.has_key?(name) }
             break if pending.empty? || !progressed
           end
-          resolved
+          {resolved, class_constants}
         end
 
         # Types one constant, unless its initializer reads a constant this file
@@ -235,6 +241,7 @@ module Tartan
           name : String,
           single : Hash(String, Node),
           resolved : Hash(String, IR::Type),
+          class_constants : Set(String),
           table : SymbolTable,
           file : String,
           contracts : Contracts::Registry,
@@ -245,6 +252,7 @@ module Tartan
           return false if translator.unresolved_constants.any? { |read| single.has_key?(read) && !resolved.has_key?(read) }
 
           resolved[name] = type
+          class_constants.concat(translator.class_constants)
           true
         end
 

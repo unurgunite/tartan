@@ -16,6 +16,13 @@ module Tartan
         # Types whose `<<` returns the receiver instead of the appended value.
         COLLECTIONS = %w[Array Hash String]
 
+        # `X.new` on one of these builds a class instead of an instance of `X`.
+        CLASS_FACTORIES = %w[Struct Class Module]
+
+        # Constants this file assigns a value built by one of CLASS_FACTORIES.
+        # The constant holds the class itself, not an instance of it.
+        property class_constants : Set(String) = Set(String).new
+
         def initialize(
           @table : SymbolTable,
           @file : String,
@@ -38,6 +45,9 @@ module Tartan
           @parameters = [] of IR::Parameter
           @symbol = ""
           @declared = nil.as(IR::Type?)
+          # Whether the expression being translated is the body itself, where a
+          # promise from the signature answers for an unresolved call.
+          @tail_call = false
           # Whether the method being translated is a class method, which decides
           # which kind of sibling a call without a receiver reaches.
           @class_method = false
@@ -55,7 +65,7 @@ module Tartan
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).
         private def start(node : DefNode, owner : String?) : Nil
-          @symbol = node.name
+          @symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           @owner = owner
           @class_method = node.class_method?
           @declaration = bindable_declaration(owner, node)
@@ -75,7 +85,9 @@ module Tartan
           raise abstract_method(node) unless body
           @declared = node.return_type || declared_return(node)
           bind_params(node)
+          @tail_call = body.is_a?(CallNode)
           expr = translate_expr(body)
+          @tail_call = false
           declared = @declared || expr.static_type.normalize
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
@@ -88,9 +100,30 @@ module Tartan
         def type_of(node : Node, symbol : String) : IR::Type
           @symbol = symbol
           @unresolved_constants = [] of String
+          if class_factory(node)
+            # `X = Struct.new(...)` builds a class and Ruby names it after the
+            # constant, so the constant holds that class. Its instances are of
+            # `X`, which is what a later `X.new` builds.
+            @class_constants << symbol
+            return IR::Type::Nominal.new(symbol.split("::").last)
+          end
           translate_expr(node).static_type.normalize
         rescue Unsupported | InternalError
           IR::Type::Top.new
+        end
+
+        # The receiver of a call that builds a class rather than an instance of
+        # one: `Struct.new`, `Class.new`, `Module.new`.
+        private def class_factory(node : Node) : String?
+          return unless node.is_a?(CallNode)
+          return unless node.name == "new"
+          reference = case receiver = node.receiver
+                      when ConstantReadNode then receiver.name
+                      when ConstantPathNode then receiver.path
+                      end
+          return unless reference
+          last = reference.split("::").last
+          last if CLASS_FACTORIES.includes?(last)
         end
 
         # Constants this file assigns but whose value was not known yet when the
@@ -193,6 +226,7 @@ module Tartan
         end
 
         private def translate_expr(node : Node) : IR::Expr
+          clear_tail(node)
           case node
           when SeqNode          then translate_seq(node)
           when IvarReadNode     then translate_ivar_read(node)
@@ -440,7 +474,15 @@ module Tartan
           InternalError.new("unknown local variable: #{node.name}", node.span)
         end
 
+        # Only a call can carry the promise, and only the outermost one: a
+        # receiver or an argument is not what the body evaluates to.
+        private def clear_tail(node : Node) : Nil
+          @tail_call = false unless node.is_a?(CallNode)
+        end
+
         private def translate_call(node : CallNode) : IR::Expr
+          tail = @tail_call
+          @tail_call = false
           receiver = node.receiver.try { |child| translate_expr(child) }
           args = node.args.map { |arg| translate_expr(arg) }
           call_purity = purity(node, receiver)
@@ -451,21 +493,27 @@ module Tartan
             @globals.clear
           end
           block = node.block
-          return plain_call(node, receiver, args, call_purity) unless block
+          return plain_call(node, receiver, args, call_purity, tail) unless block
           body = translate_block(block, node, receiver)
           IR::Call.new(
             callee(node, receiver),
             args + [body],
-            block_return_type(node, receiver, body),
+            block_return_type(node, receiver, body, tail),
             call_purity,
           ).with_span(node.span)
         end
 
-        private def plain_call(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr), call_purity : IR::Purity) : IR::Expr
+        private def plain_call(
+          node : CallNode,
+          receiver : IR::Expr?,
+          args : Array(IR::Expr),
+          call_purity : IR::Purity,
+          tail : Bool,
+        ) : IR::Expr
           IR::Call.new(
             callee(node, receiver),
             args,
-            call_return_type(node, receiver, args),
+            call_return_type(node, receiver, args, tail),
             call_purity,
           ).with_span(node.span)
         end
@@ -534,10 +582,10 @@ module Tartan
         # `each` and `select` return the receiver, `map` an array of what the
         # block produced.  Anything not listed here falls back to the ordinary
         # call rules, so the block costs nothing it cannot support.
-        private def block_return_type(node : CallNode, receiver : IR::Expr?, body : IR::Expr) : IR::Type
+        private def block_return_type(node : CallNode, receiver : IR::Expr?, body : IR::Expr, tail : Bool) : IR::Type
           type = receiver.try(&.static_type.normalize)
           resolved = type.try { |known| block_type_of(known, node.name, body) }
-          resolved || call_return_type(node, receiver, [body])
+          resolved || call_return_type(node, receiver, [body], tail)
         end
 
         private def block_type_of(type : IR::Type, name : String, body : IR::Expr) : IR::Type?
@@ -596,6 +644,13 @@ module Tartan
         end
 
         private def premise(type : IR::Type, name : String) : Nil
+          # Nothing is claimed when nothing is known: "this constant holds
+          # something" is not a premise worth carrying into a theorem.
+          return if type.normalize.is_a?(IR::Type::Top)
+          # A constant that holds a class holds the class itself, not an
+          # instance of it, and the type language has no name for a class
+          # object. The claim would be false, so it is not made.
+          return if @class_constants.includes?(name)
           proposition = %(Tartan.ConstantValue #{name.inspect} (#{type.normalize.to_lean}))
           return if @hypotheses.any? { |hypothesis| hypothesis.lean_prop == proposition }
           contract = "constant #{name} -> #{type.normalize.to_lean}"
@@ -724,8 +779,13 @@ module Tartan
           IR::Var.new("self", IR::Type::Nominal.new(@owner || "Object")).with_span(node.span)
         end
 
-        private def call_return_type(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr)) : IR::Type
-          return same_class_call(node) if receiver.nil? || node.receiver.is_a?(SelfNode)
+        private def call_return_type(
+          node : CallNode,
+          receiver : IR::Expr?,
+          args : Array(IR::Expr),
+          tail : Bool = false,
+        ) : IR::Type
+          return same_class_call(node, tail) if receiver.nil? || node.receiver.is_a?(SelfNode)
           if built = constructed(node, receiver)
             return built
           end
@@ -735,7 +795,7 @@ module Tartan
             hypothesize_trust(receiver, node, resolved)
             return resolved
           end
-          unresolved_return(node, receiver)
+          unresolved_return(node, receiver, tail)
         end
 
         # `Foo.new` is an instance of `Foo`.  Ruby allows a class to replace
@@ -776,12 +836,12 @@ module Tartan
 
         # A call without a receiver, or one on `self`, is a call into the class
         # the method belongs to, so both resolve the same way.
-        private def same_class_call(node : CallNode) : IR::Type
+        private def same_class_call(node : CallNode, tail : Bool = false) : IR::Type
           resolved = callee_return(node.name, node.args.size, @class_method)
           return resolved if resolved
           # `raise` never returns a value, and `Bot` is the type with none.
           return IR::Type::Bot.new if node.name == "raise"
-          unresolved_return(node, nil)
+          unresolved_return(node, nil, tail)
         end
 
         # A call without a receiver reaches this file's methods and the imported
@@ -809,21 +869,24 @@ module Tartan
 
         # A receiver of unknown type is a genuine dispatch failure; anything
         # else becomes a premise instead of a silent `Top` (ADR 0002).
-        private def unresolved_return(node : CallNode, receiver : IR::Expr?) : IR::Type
+        private def unresolved_return(node : CallNode, receiver : IR::Expr?, tail : Bool = false) : IR::Type
           if receiver && receiver.static_type.normalize.is_a?(IR::Type::Top)
             cutoff(node, receiver)
             return IR::Type::Top.new
           end
-          # Nothing is known about the result, so the only useful assumption is
-          # the type the method promised to return.  Without a declared type
-          # there is nothing to assume and the method stays a cutoff.
-          assumed = @declared
-          unless assumed
-            cutoff(node, receiver)
-            return IR::Type::Top.new
+          # The body's own call stands in for the result, so the promise of the
+          # signature is a third source of information next to a contract and a
+          # type computed from this file.  Any other call is a step towards that
+          # result: its type is not the method's to know, so assuming the
+          # promise there stated something false about the callee (`is_a?`
+          # returning the method's own String) and named a receiver that cannot
+          # exist.  Nothing is known, so it stays a cutoff.
+          if tail && (assumed = @declared)
+            hypothesize(node, receiver, assumed)
+            return assumed
           end
-          hypothesize(node, receiver, assumed)
-          assumed
+          cutoff(node, receiver)
+          IR::Type::Top.new
         end
 
         # A contract marked `trust: hypothesis` supplies the return type but the

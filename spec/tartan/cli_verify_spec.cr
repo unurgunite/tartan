@@ -352,14 +352,18 @@ describe "tartan verify on a source file" do
     end
   end
 
+  # Cutoffs are diagnostics, so they belong on the error stream where the JSON
+  # stream stays parseable and the label names the command that ran.
   it "translates a Ruby file and reports its cutoffs without a toolchain" do
     source = "def split_up\n  first, *rest = 1, 2\nend\n"
     with_fake_lake("#!/bin/sh\nexit 0\n") do
       with_verify_source("sample.rb", source) do |path|
-        code, output, _error = run_verify_path(path)
+        code, output, error = run_verify_path(path)
 
         code.should eq(2)
-        output.should contain("cutoff.unsupported_syntax")
+        error.should contain("tartan verify: cutoff.unsupported_syntax")
+        error.should contain("split_up")
+        output.should_not contain("cutoff.")
       end
     end
   end
@@ -406,6 +410,36 @@ describe "tartan verify --declarations" do
         output.should contain(%("verdict":"refuted"))
         output.should contain("tartan.refuted_obligation")
         output.should contain("is not below")
+      end
+    end
+  end
+
+  # An obligation the emitter cannot write a proof for is a limit of that one
+  # method.  It used to end the run, so a file whose first method hit it reported
+  # a single verdict and the rest were never looked at.
+  it "reports every method when one of them cannot be emitted" do
+    limit_body = "class Calc\n  def flag(value)\n    value.frobnicate.other\n  end\n\n  def ok(value)\n    1\n  end\nend"
+    # These two names must not be `source` or `entries`: a block assignment to a
+    # variable of the enclosing scope overwrites it, and the examples below would
+    # then run against this document.
+    limit_entries = <<-JSON
+      {"owner":"Calc","method":"flag",
+       "params":[{"name":"value","type":"untyped","kind":"required"}],"return_type":"Bool"},
+      {"owner":"Calc","method":"ok",
+       "params":[{"name":"value","type":"untyped","kind":"required"}],"return_type":"Int"}
+      JSON
+
+    with_verify_source("calc.rb", limit_body) do |path|
+      with_declaration_file(limit_entries) do |declarations|
+        with_tartan_path("") do
+          code, output, _error = run_verify_declared(path, declarations)
+          reports = output.lines
+
+          code.should eq(2)
+          reports.size.should eq(2)
+          reports[0].should contain("tartan.unsupported_subtyping")
+          reports[1].should contain("tartan.toolchain_error")
+        end
       end
     end
   end

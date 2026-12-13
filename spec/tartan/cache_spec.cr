@@ -44,6 +44,21 @@ private def tartan_fake_lake(counter : String, code : Int32 = 0) : String
   path
 end
 
+# A lake that cannot find the Tartan library, which is what a checkout without a
+# built `lean/.lake` looks like.
+private def tartan_broken_lake(counter : String) : String
+  dir = File.tempname("tartan-lake")
+  Dir.mkdir_p(dir)
+  path = File.join(dir, "lake")
+  File.write(
+    path,
+    "#!/bin/sh\necho run >> #{counter}\n" \
+    "echo \"x.lean:1:0: error: unknown module prefix 'Tartan'\" >&2\nexit 1\n",
+  )
+  File.chmod(path, 0o755)
+  path
+end
+
 private def tartan_runs(counter : String) : Int32
   return 0 unless File.exists?(counter)
   File.read(counter).lines.size
@@ -149,6 +164,50 @@ describe Tartan::Cache do
       Tartan::Diagnostics::Verifier.verify(method, lake)
       tartan_with_cache_disabled { Tartan::Diagnostics::Verifier.verify(method, lake) }
 
+      tartan_runs(counter).should eq(2)
+    end
+  end
+
+  # A run that could not reach Lean says nothing about the method, and the key
+  # cannot see whether the Lean libraries are built.  Keeping it would serve the
+  # failure until someone deletes the cache directory.
+  it "does not keep a verdict that came from a broken toolchain" do
+    tartan_with_cache_dir do |dir|
+      key = Tartan::Cache.key(tartan_cache_method, ".", "lake")
+      broken = Tartan::Diagnostics::Report.new(
+        [Tartan::Diagnostics::Diagnostic.new("tartan.toolchain_error", "error", "unknown module prefix 'Tartan'")] of Tartan::Diagnostics::Diagnostic,
+      )
+
+      Tartan::Cache.storable?(broken).should be_false
+      Tartan::Cache.store(key, broken)
+      Tartan::Cache.fetch(key).should be_nil
+      Dir.glob(File.join(dir, "**", "*.json")).should be_empty
+    end
+  end
+
+  it "keeps a verdict Lean reached" do
+    tartan_with_cache_dir do |_dir|
+      key = Tartan::Cache.key(tartan_cache_method, ".", "lake")
+      rejected = Tartan::Diagnostics::Report.new(
+        [Tartan::Diagnostics::Diagnostic.new("lean.unsolved_goals", "error", "unsolved goals")] of Tartan::Diagnostics::Diagnostic,
+      )
+
+      Tartan::Cache.storable?(rejected).should be_true
+      Tartan::Cache.store(key, rejected)
+      Tartan::Cache.fetch(key).should_not be_nil
+    end
+  end
+
+  it "asks Lean again after a toolchain failure" do
+    tartan_with_cache_dir do |_dir|
+      counter = File.tempname("tartan-runs")
+      lake = tartan_broken_lake(counter)
+      method = tartan_cache_method
+
+      first = Tartan::Diagnostics::Verifier.verify(method, lake)
+      Tartan::Diagnostics::Verifier.verify(method, lake)
+
+      first.diagnostics.map(&.code).should contain("tartan.toolchain_error")
       tartan_runs(counter).should eq(2)
     end
   end

@@ -297,6 +297,53 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.hypotheses.map(&.lean_prop).should eq([%(Tartan.ConstantValue "MAX_SIZE" (Tartan.Ty.intTy))])
   end
 
+  # `Struct.new` and `Class.new` build a class, and the constant the class
+  # lands in names it. Typing that constant as an instance of `Struct` was a
+  # claim Ruby contradicts: the value is the class itself.
+  it "types a class built by a factory as the constant's own class" do
+    source = <<-RUBY
+      class Stats
+        Row = Struct.new(:total)
+        Base = Class.new
+
+        def build
+          Row.new
+        end
+
+        def kind
+          Base
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    build = result.methods.find(&.name.==("build")).as(Tartan::IR::Method)
+    kind = result.methods.find(&.name.==("kind")).as(Tartan::IR::Method)
+
+    build.return_type.should eq(Tartan::IR::Type::Nominal.new("Row"))
+    kind.return_type.should eq(Tartan::IR::Type::Nominal.new("Base"))
+    # The constant holds the class, not an instance of it, so there is nothing
+    # a `ConstantValue` premise could say truthfully.
+    build.hypotheses.should be_empty
+    kind.hypotheses.should be_empty
+  end
+
+  # A premise of `Top` says only that the constant holds something, which tells
+  # a reader nothing and still counts against the method as an open premise.
+  it "makes no premise about a constant it could not type" do
+    source = <<-RUBY
+      class Conf
+        SETTINGS = Loader.fetch
+
+        def use
+          SETTINGS
+        end
+      end
+      RUBY
+    method = single_method(source)
+    method.return_type.should eq(top_type)
+    method.hypotheses.should be_empty
+  end
+
   it "leaves a constant the file assigns twice unknown" do
     source = <<-RUBY
       class Limits
@@ -614,7 +661,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     make = result.methods.find! { |candidate| candidate.name == "make" }
 
     make.return_type.should eq(top_type)
-    result.cutoffs.map(&.symbol).should contain("make")
+    result.cutoffs.map(&.symbol).should contain("User.make")
   end
 
   it "follows a module into the modules it includes" do
@@ -699,7 +746,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     # Ruby calls the prepended module's method here; answering with the class's
     # own String would happen to agree, so the type is left unknown instead.
     call_it.return_type.should eq(top_type)
-    result.cutoffs.map(&.symbol).should contain("call_it")
+    result.cutoffs.map(&.symbol).should contain("User#call_it")
   end
 
   it "answers an attribute reader from the instance variable it reads" do
@@ -722,7 +769,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     result = translate_source(source)
 
     result.methods.find! { |candidate| candidate.name == "show" }.return_type.should eq(top_type)
-    result.cutoffs.map(&.symbol).should contain("show")
+    result.cutoffs.map(&.symbol).should contain("Calc#show")
   end
 
   it "prefers an imported signature over the callee's body type" do
@@ -748,6 +795,40 @@ describe Tartan::Frontends::Ruby::Frontend do
     # The goal is the promise, not the inference: the body still says Int.
     method.return_type.should eq(Tartan::IR::Type::StringTy.new)
     method.body.static_type.should eq(int_type)
+  end
+
+  # A promise answers for the value the method returns, not for a step towards
+  # it.  Assuming the promise on an intermediate call states something false
+  # about the callee and names a receiver that cannot exist.
+  it "does not let the promise type a call that is not the body" do
+    source = "class Calc\n  def check(value)\n    value.frobnicate\n    true\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String", "kind": "required"}],
+       "return_type": "Bool"}
+      JSON
+    result = translate_declared(source, entries)
+    method = result.methods.first
+
+    method.hypotheses.should be_empty
+    result.cutoffs.map(&.message).should eq(["cannot determine the return type of frobnicate"])
+    method.body.static_type.should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
+  # The body's own call is where the promise applies: the proof has to reach the
+  # declared type and nothing in the file says what the call returns.
+  it "assumes the promise for the call the body is" do
+    source = "class Calc\n  def check(value)\n    value.frobnicate\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String", "kind": "required"}],
+       "return_type": "Bool"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+
+    method.hypotheses.map(&.lean_prop)
+      .should eq([%(Tartan.CallTyping "String#frobnicate" (Tartan.Ty.boolTy))])
+    method.body.as(Tartan::IR::Call).static_type.should eq(Tartan::IR::Type::BoolTy.new)
   end
 
   it "keeps a branch whose condition is neither is_a? nor nil?" do

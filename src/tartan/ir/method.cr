@@ -53,11 +53,16 @@ module Tartan
 
       # Stable name inside a file: `A#label`, `A.label`, or the bare name when
       # the method has no owner.  Two classes may define the same method name,
-      # so anything keyed by method needs this rather than `name`.
+      # so anything keyed by method needs this rather than `name`.  A cutoff event
+      # uses the same spelling, so a method and the place it stopped short land
+      # on one key.
+      def self.symbol_for(owner : String?, name : String, class_method : Bool) : String
+        return name unless owner
+        "#{owner}#{class_method ? '.' : '#'}#{name}"
+      end
+
       def symbol : String
-        owner = @owner
-        return @name unless owner
-        "#{owner}#{@class_method ? '.' : '#'}#{@name}"
+        Method.symbol_for(@owner, @name, @class_method)
       end
 
       # A method is conditional when at least one premise is still open.
