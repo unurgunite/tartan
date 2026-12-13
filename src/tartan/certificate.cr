@@ -81,12 +81,23 @@ module Tartan
       lean ||= refute ? emitter.emit_refutation(method) : emitter.emit(method)
       probe = "\n#print axioms #{emitter.theorem_name(method)}\n"
       outcome = Diagnostics::Verifier.verify_detailed(method, lake, workspace, lean, probe)
-      tcb = Tcb.current(root, "crystal", lean_version(lake, workspace))
+      tcb = Tcb.current(root, language_of(method), lean_version(lake, workspace))
       # A refuted module never reaches the axiom probe, so it records no axioms
       # instead of the "unknown" marker.
       proofs = refute ? [] of String : axioms(outcome.result.combined)
       bundle = build(method, outcome.report, lean, proofs, tcb)
       {outcome.report, bundle}
+    end
+
+    # The language the payload came from.  A certificate records the contract
+    # table of that language, and a payload does not say which language it was
+    # translated from, so the file it came from is the only evidence: a `.rb`
+    # source is Ruby, and a payload with no source falls back to the provider
+    # its premises name, then to the default.
+    def self.language_of(method : IR::Method) : String
+      return "ruby" if method.span.try(&.file.ends_with?(".rb"))
+      provider = method.hypotheses.first?.try(&.provider)
+      provider || "crystal"
     end
 
     def self.build(
