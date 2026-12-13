@@ -67,14 +67,22 @@ module Tartan
         getter type : IR::Type?
         # The default value, which may bind further locals before the body runs.
         getter default : Node?
+        # How a caller passes it: `:required` and `:optional` bind by position,
+        # `:keyword` binds by name, so a declared signature has to agree.
+        getter kind : Symbol
 
         def initialize(
           @name : String,
           @type : IR::Type?,
           span : IR::SourceSpan? = nil,
           @default : Node? = nil,
+          @kind : Symbol = :required,
         )
           super(span)
+        end
+
+        def keyword? : Bool
+          @kind == :keyword
         end
       end
 

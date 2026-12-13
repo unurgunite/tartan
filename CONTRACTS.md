@@ -125,6 +125,12 @@ it. A declined signature is reported as unused, so nothing is dropped quietly.
 
 The signature must also agree with the source on how many parameters there are. A stale signature with the wrong
 count is a cutoff naming both numbers, because binding it would line the declared list up against the wrong locals.
+
+Parameters are bound the way they are passed: a positional one by its place in the declared list, a keyword one by the
+name it is written with. The document's order therefore does not decide a keyword parameter's type — its name does, and
+a keyword the document does not name stays `Top`. A signature that lists a parameter as positional where the source
+writes it as a keyword (or the other way round) describes a different method, so it is declined and the method becomes
+a cutoff rather than taking a type the caller never passes.
 `--declarations` is accepted by `tartan ir`, `tartan verify` and `tartan coverage`.
 
 Declarations are matched against the source, so a stale file is not an error: a signature for a method the class does
