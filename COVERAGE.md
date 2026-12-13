@@ -22,6 +22,10 @@ A method whose inputs did not change does not need Lean again. The key covers th
 pinned toolchain and the digest of the formal core, so a changed contract, signature or core lemma is a miss and a
 stale verdict is impossible. A hit returns the stored report, which is byte-identical to what the run would print.
 
+A run that could not reach Lean at all — a checkout without a built `lean/.lake`, a lake that failed to load, a
+missing olean — keeps nothing. The key cannot see whether the libraries are built, so a stored failure would be served
+until someone deleted the directory; the report says `tartan.toolchain_error` instead and the next run asks again.
+
 A file whose methods are all cached needs no Lean at all. Over docscribe's 76 library files a first run takes about
 20 seconds and the second about 0.2; the corpus gate goes from 2.4 seconds to 0.01. The cost is disk: one small JSON
 file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
