@@ -750,6 +750,40 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.body.static_type.should eq(int_type)
   end
 
+  # A promise answers for the value the method returns, not for a step towards
+  # it.  Assuming the promise on an intermediate call states something false
+  # about the callee and names a receiver that cannot exist.
+  it "does not let the promise type a call that is not the body" do
+    source = "class Calc\n  def check(value)\n    value.frobnicate\n    true\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String", "kind": "required"}],
+       "return_type": "Bool"}
+      JSON
+    result = translate_declared(source, entries)
+    method = result.methods.first
+
+    method.hypotheses.should be_empty
+    result.cutoffs.map(&.message).should eq(["cannot determine the return type of frobnicate"])
+    method.body.static_type.should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
+  # The body's own call is where the promise applies: the proof has to reach the
+  # declared type and nothing in the file says what the call returns.
+  it "assumes the promise for the call the body is" do
+    source = "class Calc\n  def check(value)\n    value.frobnicate\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String", "kind": "required"}],
+       "return_type": "Bool"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+
+    method.hypotheses.map(&.lean_prop)
+      .should eq([%(Tartan.CallTyping "String#frobnicate" (Tartan.Ty.boolTy))])
+    method.body.as(Tartan::IR::Call).static_type.should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
   it "keeps a branch whose condition is neither is_a? nor nil?" do
     source = %(class Calc\n  def sign(value)\n    if value > 0\n      1\n    else\n      "neg"\n    end\n  end\nend)
     entries = <<-JSON
