@@ -67,7 +67,9 @@ file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
 
 `summary` fields are always present in that order. `methods` is sorted by `(file, symbol)`, and `symbol` carries the
 owner (`A#label` for an instance method, `A.label` for a class method, the bare name at the top level), so two classes
-that define the same method name stay apart.
+that define the same method name stay apart. A cutoff names the method it happened in, in the same spelling, and a
+method appears once however the run reached it: Lean proves the type a method carries without looking at its body, so a
+proof and a cutoff recorded inside the same body are two facts about one method, and the entry keeps the proof.
 
 | Field | Meaning |
 | --- | --- |
@@ -140,16 +142,17 @@ be cut off, it may not be refuted.
 
 ## What the numbers look like on real code
 
-Over docscribe's `lib/` (76 files, Ruby) the run reports 2,515 entries: 231 proven, 12 conditional, 0 refuted, 1,395
-`cutoff.missing_contract`, 677 `cutoff.dynamic_dispatch`, 200 `cutoff.unsupported_syntax`, and `proven_ratio` 0.0918.
-The rate is low because Ruby writes down almost no types: a method whose goal is `Top` proves nothing and is counted as
-`cutoff.missing_contract`, so the ratio measures how many methods carry a type an obligation can be built on, not how
-much of the code was read.
+Over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 275 proven, 27 conditional, 0 refuted, 372
+`cutoff.missing_contract`, 578 `cutoff.dynamic_dispatch`, 126 `cutoff.unsupported_syntax`, `proven_ratio` 0.1994 and
+`effective_proven_ratio` 0.219. The rate is low because Ruby writes down almost no types: a method whose goal is `Top`
+proves nothing and is counted as `cutoff.missing_contract`, so the ratio measures how many methods carry a type an
+obligation can be built on, not how much of the code was read.
 
-The other applications measured the same way sit between 0.02 and 0.09. Most of the missing coverage is one cause —
-the value a body calls has no type the file states — which is what an imported signature document is for. The number
-worth watching between releases is `proven` plus `conditional`, not `total_methods`: a rising method count with a flat
-proven count means more code was reached and nothing more was proved.
+Most of the missing coverage is one cause — the value a body calls has no type the file states — which is what an
+imported signature document is for. The number worth watching between releases is `proven` plus `conditional`, not
+`total_methods`: a rising method count with a flat proven count means more code was reached and nothing more was
+proved. Compare a project against its own baseline rather than against another release: before v0.1.10 the denominator
+counted diagnostics, so every ratio from an earlier release is lower for the same code.
 
 ## Exit codes
 

@@ -165,7 +165,8 @@ module Tartan
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
           translator.used_declaration
         rescue ex : Unsupported
-          cutoffs << IR::CutoffEvent.new(ex.reason, node.name, ex.detail, ex.span || node.span)
+          symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
+          cutoffs << IR::CutoffEvent.new(ex.reason, symbol, ex.detail, ex.span || node.span)
           nil
         end
 
