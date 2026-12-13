@@ -246,6 +246,28 @@ describe "tartan cert" do
     error.should contain("unknown option --bogus")
   end
 
+  # `tartan ir FILE` prints a list of every method in the file, and a
+  # certificate covers one.  Reading the list as a method used to crash with a
+  # JSON type error instead of saying what to do.
+  it "refuses a payload that holds several methods" do
+    with_cert_dir do |dir|
+      path = File.join(dir, "methods.json")
+      method = Tartan::IR::Method.new(
+        "counter",
+        [] of Tartan::IR::Parameter,
+        Tartan::IR::Type::IntTy.new,
+        Tartan::IR::Literal.new(1),
+      )
+      File.write(path, "[#{Tartan::IR::Serializer.dump_method(method)},#{Tartan::IR::Serializer.dump_method(method)}]")
+
+      code, _output, error = run_cert_cli([path, "--cert-dir", File.join(dir, "certs")])
+
+      code.should eq(2)
+      error.should contain("the payload holds 2 methods")
+      error.should contain("a certificate covers one")
+    end
+  end
+
   it "reports an unsupported subtyping before looking for a toolchain" do
     with_cert_dir do |dir|
       declared = Tartan::IR::Type::Nominal.new("Foo", [] of Tartan::IR::Type)
