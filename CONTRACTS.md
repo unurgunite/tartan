@@ -134,7 +134,8 @@ your-rbs-producer lib/ | tartan verify lib/foo.rb --declarations -
 
 The result type is a small language, not a general expression:
 
-- Primitives: `Int`, `Float`, `String`, `Bool`, `Symbol`, `Nil`, plus the spellings `bool` and `nil`.
+- Primitives: `Int`, `Float`, `String`, `Bool`, `Symbol`, `Nil`, plus the spellings `bool` and `nil`, and the ones an
+  RBS or Sorbet document uses: `Integer` for `Int` and `Boolean` for `Bool`.
 - Unions joined with `|`, for example `String | Nil`.
 - A nilable suffix, so `String?` is `String | Nil`.
 - Generics written with parentheses, for example `Array(Int)`.
