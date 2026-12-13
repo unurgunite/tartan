@@ -8,6 +8,69 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.10] — 2026-12-13
+
+This release adds no mapping. It makes the numbers true. Every count, verdict and premise this tool reported before it
+was measured against a denominator that counted diagnostics, a cache that remembered a broken toolchain as if the
+program were broken, and a premise that restated the goal it was meant to discharge. No proof was invented here; proofs
+that already held simply stopped being hidden behind those three.
+
+### Added
+
+- An imported document may spell the Ruby types: `Integer` reads as `Int` and `Boolean` as `Bool`. An unknown name still
+  becomes a nominal type, which is how a typo surfaces as a type nothing can satisfy — so the spellings a producer
+  actually emits have to be known, and `Integer` was not.
+- The Ruby manifest answers for `Array#any?`, `Array#include?` and `String#match?`. It used to carry the Crystal
+  spellings of the same predicates — `includes?`, `starts_with?` — which no Ruby file calls, so the methods Ruby does call
+  had no entry. On the audited project those three were 8 of the 16 call premises and are now answered: proven 328 → 354,
+  open premises 60 → 52. Each entry is an axiom in the trusted base, so the three are the ones a premise asked for and
+  not a sweep of the predicate family.
+- `tartan verify` on a source file reports every method. An obligation the emitter cannot write a proof for used to end
+  the run at that method, so a file whose first method hit one reported a single verdict and the rest were never looked
+  at.
+
+### Changed
+
+- A coverage report counts each method once. The report held a diagnostic entry per event as well as a method entry, and
+  the two named the same method differently — a cutoff event carried the bare name, a method entry the owner-qualified
+  one — so `total_methods` was nearly twice the number of methods. The denominator is the number of methods again.
+- A premise answers only for the call the body itself is. The frontend used to fill an unresolved call's type with the
+  enclosing method's declared return, which made the premise name a receiver the callee never had (`Bool#strip` for a
+  `Bool`-returning method) and restated the goal: 658 of 675 comparable premises on the audited project. A step towards
+  the goal is now a cutoff, which is what the file actually supports.
+- Cutoffs from `tartan verify` go to the error stream with the command as their label. They were on the output stream,
+  where a `--format json` run had `tartan ir:` lines in the middle of its JSONL.
+
+### Fixed
+
+- The proof cache stores no verdict that a broken toolchain produced, and its schema moved to 2, so entries already
+  poisoned are not read either. The cache key hashes the toolchain and the formal core but cannot see whether the
+  libraries behind them are built, so a run that never reached Lean — a missing `lean/.lake`, a module that would not
+  load, an absent `.olean` — wrote verdicts that a later, healthy run then replayed. The symptom was a release looking
+  like it had lost its proofs: 2,574 entries, zero proven, in a quarter of a second.
+
+### Limitations
+
+- A premise still assumes the declared return for the call the method's body itself is: a method whose body is one call
+  is answered for rather than proved. That is a bidirectional check, not a proof of the callee, and it stays until
+  contracts supply one.
+- Imported declarations raise proofs but do not by themselves discharge premises: the call premises they open name
+  callees (256 distinct on the audited project) and the core manifest in `contracts/ruby/core.json` holds 66 entries,
+  none of them covering those callees. Closing that gap is the next release, not this one.
+- `Integer` and `Boolean` change no verdict on the audited project today, because the declarations' integer returns are
+  not reached by the goals that matter. It is here so that a wrong type cannot surface later as a false refutation: an
+  unknown spelling is a nominal, and a nominal is a type no body can satisfy.
+
+### Measured
+
+On the audited project (`docscribe`, 1,379 methods) the report no longer counts diagnostics: 275 proven, 27 conditional,
+`proven_ratio` 0.1994 and effective 0.219, where the same run used to report 2,574 entries and 0.1068. With the
+project's `sig/` declarations the premise fix turns 270 → 328 proven, `proven_ratio` 0.2088 → 0.2379, effective 0.2088
+→ 0.2495, and open premises 1,070 → 77; the per-method census over the same 1,251 methods agrees (proven 270 → 328, cutoffs
+963 → 907, `tautological_premises` 203 → 15). The gated standard library is unchanged at 1,057 methods and 1,315
+cutoffs, because this release translates nothing new: the gem corpus over 21,241 files is likewise unchanged at 134,725
+methods and 143,524 cutoffs.
+
 ## [0.1.9] — 2026-12-13
 
 This release is not about the lines the frontend types correctly but about the lines it used to give up on: an
