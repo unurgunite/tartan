@@ -110,6 +110,14 @@ describe Tartan::Contracts::TypeParser do
     Tartan::Contracts::TypeParser.parse("nil").should eq(Tartan::IR::Type::NilTy.new)
   end
 
+  # RBS and Sorbet spell the primitives `Integer` and `Boolean`, and a name the
+  # language does not know silently becomes a nominal type nobody's body can
+  # satisfy.  A producer of either document should not have to rename them.
+  it "reads the spellings a foreign document uses" do
+    Tartan::Contracts::TypeParser.parse("Integer").should eq(Tartan::IR::Type::IntTy.new)
+    Tartan::Contracts::TypeParser.parse("Boolean").should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
   it "makes a nilable type a union with nil" do
     Tartan::Contracts::TypeParser.parse("String?").should eq(
       Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]).normalize
