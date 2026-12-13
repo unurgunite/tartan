@@ -8,7 +8,63 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [0.1.8] — unreleased
+## [0.1.9] — 2026-12-13
+
+This release is not about the lines the frontend types correctly but about the lines it used to give up on: an
+`alias`, a global variable, a `defined?`, a multiple assignment, a `||=`. Each is a line any reader of Ruby knows what
+it means, and each used to turn the whole method into a cutoff.
+
+### Added
+
+- A method alias is a second name for the body it copies. `alias new old` records no method; a call to `new` resolves to
+  `old` and answers with `old`'s declared signature when the file declares one, and with the type inferred from its body
+  otherwise. An alias inside `class << self` names a class method. A later `def` of the same name takes the name back,
+  because Ruby copies the body at the alias; a chain of aliases that loops answers `Top` instead of spinning.
+- Global variables are typed. `GlobalRead` and `GlobalWrite` mirror the instance-variable expressions: a write records
+  its value's type for the rest of the method, a read of a slot this method never wrote is `Top`, and a call that is not
+  pure forgets every slot. `alias $new $old` reads and writes one slot.
+- `defined?(expr)` is `String` or `Nil`. Ruby does not evaluate the argument, so TARTAN does not translate it either: an
+  unsupported construct inside it cannot fail the method it sits in.
+- A multiple assignment binds each name to a part of one value, so `a, b = 1, 2` leaves both names `Integer`. The parts
+  are not tracked positionally, so `x, y = 1, "two"` leaves both names `Integer | String`: that is what could be in the
+  name, and no tuple type is invented to say which part went where.
+- The assignment operators are a read and a write. `@x ||= v` and `@x &&= v` write the union of what the slot held and
+  what was assigned, so a read afterwards is right whether or not the right side ran. `@x += v` is the call `@x + v`
+  would have been, typed through the operator's contract; an operator with no contract leaves the slot with what it
+  held. All three cover a local, an ivar and a global.
+
+### Changed
+
+- `Phi` normalizes the union it builds. A phi of `Nil` and `Top` used to order the union as it was written rather than
+  canonically, which is the kind of difference a cache key must not have.
+- A method that aliases, reads a global or uses an assignment operator now has a different IR payload, so its cached
+  proof is a miss once and is proved again.
+
+### Fixed
+
+- File-level cutoffs on the gated standard-library corpus fall from 176 to 22: what is left there is a constant path
+  assignment, a class variable, `class << object`, `x[i] ||= v`, a shareable constant, a splatted multiple assignment
+  and an `until`.
+
+### Limitations
+
+- A global a method never writes is `Top`, exactly as an ivar it never writes. Globals written in another file are
+  outside the model, which is why a file cannot be judged alone when it reads one.
+- The model stays single-threaded: two threads writing one global are one writer here.
+- A multiple assignment with a splat, a nested group or an attribute write on the left is a cutoff, as are the index,
+  constant, call and class-variable forms of the assignment operators.
+- `defined?` answers `String | Nil` rather than the exact string, because the IR has no literal-string type.
+- Still outside the subset: splat arguments, `yield`, `while`/`next`, `super` without arguments, class variables,
+  `class << object`, constant path assignment and regular-expression back-references.
+- No standard-library file translates fully yet. The closest are `openssl.rb` (one missing contract), `find.rb` (a
+  splat and a `throw`) and `rdoc.rb` (a `gem` call and `expand_path`).
+
+### Measured
+
+On the 57 gated files of `lib/ruby/3.4.0`, counted with `tartan ir`: 918 → 1,057 methods reach the IR and cutoffs fall
+from 1,460 to 1,315. Over 21,241 gem library files: 95,910 → 134,725 methods, cutoffs 149,188 → 143,524.
+
+## [0.1.8] — 2026-12-12
 
 This release is about what the types already know. A collection's literal carries its element type, so calls on it
 answer from that instead of asking for a contract; and a verification whose inputs did not change no longer starts a
