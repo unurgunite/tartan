@@ -476,7 +476,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   with three additions: a collection literal keeps its element type, a call through the contract set keeps its declared
   return type, and a constant whose initializer reads another constant is typed after it, so `FIRST = SECOND` resolves
   whatever order the two are written in. A cycle resolves to nothing, so it stays `Top`. A constant assigned twice, or
-  not at all, stays `Top` as well.
+  not at all, stays `Top` as well. Two constants make no premise at all: one the initializer leaves `Top`, because the
+  premise would say only that it holds something, and one built by `Struct.new`, `Class.new` or `Module.new`, because
+  the value is the class the constant names — `Row = Struct.new(:total)` types `Row` as the class `Row`, and `Row.new`
+  is an instance of it.
 - Calls whose receiver type resolves through the primitive contract set.
 - Blocks. The body is translated rather than skipped, with the parameters bound from the receiver: `[1, 2].each { |x|
   x + 1 }` knows `x` is an `Int`, `{a: 1}.each { |k, v| v }` knows the value is one, and `"ab".each_char { |c| c }`

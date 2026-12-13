@@ -589,7 +589,9 @@ module Tartan
       result = translate_file(input)
       report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan premises")
       if result.premises.empty?
-        output.puts "tartan premises: no open premises in #{input}"
+        # An empty answer is still an answer: a consumer reading the JSON stream
+        # must not have to parse prose to learn there was nothing to check.
+        output.puts(format == "json" ? premises_json_empty(input) : "tartan premises: no open premises in #{input}")
         return EXIT_OK
       end
 
@@ -625,6 +627,10 @@ module Tartan
         io << report.checks.size << " premises: "
         io << counts.map { |token, count| "#{count} #{token}" }.join(", ")
       end
+    end
+
+    private def self.premises_json_empty(input : String) : String
+      %({"file":#{input.inspect},"violated":0,"premises":[]})
     end
 
     private def self.premises_json(input : String, report : Premises::Runner::Report) : String
