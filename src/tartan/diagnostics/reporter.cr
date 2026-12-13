@@ -12,6 +12,10 @@ module Tartan
       extend self
 
       def diagnostics_for(result : LeanResult, method : IR::Method, generated_path : String) : Array(Diagnostic)
+        # Lean never looked at the module: a missing olean, a lake that failed to
+        # load, a file the toolchain could not find.  That is not a message about
+        # the method, so it does not get a message code about the method.
+        return [generic(result, method, generated_path)] if toolchain_failure?(result.combined)
         messages = merge_duplicates(LeanOutput.parse(result.combined))
         return [generic(result, method, generated_path)] if messages.empty?
         return messages.map { |message| from_lean(message, method, generated_path) } unless method.span
