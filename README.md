@@ -457,8 +457,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   anything does not take its own type for a name it defines, and the call stays a cutoff instead of naming a method
   Ruby would not call.
 - Attribute readers. `attr_reader :name` creates a method the tree does not contain, so a call to it is answered from
-  the instance variable of that name when every literal assignment to it in the file agrees on a type. `attr_writer`
-  and `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
+  the instance variable of that name when every literal or collection assignment to it in the file agrees on a type.
+  `@items = []` therefore answers `Array`, which is what makes the common `initialize`-builds-the-field shape readable.
+  A field built by any other call stays unanswered, because the call's type would be a guess. `attr_writer` and
+  `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
   answered this way.
 - Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
   class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still

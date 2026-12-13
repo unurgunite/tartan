@@ -239,13 +239,14 @@ module Tartan
           ivars_of(node.body, scope)
         end
 
-        # Only a literal assignment is read: a value built by a call would need
-        # the call's type, and answering an accessor with a guess is worse than
-        # leaving the call a cutoff.
+        # A literal and a constructed object are read, because both carry their
+        # own type.  A value built by any other call would need the call's type,
+        # and answering an accessor with a guess is worse than leaving the call
+        # a cutoff.
         private def ivars_of(node : Node?, owner : String) : Nil
           case node
           when Nil           then nil
-          when IvarWriteNode then literal_ivar(node, owner)
+          when IvarWriteNode then assigned_ivar(node, owner)
           when SeqNode       then node.nodes.each { |child| ivars_of(child, owner) }
           when IfNode        then branches_of(node, owner)
           when CaseNode      then node.whens.each { |arm| ivars_of(arm.body, owner) }
@@ -254,10 +255,13 @@ module Tartan
           end
         end
 
-        private def literal_ivar(node : IvarWriteNode, owner : String) : Nil
-          value = node.value
-          return unless value.is_a?(LitNode)
-          remember_ivar(owner, node.name, IR::Literal.new(value.value).static_type.normalize)
+        private def assigned_ivar(node : IvarWriteNode, owner : String) : Nil
+          case value = node.value
+          when LitNode
+            remember_ivar(owner, node.name, IR::Literal.new(value.value).static_type.normalize)
+          when ConstructNode
+            remember_ivar(owner, node.name, value.type.normalize)
+          end
         end
 
         private def branches_of(node : IfNode, owner : String) : Nil
