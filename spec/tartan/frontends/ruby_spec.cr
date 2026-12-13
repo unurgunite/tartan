@@ -614,7 +614,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     make = result.methods.find! { |candidate| candidate.name == "make" }
 
     make.return_type.should eq(top_type)
-    result.cutoffs.map(&.symbol).should contain("make")
+    result.cutoffs.map(&.symbol).should contain("User.make")
   end
 
   it "follows a module into the modules it includes" do
@@ -699,7 +699,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     # Ruby calls the prepended module's method here; answering with the class's
     # own String would happen to agree, so the type is left unknown instead.
     call_it.return_type.should eq(top_type)
-    result.cutoffs.map(&.symbol).should contain("call_it")
+    result.cutoffs.map(&.symbol).should contain("User#call_it")
   end
 
   it "answers an attribute reader from the instance variable it reads" do
@@ -722,7 +722,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     result = translate_source(source)
 
     result.methods.find! { |candidate| candidate.name == "show" }.return_type.should eq(top_type)
-    result.cutoffs.map(&.symbol).should contain("show")
+    result.cutoffs.map(&.symbol).should contain("Calc#show")
   end
 
   it "prefers an imported signature over the callee's body type" do

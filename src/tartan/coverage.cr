@@ -40,6 +40,20 @@ module Tartan
         {@file, @symbol}
       end
 
+      def cutoff? : Bool
+        @verdict == "cutoff"
+      end
+
+      # The same verdict with the premise count the merge settled on, and a
+      # reason only where a cutoff can carry one.
+      def reasoned(hypotheses : Int32) : Entry
+        with_reason(cutoff? ? @cutoff_reason : nil, hypotheses)
+      end
+
+      def with_reason(reason : String?, hypotheses : Int32) : Entry
+        Entry.new(@file, @symbol, @verdict, hypotheses, reason)
+      end
+
       # Confidence order used by the diff: proven > conditional > cutoff >
       # refuted.  A lower rank than the baseline is a regression.
       def rank : Int32
@@ -50,6 +64,35 @@ module Tartan
         when "refuted"     then 0
         else                    -1
         end
+      end
+
+      # Reasons that only say a proof was not reached.  A method can carry both
+      # one of them and a reason that names the construct it stopped at, and the
+      # second is what a reader can act on.
+      FALLBACK_REASONS = {
+        IR::CutoffReason::SearchLimitExceeded.to_token,
+        IR::CutoffReason::MissingContract.to_token,
+      }
+
+      # One run can report a method twice: Lean gave it a verdict, and the
+      # frontend recorded a cutoff inside its body.  Those are two axes about one
+      # method, so they collapse into one entry.
+      #
+      # A cutoff is the absence of a verdict, not a worse one: it says the body
+      # was only partly read, while `proven` says the type the method carries was
+      # proved, and Lean proves the type without looking at the body.  So a proof
+      # stands and the entry keeps it.  When neither side has a proof, the reason
+      # that names the construct is the one kept.
+      def self.merge(one : Entry, other : Entry) : Entry
+        hypotheses = one.unproven_hypotheses > other.unproven_hypotheses ? one.unproven_hypotheses : other.unproven_hypotheses
+        # Two proofs for one method: keep the weaker claim.
+        return (one.rank <= other.rank ? one : other).reasoned(hypotheses) unless one.cutoff? || other.cutoff?
+        proof = one.cutoff? ? other : one
+        return proof.reasoned(hypotheses) unless proof.cutoff?
+        reason = [one.cutoff_reason, other.cutoff_reason].compact.min_by? do |candidate|
+          {FALLBACK_REASONS.includes?(candidate) ? 1 : 0, candidate}
+        end
+        proof.with_reason(reason, hypotheses)
       end
 
       def to_json(json : JSON::Builder) : Nil
@@ -186,12 +229,25 @@ module Tartan
         @events : Array(IR::CutoffEvent) = [] of IR::CutoffEvent,
         @file_events : Array(IR::CutoffEvent) = [] of IR::CutoffEvent,
       )
-        @methods = entries.sort_by(&.key)
+        @methods = one_per_method(entries).sort_by(&.key)
         @summary = Summary.build(@methods)
       end
 
       def self.build(entries : Array(Entry)) : Report
         new(entries)
+      end
+
+      # One entry per method, whatever a run happened to report: a method can
+      # arrive once from a Lean run and once from the cutoff the frontend
+      # recorded inside it, and counting both would make `total_methods` a count
+      # of diagnostics.
+      private def one_per_method(entries : Array(Entry)) : Array(Entry)
+        merged = {} of Tuple(String, String) => Entry
+        entries.each do |entry|
+          existing = merged[entry.key]?
+          merged[entry.key] = existing ? Entry.merge(existing, entry) : entry
+        end
+        merged.values
       end
 
       def total_methods : Int32
