@@ -28,6 +28,19 @@ that already held simply stopped being hidden behind those three.
 - `tartan verify` on a source file reports every method. An obligation the emitter cannot write a proof for used to end
   the run at that method, so a file whose first method hit one reported a single verdict and the rest were never looked
   at.
+- A contract table is the one its own runtime answers. Both tables were checked entry by entry against Ruby and Crystal:
+  every method called on a sample receiver of the declared type, `responds_to?` asked first so a missing method is not
+  mistaken for a wrong one, and the result compared with the declared type. Ruby's table lost the Crystal spellings
+  (`String#includes?`, `starts_with?`, `ends_with?`, `Int#//`, `Float#//`) and gained `include?`, `start_with?`,
+  `end_with?`; Crystal's gained `Hash#has_key?` (it has no `key?`) and corrects `Int#/` to a `Float`. A contract that
+  names a method the runtime does not have is dead weight, and one that declares the wrong type is a false claim.
+- A certificate records the contract table of the language the payload came from. `tartan cert` wrote the Crystal
+  table's digest into every certificate, Ruby ones included, so the adapter string and the digest were provenance of the
+  wrong table. The language comes from the payload's source extension, or from the provider of a premise.
+- A constant built by `Struct.new`, `Class.new` or `Module.new` is typed as the class the constant names. It used to be
+  an instance of `Struct`, which Ruby contradicts: the value is the class, and a read inside a method carried the false
+  premise `ConstantValue ... (nominal Struct)`. A constant the initializer leaves `Top` makes no premise at all, and
+  `tartan premises --format json` answers an empty report instead of a line of prose.
 
 ### Changed
 
@@ -43,6 +56,11 @@ that already held simply stopped being hidden behind those three.
 
 ### Fixed
 
+- A declaration without a body is no longer verified as a body. `def crystal_type_id : Int32` inside `struct Object`
+  is implemented by the compiler; reading the empty body as `nil` refuted the declaration against its own return type.
+  Nineteen declarations in the Crystal standard library were reported as `tartan.refuted_obligation`. They are now a
+  cutoff, and `def reset : Nil; end` stays a body of `Nil`. This is a Crystal-only rule: an empty Ruby method really
+  does return `nil`.
 - The proof cache stores no verdict that a broken toolchain produced, and its schema moved to 2, so entries already
   poisoned are not read either. The cache key hashes the toolchain and the formal core but cannot see whether the
   libraries behind them are built, so a run that never reached Lean — a missing `lean/.lake`, a module that would not
@@ -55,8 +73,10 @@ that already held simply stopped being hidden behind those three.
   is answered for rather than proved. That is a bidirectional check, not a proof of the callee, and it stays until
   contracts supply one.
 - Imported declarations raise proofs but do not by themselves discharge premises: the call premises they open name
-  callees (256 distinct on the audited project) and the core manifest in `contracts/ruby/core.json` holds 66 entries,
+  callees (256 distinct on the audited project) and both core manifests hold claims about the primitive receivers only,
   none of them covering those callees. Closing that gap is the next release, not this one.
+- A constant that holds a class makes no claim, because the type language has no name for a class object. A method that
+  answers with such a constant is a cutoff rather than a theorem about `Struct`.
 - `Integer` and `Boolean` change no verdict on the audited project today, because the declarations' integer returns are
   not reached by the goals that matter. It is here so that a wrong type cannot surface later as a false refutation: an
   unknown spelling is a nominal, and a nominal is a type no body can satisfy.
@@ -69,7 +89,18 @@ project's `sig/` declarations the premise fix turns 270 → 328 proven, `proven_
 → 0.2495, and open premises 1,070 → 77; the per-method census over the same 1,251 methods agrees (proven 270 → 328, cutoffs
 963 → 907, `tautological_premises` 203 → 15). The gated standard library is unchanged at 1,057 methods and 1,315
 cutoffs, because this release translates nothing new: the gem corpus over 21,241 files is likewise unchanged at 134,725
-methods and 143,524 cutoffs.
+methods and 143,438 cutoffs.
+
+The later changes in this release move those numbers again, without a declaration document this time: 305 proven and 10
+conditional of the 1,379 methods, 18 open premises, `proven_ratio` 0.2212 and effective 0.2284. The contract-table audit
+is what moves them — Ruby's `include?`, `start_with?` and `end_with?` now answer, and `ceil`/`floor` answer `Integer`.
+
+The later changes in this release move the same project again. Auditing the two contract tables takes the per-method
+census over the 1,251 translated methods to 366 proven (from 328 at the premise fix), 9 conditional, 876 cutoffs and 23
+open premises — down from 1,070 before the premise fix. `tartan premises` over the project's 76 library files finds no
+violated constant premise, where the `Struct` typing produced 10. The Crystal standard library, 2,200 files, translates
+1,308 methods with 21,125 cutoffs and refutes nothing, where the body-less declarations produced 19 refutations; its
+cutoffs are frontend gaps (`VisibilityModifier` 2,803, `Require` 2,285, `LibDef` 1,342), not contract gaps.
 
 ## [0.1.9] — 2026-12-13
 
