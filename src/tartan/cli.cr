@@ -461,7 +461,8 @@ module Tartan
 
     private def self.write_cert(path : String, options : CertOptions, output : IO, error : IO, input_io : IO) : Int32
       payload = read_payload(path, input_io)
-      method = IR::Serializer.load_method(payload)
+      method = cert_method(payload, error)
+      return EXIT_ERROR unless method
       # Emission runs first so an emitter limit is reported on machines that do
       # not have Lean installed.
       lean, refute = emit_for_cert(method)
@@ -478,6 +479,24 @@ module Tartan
       dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
       print_certificate(report, bundle, dir, output)
       report.exit_code
+    end
+
+    # `tartan ir FILE` prints a list of methods.  A certificate covers one of
+    # them, and choosing one for the caller would certify a method it did not
+    # name, so the list is refused rather than read as a method.
+    private def self.cert_method(payload : String, error : IO) : IR::Method?
+      document = begin
+        JSON.parse(payload)
+      rescue JSON::ParseException
+        cert_error(error, "cannot parse the method payload")
+        return
+      end
+      if list = document.as_a?
+        count = list.size
+        cert_error(error, "the payload holds #{count} method#{count == 1 ? "" : "s"}; a certificate covers one")
+        return
+      end
+      IR::Serializer.load_method(payload)
     end
 
     # A pair the emitter cannot prove is either a refutation or an execution
