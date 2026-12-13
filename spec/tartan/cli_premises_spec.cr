@@ -69,6 +69,17 @@ describe "tartan premises" do
     end
   end
 
+  # A consumer reading the JSON stream should not have to parse prose to learn
+  # there was nothing to check.
+  it "answers an empty JSON report when there is nothing to check" do
+    with_premises_source("class Calc\n  def max\n    1\n  end\nend") do |path|
+      code, output, _error = run_premises_cli([path, "--format", "json"])
+
+      code.should eq(0)
+      JSON.parse(output).should eq(JSON.parse(%({"file":#{path.inspect},"violated":0,"premises":[]})))
+    end
+  end
+
   it "refuses an unknown format" do
     with_premises_source(PREMISES_CONSTANT_SOURCE) do |path|
       code, _output, error = run_premises_cli([path, "--format", "yaml"])
