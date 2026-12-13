@@ -55,7 +55,7 @@ module Tartan
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).
         private def start(node : DefNode, owner : String?) : Nil
-          @symbol = node.name
+          @symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           @owner = owner
           @class_method = node.class_method?
           @declaration = bindable_declaration(owner, node)
