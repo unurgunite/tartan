@@ -453,9 +453,9 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   call the class does not define itself is answered from the modules it mixed in, following a module into the modules
   it includes and taking the first definition along that chain, which is the order Ruby searches. The class's own
   definition always wins; a module named by its path (`include Deep::Inner`) is found like any other. `prepend` is the
-  exception that cannot be answered: a prepended module comes before the class's own method, so a class that prepends
-  anything does not take its own type for a name it defines, and the call stays a cutoff instead of naming a method
-  Ruby would not call.
+  exception that cannot be answered: a prepended module comes before the class's own method, so when the prepended
+  module defines the name the call stays a cutoff instead of naming a method Ruby would not call. A prepended module
+  that does not define the name takes nothing away, and the class's own answer stands.
 - Attribute readers. `attr_reader :name` creates a method the tree does not contain, so a call to it is answered from
   the instance variable of that name when every literal assignment to it in the file agrees on a type. `attr_writer`
   and `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not

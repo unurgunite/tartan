@@ -767,6 +767,14 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.map(&.symbol).should contain("User#call_it")
   end
 
+  it "answers a call the prepended module does not define" do
+    source = "module Logging\n  def log\n    1\n  end\nend\n\nclass User\n  prepend Logging\n\n  def greet\n    'own'\n  end\n\n  def call_it\n    greet\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |candidate| candidate.name == "call_it" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
+  end
+
   it "answers an attribute reader from the instance variable it reads" do
     source = "class Calc\n  attr_reader :name\n\n  def initialize\n    @name = 'x'\n  end\n\n  def show\n    name\n  end\nend"
     result = translate_source(source)
