@@ -299,11 +299,19 @@ module Tartan
           end
         end
 
-        # A constant named by its path is an object of some class the file does
-        # not describe, so its type is that class.  Nothing is claimed about its
-        # value: this is what the name says.
+        # A constant named by its path is typed by its single assignment in the
+        # file when there is one.  Otherwise it is an object of some class the
+        # file does not describe, so its type is that class: nothing is claimed
+        # about its value, only about what the name says.
         private def translate_constant_path(node : ConstantPathNode) : IR::Expr
-          IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
+          type = @constants[node.path]?
+          # A path the file assigns to something it cannot type still names a
+          # class: what is known is what the name says, not what it holds.
+          if type.nil? || type.normalize.is_a?(IR::Type::Top)
+            return IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
+          end
+          premise(type, node.path)
+          IR::ConstantRead.new(node.path, type.normalize).with_span(node.span)
         end
 
         private def unsupported_expression(node : Node) : Unsupported

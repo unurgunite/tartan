@@ -384,6 +384,34 @@ describe Tartan::Frontends::Ruby::Frontend do
       .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))])
   end
 
+  it "types a constant assigned by its path" do
+    source = <<-RUBY
+      class Config
+        MAX = 10
+        LIMIT = Config::MAX * 2
+      end
+
+      class Uses
+        def limit
+          Config::LIMIT
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    limit = result.methods.find! { |method| method.name == "limit" }
+
+    limit.return_type.should eq(int_type)
+    limit.hypotheses.map(&.symbol).should eq(["Config::LIMIT"])
+    result.cutoffs.should be_empty
+  end
+
+  it "keeps a constant path it has no assignment for" do
+    method = single_method("def pi\n  Math::PI\nend")
+
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Math::PI"))
+    method.hypotheses.should be_empty
+  end
+
   it "types a constant from another constant whatever the order" do
     source = <<-RUBY
       class Chain
