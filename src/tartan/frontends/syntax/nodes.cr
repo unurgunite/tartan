@@ -230,6 +230,9 @@ module Tartan
         # Which arguments determine the element type: every part of a list, only
         # the values of a hash.  Empty when the type has no parameter.
         getter element_indexes : Array(Int32)
+        # Which arguments determine the key type of a hash.  Empty for anything
+        # that has no keys to describe.
+        getter key_indexes : Array(Int32)
 
         def initialize(
           @name : String,
@@ -237,6 +240,7 @@ module Tartan
           @type : IR::Type,
           span : IR::SourceSpan? = nil,
           @element_indexes : Array(Int32) = [] of Int32,
+          @key_indexes : Array(Int32) = [] of Int32,
         )
           super(span)
         end

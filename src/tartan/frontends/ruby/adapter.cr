@@ -147,7 +147,8 @@ module Tartan
         ) : Syntax::Node
           parts = collection_parts(node)
           indexes = element_indexes(node, parts.size)
-          construct(name, IR::Type::Nominal.new(name), span, parts, indexes)
+          keys = key_indexes(node, parts.size)
+          construct(name, IR::Type::Nominal.new(name), span, parts, indexes, keys)
         end
 
         # A list has one element type for all its parts.  A hash is a flat list of
@@ -156,6 +157,12 @@ module Tartan
           return (0...size).to_a if node.name == "ArrayNode"
           return [] of Int32 unless node.name == "HashNode" || node.name == "KeywordHashNode"
           (0...size).select(&.odd?)
+        end
+
+        # The other half of the same list: which parts of a hash are its keys.
+        private def key_indexes(node : Serializer::Node, size : Int32) : Array(Int32)
+          return [] of Int32 unless node.name == "HashNode" || node.name == "KeywordHashNode"
+          (0...size).select(&.even?)
         end
 
         private def collection_parts(node : Serializer::Node) : Array(Serializer::Node)
@@ -182,8 +189,9 @@ module Tartan
           span : IR::SourceSpan?,
           parts : Array(Serializer::Node) = [] of Serializer::Node,
           indexes : Array(Int32) = [] of Int32,
+          keys : Array(Int32) = [] of Int32,
         ) : Syntax::Node
-          Syntax::ConstructNode.new(name, parts.map { |part| convert(part) }, type, span, indexes)
+          Syntax::ConstructNode.new(name, parts.map { |part| convert(part) }, type, span, indexes, keys)
         end
 
         # `case x when ... else ... end`.  `when` is a `===` call, which the IR

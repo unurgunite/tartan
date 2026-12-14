@@ -378,7 +378,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     result = translate_source(source)
     result.methods.map(&.return_type).should eq([
       Tartan::IR::Type::Nominal.new("Array", [string_type]),
-      Tartan::IR::Type::Nominal.new("Hash", [int_type]),
+      Tartan::IR::Type::Nominal.new("Hash", [string_type, int_type]),
     ])
     result.methods.first.hypotheses.map(&.lean_prop)
       .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))])
@@ -766,6 +766,43 @@ describe Tartan::Frontends::Ruby::Frontend do
     )
   end
 
+  it "keeps what a write puts into a hash" do
+    source = "class Calc\n  def read_back\n    h = {a: 1}\n    h[:b] = 'two'\n    h[:c]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "keeps what a write puts into an instance variable" do
+    source = "class Calc\n  def read_back\n    @items = []\n    @items[0] = 'x'\n    @items[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "answers for a hash's keys as well as its values" do
+    source = "class Calc\n  def keys_of\n    {a: 1, 'b' => 2}.keys\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Nominal.new(
+        "Array",
+        [Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::SymbolTy.new]).normalize],
+      )
+    )
+  end
+
+  it "binds both halves of a hash entry to a block" do
+    source = "class Calc\n  def labels\n    {a: 1}.map { |key, value| key }\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::SymbolTy.new]))
+  end
+
   it "keeps what a push puts in" do
     source = "class Calc\n  def read_back\n    a = [1]\n    a << 'x'\n    a[0]\n  end\nend"
     method = translate_source(source).methods.first
@@ -1077,9 +1114,12 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(int_type)
   end
 
+  # A hash says what its keys are and what its values are, in that order.
   it "translates a hash and an explicit hash argument as a Hash" do
     method = single_method("def label\n  {a: 1}\nend")
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]))
+    method.return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]),
+    )
   end
 
   # A list carries the union of its parts, so a premise about it can be checked
@@ -1092,7 +1132,10 @@ describe Tartan::Frontends::Ruby::Frontend do
       %(Tartan.Ty.nominal "Array" [Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]]),
     )
     single_method("def label\n  {a: 1, b: 2}\nend").return_type.to_lean.should eq(
-      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]),
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]),
+    )
+    single_method("def label\n  {a: 1, 'b' => 2}\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.union [Tartan.Ty.stringTy, Tartan.Ty.symbolTy], Tartan.Ty.intTy]),
     )
   end
 
