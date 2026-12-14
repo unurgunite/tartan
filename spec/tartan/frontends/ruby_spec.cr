@@ -378,10 +378,38 @@ describe Tartan::Frontends::Ruby::Frontend do
     result = translate_source(source)
     result.methods.map(&.return_type).should eq([
       Tartan::IR::Type::Nominal.new("Array", [string_type]),
-      Tartan::IR::Type::Nominal.new("Hash", [int_type]),
+      Tartan::IR::Type::Nominal.new("Hash", [string_type, int_type]),
     ])
     result.methods.first.hypotheses.map(&.lean_prop)
       .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))])
+  end
+
+  it "types a constant assigned by its path" do
+    source = <<-RUBY
+      class Config
+        MAX = 10
+        LIMIT = Config::MAX * 2
+      end
+
+      class Uses
+        def limit
+          Config::LIMIT
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    limit = result.methods.find! { |method| method.name == "limit" }
+
+    limit.return_type.should eq(int_type)
+    limit.hypotheses.map(&.symbol).should eq(["Config::LIMIT"])
+    result.cutoffs.should be_empty
+  end
+
+  it "keeps a constant path it has no assignment for" do
+    method = single_method("def pi\n  Math::PI\nend")
+
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Math::PI"))
+    method.hypotheses.should be_empty
   end
 
   it "types a constant from another constant whatever the order" do
@@ -723,6 +751,107 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(nominal_type("Counter"))
   end
 
+  it "answers a constructed object with the class's own self.new" do
+    source = "class Counter\n  def self.new\n    'not a counter'\n  end\nend\n\nclass Calc\n  def build\n    Counter.new\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "build" }
+
+    method.return_type.should eq(string_type)
+  end
+  it "keeps what a collection write puts in" do
+    source = "class Calc\n  def read_back\n    a = [1]\n    a[0] = 'x'\n    a[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "keeps what a write puts into a hash" do
+    source = "class Calc\n  def read_back\n    h = {a: 1}\n    h[:b] = 'two'\n    h[:c]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "keeps what a write puts into an instance variable" do
+    source = "class Calc\n  def read_back\n    @items = []\n    @items[0] = 'x'\n    @items[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "answers nothing for a key the hash cannot hold" do
+    source = "class Calc\n  def read\n    h = {a: 1}\n    h['x']\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "keeps the value for a key the hash may hold" do
+    source = "class Calc\n  def read\n    h = {a: 1, 'b' => 2}\n    h[:a]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize
+    )
+  end
+
+  it "answers from a key it computed as it does from a written one" do
+    source = "class Calc\n  def keys_of\n    h = {}\n    r = {k: 1}\n    h[r[:k]] = 2\n    h.keys\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Nominal.new(
+        "Array",
+        [Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize],
+      )
+    )
+  end
+
+  it "names both halves of a hash it has no key for" do
+    source = "class Calc\n  def build(key)\n    h = {}\n    h[key] = 1\n    h\n  end\nend"
+    method = translate_source(source).methods.first
+    type = method.return_type
+
+    type.should be_a(Tartan::IR::Type::Nominal)
+    nominal = type.as(Tartan::IR::Type::Nominal)
+    nominal.args.size.should eq(2)
+    nominal.args.first.should be_a(Tartan::IR::Type::Top)
+    nominal.args.last.should eq(int_type)
+  end
+
+  it "answers for a hash's keys as well as its values" do
+    source = "class Calc\n  def keys_of\n    {a: 1, 'b' => 2}.keys\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Nominal.new(
+        "Array",
+        [Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::SymbolTy.new]).normalize],
+      )
+    )
+  end
+
+  it "binds both halves of a hash entry to a block" do
+    source = "class Calc\n  def labels\n    {a: 1}.map { |key, value| key }\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::SymbolTy.new]))
+  end
+
+  it "keeps what a push puts in" do
+    source = "class Calc\n  def read_back\n    a = [1]\n    a << 'x'\n    a[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
   it "gives raise the type with no values" do
     source = "class Calc\n  def refuse\n    raise 'no'\n  end\nend"
     method = translate_source(source).methods.first
@@ -749,6 +878,14 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.map(&.symbol).should contain("User#call_it")
   end
 
+  it "answers a call the prepended module does not define" do
+    source = "module Logging\n  def log\n    1\n  end\nend\n\nclass User\n  prepend Logging\n\n  def greet\n    'own'\n  end\n\n  def call_it\n    greet\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |candidate| candidate.name == "call_it" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
+  end
+
   it "answers an attribute reader from the instance variable it reads" do
     source = "class Calc\n  attr_reader :name\n\n  def initialize\n    @name = 'x'\n  end\n\n  def show\n    name\n  end\nend"
     result = translate_source(source)
@@ -762,6 +899,15 @@ describe Tartan::Frontends::Ruby::Frontend do
     method = translate_source(source).methods.find! { |candidate| candidate.name == "show" }
 
     method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
+  end
+
+  it "answers a reader from a collection the class built" do
+    source = "class Box\n  attr_reader :items\n\n  def initialize\n    @items = []\n  end\n\n  def show\n    items\n  end\nend"
+    result = translate_source(source)
+
+    method = result.methods.find! { |candidate| candidate.name == "show" }
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Array"))
+    result.cutoffs.should be_empty
   end
 
   it "does not answer a reader whose variable is built by a call" do
@@ -897,6 +1043,35 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(string_type)
   end
 
+  it "binds a keyword parameter by name, not by the order the document lists it" do
+    source = %(class Calc\n  def wrap(name: "x", width: "80")\n    width\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "wrap", "class_method": false,
+       "params": [{"name": "width", "type": "String", "kind": "keyword"},
+                  {"name": "name", "type": "Int", "kind": "keyword"}],
+       "return_type": "String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+
+    method.params.map(&.type).should eq([int_type, string_type])
+    method.return_type.should eq(string_type)
+  end
+
+  it "declines a signature that passes its parameters differently than the source" do
+    source = %(class Calc\n  def wrap(name: "x")\n    name\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "wrap", "class_method": false,
+       "params": [{"name": "p0", "type": "String", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+
+    result.methods.should be_empty
+    result.cutoffs.map(&.message).should contain(
+      "declared signature of Calc#wrap takes its parameters differently than the source"
+    )
+  end
+
   it "declines a rest signature and translates the method anyway" do
     source = "class Calc\n  def label(*values)\n    values\n  end\nend"
     entries = <<-JSON
@@ -979,9 +1154,12 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(int_type)
   end
 
+  # A hash says what its keys are and what its values are, in that order.
   it "translates a hash and an explicit hash argument as a Hash" do
     method = single_method("def label\n  {a: 1}\nend")
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]))
+    method.return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]),
+    )
   end
 
   # A list carries the union of its parts, so a premise about it can be checked
@@ -994,7 +1172,10 @@ describe Tartan::Frontends::Ruby::Frontend do
       %(Tartan.Ty.nominal "Array" [Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]]),
     )
     single_method("def label\n  {a: 1, b: 2}\nend").return_type.to_lean.should eq(
-      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.intTy]),
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]),
+    )
+    single_method("def label\n  {a: 1, 'b' => 2}\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.union [Tartan.Ty.stringTy, Tartan.Ty.symbolTy], Tartan.Ty.intTy]),
     )
   end
 

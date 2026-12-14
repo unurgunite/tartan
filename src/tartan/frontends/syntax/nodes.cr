@@ -67,14 +67,22 @@ module Tartan
         getter type : IR::Type?
         # The default value, which may bind further locals before the body runs.
         getter default : Node?
+        # How a caller passes it: `:required` and `:optional` bind by position,
+        # `:keyword` binds by name, so a declared signature has to agree.
+        getter kind : Symbol
 
         def initialize(
           @name : String,
           @type : IR::Type?,
           span : IR::SourceSpan? = nil,
           @default : Node? = nil,
+          @kind : Symbol = :required,
         )
           super(span)
+        end
+
+        def keyword? : Bool
+          @kind == :keyword
         end
       end
 
@@ -222,6 +230,9 @@ module Tartan
         # Which arguments determine the element type: every part of a list, only
         # the values of a hash.  Empty when the type has no parameter.
         getter element_indexes : Array(Int32)
+        # Which arguments determine the key type of a hash.  Empty for anything
+        # that has no keys to describe.
+        getter key_indexes : Array(Int32)
 
         def initialize(
           @name : String,
@@ -229,6 +240,7 @@ module Tartan
           @type : IR::Type,
           span : IR::SourceSpan? = nil,
           @element_indexes : Array(Int32) = [] of Int32,
+          @key_indexes : Array(Int32) = [] of Int32,
         )
           super(span)
         end

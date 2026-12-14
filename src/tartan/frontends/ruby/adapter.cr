@@ -73,13 +73,14 @@ module Tartan
           when "LocalVariableWriteNode"    then convert_assign(node, span)
           when "InstanceVariableWriteNode" then convert_ivar_write(node, span)
           when "GlobalVariableWriteNode"   then convert_global_write(node, span)
-          when "ConstantWriteNode"         then convert_constant_write(node, span)
-          when "IfNode"                    then convert_if(node, span)
-          when "UnlessNode"                then convert_unless(node, span)
-          when "AndNode", "OrNode"         then convert_boolean(node, span)
-          when "CaseNode"                  then convert_case(node, span)
-          when "BeginNode"                 then convert_begin(node, span)
-          when "ReturnNode"                then convert_return(node, span)
+          when "ConstantWriteNode", "ConstantPathWriteNode"
+            convert_constant_write(node, span)
+          when "IfNode"            then convert_if(node, span)
+          when "UnlessNode"        then convert_unless(node, span)
+          when "AndNode", "OrNode" then convert_boolean(node, span)
+          when "CaseNode"          then convert_case(node, span)
+          when "BeginNode"         then convert_begin(node, span)
+          when "ReturnNode"        then convert_return(node, span)
           end
         end
 
@@ -146,7 +147,8 @@ module Tartan
         ) : Syntax::Node
           parts = collection_parts(node)
           indexes = element_indexes(node, parts.size)
-          construct(name, IR::Type::Nominal.new(name), span, parts, indexes)
+          keys = key_indexes(node, parts.size)
+          construct(name, IR::Type::Nominal.new(name), span, parts, indexes, keys)
         end
 
         # A list has one element type for all its parts.  A hash is a flat list of
@@ -155,6 +157,12 @@ module Tartan
           return (0...size).to_a if node.name == "ArrayNode"
           return [] of Int32 unless node.name == "HashNode" || node.name == "KeywordHashNode"
           (0...size).select(&.odd?)
+        end
+
+        # The other half of the same list: which parts of a hash are its keys.
+        private def key_indexes(node : Serializer::Node, size : Int32) : Array(Int32)
+          return [] of Int32 unless node.name == "HashNode" || node.name == "KeywordHashNode"
+          (0...size).select(&.even?)
         end
 
         private def collection_parts(node : Serializer::Node) : Array(Serializer::Node)
@@ -181,8 +189,9 @@ module Tartan
           span : IR::SourceSpan?,
           parts : Array(Serializer::Node) = [] of Serializer::Node,
           indexes : Array(Int32) = [] of Int32,
+          keys : Array(Int32) = [] of Int32,
         ) : Syntax::Node
-          Syntax::ConstructNode.new(name, parts.map { |part| convert(part) }, type, span, indexes)
+          Syntax::ConstructNode.new(name, parts.map { |part| convert(part) }, type, span, indexes, keys)
         end
 
         # `case x when ... else ... end`.  `when` is a `===` call, which the IR
@@ -443,9 +452,10 @@ module Tartan
         private def params_of(node : Serializer::Node?) : Array(Syntax::ParamNode)
           return [] of Syntax::ParamNode unless node
           positional = %w[requireds optionals posts keywords].flat_map do |field|
+            kind = field == "keywords" ? :keyword : :required
             node.fetch_nodes(field).map do |param|
               default = param.node?("value").try { |child| convert(child) }
-              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param), default)
+              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param), default, kind)
             end
           end
           kinds_of(node).reduce(positional) do |params, (name, type)|
@@ -453,12 +463,14 @@ module Tartan
           end
         end
 
+        # `MAX = 10` names the constant itself; `Config::MAX = 10` names it by a
+        # path, which the file-level table keys by the whole name.  `cxx::LANGUAGE
+        # = v` on a local is a method call, not a constant assignment, and stays
+        # a cutoff rather than becoming a constant named by nothing.
         private def convert_constant_write(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
-          Syntax::ConstantWriteNode.new(
-            node.string?("name") || "",
-            convert(node.fetch_node("value")),
-            span,
-          )
+          name = node.string?("name") || path_name(node.fetch_node("target"))
+          return unsupported("a constant assignment to something other than a constant", span) unless name
+          Syntax::ConstantWriteNode.new(name, convert(node.fetch_node("value")), span)
         end
 
         private def convert_ivar_read(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node

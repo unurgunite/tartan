@@ -291,16 +291,20 @@ module Tartan
 
         # Constant assignments anywhere but inside a method.  A method body is
         # walked by the translator, which refuses a constant assignment there.
-        private def collect_constants(node : Node?, writes : Hash(String, Array(Node))) : Nil
+        private def collect_constants(node : Node?, writes : Hash(String, Array(Node)), owner : String = "") : Nil
           case node
           when Nil, DefNode
             nil
           when ModuleNode, ClassNode
-            collect_constants(node.body, writes)
+            collect_constants(node.body, writes, owner.empty? ? node.name : "#{owner}::#{node.name}")
           when SeqNode
-            node.nodes.each { |child| collect_constants(child, writes) }
+            node.nodes.each { |child| collect_constants(child, writes, owner) }
           when ConstantWriteNode
             (writes[node.name] ||= [] of Node) << node.value
+            # A write inside a class is also the constant a caller names by the
+            # whole path, so the table knows both spellings of it.
+            qualified = owner.empty? ? nil : "#{owner}::#{node.name}"
+            (writes[qualified] ||= [] of Node) << node.value if qualified
           end
         end
 

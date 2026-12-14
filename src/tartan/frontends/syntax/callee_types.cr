@@ -59,7 +59,7 @@ module Tartan
           constants : Hash(String, IR::Type),
           aliases : Hash(String, String) = {} of String => String,
         ) : CalleeTypes
-          types = new(mixed_in(tree), declared_accessors(tree), aliases)
+          types = new(mixed_in(tree), declared_accessors(tree), aliases, definitions_of(defs))
           ROUNDS.times do
             learned = types.round(defs, table, file, contracts, provider, untyped_params, declarations, constants)
             break unless learned
@@ -80,6 +80,9 @@ module Tartan
         # lives under.  No arity, because an alias copies the target's parameter
         # list and the caller knows the arity it calls with.
         @aliases = Hash(String, String).new
+        # Every name the file gives a body, by owner: a prepended module only
+        # takes a call away from the class when it defines that name itself.
+        @definitions = Hash(String, Set(String)).new
 
         # `attr_reader :name` is a method the tree does not contain, so the type
         # of the instance variable it reads is the best answer there is. The name
@@ -88,10 +91,12 @@ module Tartan
           edges : Hash(String, Edges) = {} of String => Edges,
           accessors : Hash(String, Array(String)) = {} of String => Array(String),
           aliases : Hash(String, String) = {} of String => String,
+          definitions : Hash(String, Set(String)) = {} of String => Set(String),
         )
           @edges = closure(edges)
           @accessors = accessors
           @aliases = aliases
+          @definitions = definitions
           inherit_accessors
           @prepended = edges.keys.select { |owner| !(edges[owner]?.try(&.prepends) || [] of String).empty? }.to_set
         end
@@ -138,12 +143,12 @@ module Tartan
         ) : IR::Type?
           exact = key(owner, name, arity, class_method)
           found = @types[exact]? || accessor(exact)
-          # A class that prepends a module has that module's method ahead of its
-          # own, so the file cannot say which one a call reaches; guessing the
-          # class's own type would name a method Ruby does not call.  This is the
-          # only mixing-in that makes even the class's own definition unusable,
-          # and it is rare, so the weaker answer is preferred to none.
-          return if prepended?(owner)
+          # A prepended module sits ahead of the class's own methods, so when one
+          # of them defines this name the file cannot say which method a call
+          # reaches, and guessing the class's own type would name a method Ruby
+          # does not call.  When no prepended module defines the name, the class
+          # is the only answer there is.
+          return if prepended?(owner) && prepended_definition?(owner, name, arity)
           return found if found
           alias_key = key(owner, name, class_method)
           return aliased(owner, name, arity, class_method, seen) if @aliases.has_key?(alias_key)
@@ -239,13 +244,14 @@ module Tartan
           ivars_of(node.body, scope)
         end
 
-        # Only a literal assignment is read: a value built by a call would need
-        # the call's type, and answering an accessor with a guess is worse than
-        # leaving the call a cutoff.
+        # A literal and a constructed object are read, because both carry their
+        # own type.  A value built by any other call would need the call's type,
+        # and answering an accessor with a guess is worse than leaving the call
+        # a cutoff.
         private def ivars_of(node : Node?, owner : String) : Nil
           case node
           when Nil           then nil
-          when IvarWriteNode then literal_ivar(node, owner)
+          when IvarWriteNode then assigned_ivar(node, owner)
           when SeqNode       then node.nodes.each { |child| ivars_of(child, owner) }
           when IfNode        then branches_of(node, owner)
           when CaseNode      then node.whens.each { |arm| ivars_of(arm.body, owner) }
@@ -254,10 +260,13 @@ module Tartan
           end
         end
 
-        private def literal_ivar(node : IvarWriteNode, owner : String) : Nil
-          value = node.value
-          return unless value.is_a?(LitNode)
-          remember_ivar(owner, node.name, IR::Literal.new(value.value).static_type.normalize)
+        private def assigned_ivar(node : IvarWriteNode, owner : String) : Nil
+          case value = node.value
+          when LitNode
+            remember_ivar(owner, node.name, IR::Literal.new(value.value).static_type.normalize)
+          when ConstructNode
+            remember_ivar(owner, node.name, value.type.normalize)
+          end
         end
 
         private def branches_of(node : IfNode, owner : String) : Nil
@@ -355,6 +364,38 @@ module Tartan
             next if borrowed.empty?
             @accessors[owner] = ((@accessors[owner]? || [] of String) + borrowed).uniq!
           end
+        end
+
+        # Whether a module the owner prepends defines this method, following the
+        # prepends of those modules the way the closure follows includes.  The
+        # answer comes from the file, not from what a pass has learned so far, so
+        # it does not change between rounds.
+        private def prepended_definition?(owner : String?, name : String, arity : Int32) : Bool
+          return false unless owner
+          frontier = @edges[owner]?.try(&.prepends) || [] of String
+          seen = Set(String).new
+          BOUNDS.times do
+            fresh = frontier.select { |mod| seen.add?(mod) }
+            break if fresh.empty?
+            return true if fresh.any? { |mod| defined_there?(mod, name, arity) }
+            frontier = fresh.flat_map { |mod| @edges[mod]?.try(&.prepends) || [] of String }
+          end
+          false
+        end
+
+        private def defined_there?(owner : String, name : String, arity : Int32) : Bool
+          @definitions[owner]?.try(&.includes?("#{name}/#{arity}")) || false
+        end
+
+        # The names every owner gives a body, keyed `<name>/<arity>`, read once
+        # from the tree so a prepended module is known before the passes start.
+        private def self.definitions_of(defs : Array(Tuple(DefNode, String?))) : Hash(String, Set(String))
+          found = Hash(String, Set(String)).new
+          defs.each do |node, owner|
+            next unless owner
+            (found[owner] ||= Set(String).new) << "#{node.name}/#{node.params.size}"
+          end
+          found
         end
 
         private def prepended?(owner : String?) : Bool

@@ -453,21 +453,32 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   call the class does not define itself is answered from the modules it mixed in, following a module into the modules
   it includes and taking the first definition along that chain, which is the order Ruby searches. The class's own
   definition always wins; a module named by its path (`include Deep::Inner`) is found like any other. `prepend` is the
-  exception that cannot be answered: a prepended module comes before the class's own method, so a class that prepends
-  anything does not take its own type for a name it defines, and the call stays a cutoff instead of naming a method
-  Ruby would not call.
+  exception that cannot be answered: a prepended module comes before the class's own method, so when the prepended
+  module defines the name the call stays a cutoff instead of naming a method Ruby would not call. A prepended module
+  that does not define the name takes nothing away, and the class's own answer stands.
 - Attribute readers. `attr_reader :name` creates a method the tree does not contain, so a call to it is answered from
-  the instance variable of that name when every literal assignment to it in the file agrees on a type. `attr_writer`
-  and `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
+  the instance variable of that name when every literal or collection assignment to it in the file agrees on a type.
+  `@items = []` therefore answers `Array`, which is what makes the common `initialize`-builds-the-field shape readable.
+  A field built by any other call stays unanswered, because the call's type would be a guess. `attr_writer` and
+  `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
   answered this way.
 - Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
   class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still
-  needs a contract.
+  needs a contract. When the file assigns the path itself (`Config::MAX = 10`) the read answers with the assigned type
+  and carries a premise, the same as a constant written with a plain name.
 - Container and constructor types. A collection answers from its element type, which the literal already carries:
   `array[i]`, `first`, `pop` give the element or nothing, `keys`/`values`/`chars`/`split` give a collection, `size`
   gives an integer, and `<<`/`push` give the collection back. `Foo.new` is an instance of `Foo` — an assumption, since
-  a class may replace `new`, and one that only applies when the file does not type the name as something else. `raise`
-  has the type with no values, and `a[i] = v` evaluates to `v`. On docscribe with its signatures imported this took
+  a class may replace `new`, and one that only applies when the file does not type the name as something else: a
+  `def self.new` in the same file answers the call instead. `raise`
+  has the type with no values, and `a[i] = v` evaluates to `v`. A write into a collection widens what the collection
+  holds: after `a[0] = "x"` an array that held integers holds strings too, so a later read is that union rather than
+  the element type from before the write. The same holds for a hash, whose keys and values are both widened by
+  `h[:k] = v`, and for a collection held in an instance variable: `@items = []; @items[0] = "x"` leaves `@items`
+  holding strings. A hash answers for its keys as well as its values, so `{a: 1}.keys` is an array of symbols and
+  `h.map { |key, value| key }` an array of keys. A key the hash cannot hold is a check rather than a guess:
+  `{a: 1}["x"]` is `nil`, since a hash keyed by symbols has no string key, while `{a: 1, "b" => 2}` carries both kinds
+  as `Hash[String | Symbol, Int]` and answers the value or `nil` for either. On docscribe with its signatures imported this took
   the number of goals that say something from 317 to 373 over six application gems, and from 2,174 to 3,172 over Ruby's
   standard library, without changing the method count.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is

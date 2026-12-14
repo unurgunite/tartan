@@ -16,6 +16,12 @@ module Tartan
         # Types whose `<<` returns the receiver instead of the appended value.
         COLLECTIONS = %w[Array Hash String]
 
+        # Calls that put a value into a collection the receiver names.
+        WRITES = %w[[]= store << push unshift append prepend concat]
+
+        # Calls a hash answers by yielding each entry's key and value.
+        PAIRS = %w[each each_pair map collect select reject filter sort_by]
+
         # `X.new` on one of these builds a class instead of an instance of `X`.
         CLASS_FACTORIES = %w[Struct Class Module]
 
@@ -152,8 +158,11 @@ module Tartan
 
         private def bind_params(node : DefNode) : Nil
           reject_stale_arity(node)
-          node.params.each_with_index do |param, index|
-            type = param.type || declared_param(index) || untyped_param(param)
+          reject_stale_kinds(node)
+          positional = 0
+          node.params.each do |param|
+            type = param.type || declared_param(param, positional) || untyped_param(param)
+            positional += 1 unless param.keyword?
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
             # A default value runs before the body and may bind its own locals,
@@ -205,8 +214,34 @@ module Tartan
           )
         end
 
-        private def declared_param(index : Int32) : IR::Type?
-          @declaration.try(&.params[index]?).try(&.type)
+        # A keyword parameter is passed by name, so the declaration has to call it
+        # by the same name.  The position of a positional parameter is the only
+        # thing that names it, so that is what is matched.
+        private def declared_param(param : ParamNode, positional : Int32) : IR::Type?
+          signature = @declaration
+          return unless signature
+          if param.keyword?
+            signature.params.find { |entry| entry.kind.keyword? && entry.name == param.name }.try(&.type)
+          else
+            signature.params.select { |entry| !entry.kind.keyword? }[positional]?.try(&.type)
+          end
+        end
+
+        # A declared keyword parameter and a positional one are passed
+        # differently, so a signature whose keywords do not line up with the
+        # source describes another method: binding it by position would give a
+        # parameter a type the caller never passes.
+        private def reject_stale_kinds(node : DefNode) : Nil
+          signature = @declaration
+          return unless signature
+          declared = signature.params.map(&.kind.keyword?)
+          source = node.params.map(&.keyword?)
+          return if declared == source
+          raise Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "declared signature of #{signature.symbol} takes its parameters differently than the source",
+            node.span,
+          )
         end
 
         # A language without annotations (Ruby) cannot declare a parameter
@@ -267,11 +302,19 @@ module Tartan
           end
         end
 
-        # A constant named by its path is an object of some class the file does
-        # not describe, so its type is that class.  Nothing is claimed about its
-        # value: this is what the name says.
+        # A constant named by its path is typed by its single assignment in the
+        # file when there is one.  Otherwise it is an object of some class the
+        # file does not describe, so its type is that class: nothing is claimed
+        # about its value, only about what the name says.
         private def translate_constant_path(node : ConstantPathNode) : IR::Expr
-          IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
+          type = @constants[node.path]?
+          # A path the file assigns to something it cannot type still names a
+          # class: what is known is what the name says, not what it holds.
+          if type.nil? || type.normalize.is_a?(IR::Type::Top)
+            return IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
+          end
+          premise(type, node.path)
+          IR::ConstantRead.new(node.path, type.normalize).with_span(node.span)
         end
 
         private def unsupported_expression(node : Node) : Unsupported
@@ -296,17 +339,27 @@ module Tartan
         end
 
         # A list carries the union of its parts as its element type, and a hash
-        # the union of its values.  An empty list says nothing about its future
-        # elements, so it stays unparameterised rather than claiming `bot`.
+        # the union of its keys and of its values.  An empty list says nothing
+        # about its future elements, so it stays unparameterised rather than
+        # claiming `bot`.
         private def construct_type(node : ConstructNode, args : Array(IR::Expr)) : IR::Type
-          indexes = node.element_indexes
-          return node.type if indexes.empty?
-          elements = indexes.compact_map { |index| args[index]? }.map(&.static_type)
-          element = elements.empty? ? nil : IR::Type::Union.new(elements).normalize
+          element = union_of(node.element_indexes, args)
           # `Top` says nothing about the elements, so it is not a parameter: an
           # `Array(Top)` and an `Array` would have to be checked the same way.
           return node.type if element.nil? || element.is_a?(IR::Type::Top)
-          IR::Type::Nominal.new(node.name, [element])
+          return IR::Type::Nominal.new(node.name, [element]) unless node.name == "Hash"
+          # A hash with entries names both halves even when nothing is known
+          # about the keys, which is the shape a write produces too.
+          key = union_of(node.key_indexes, args) || IR::Type::Top.new
+          IR::Type::Nominal.new(node.name, [key, element])
+        end
+
+        # The union of the arguments at the given positions, or nil when there
+        # are none.
+        private def union_of(indexes : Array(Int32), args : Array(IR::Expr)) : IR::Type?
+          types = indexes.compact_map { |index| args[index]? }.map(&.static_type)
+          return if types.empty?
+          IR::Type::Union.new(types).normalize
         end
 
         # `case`/`when` selects a branch, so it is a branch per arm.  Nothing is
@@ -413,9 +466,26 @@ module Tartan
           merged = saved.dup
           branches.flat_map(&.keys).uniq!.each do |name|
             types = branches.map { |branch| branch[name]? || IR::Type::NilTy.new }
-            merged[name] = IR::Type::Union.new(types).normalize
+            merged[name] = union_types(types)
           end
           merged
+        end
+
+        # The union of what a name can hold.  Two collections of the same name are
+        # one collection holding either side's elements, because a union of two
+        # arrays would make every later call on it a dispatch failure.
+        private def union_types(types : Array(IR::Type)) : IR::Type
+          members = types.map(&.normalize)
+          collection_union(members) || IR::Type::Union.new(members).normalize
+        end
+
+        private def collection_union(members : Array(IR::Type)) : IR::Type?
+          first = members.first?
+          return unless first.is_a?(IR::Type::Nominal)
+          return unless members.all? { |member| member.is_a?(IR::Type::Nominal) && member.name == first.name }
+          elements = members.compact_map { |member| member.as(IR::Type::Nominal).args.first? }
+          return if elements.empty?
+          IR::Type::Nominal.new(first.name, [IR::Type::Union.new(elements).normalize])
         end
 
         private def translate_else(node : IfNode) : IR::Expr
@@ -510,12 +580,97 @@ module Tartan
           call_purity : IR::Purity,
           tail : Bool,
         ) : IR::Expr
+          result = call_return_type(node, receiver, args, tail)
+          result = record_write(node, receiver, args, result) if receiver
           IR::Call.new(
             callee(node, receiver),
             args,
-            call_return_type(node, receiver, args, tail),
+            result,
             call_purity,
           ).with_span(node.span)
+        end
+
+        # A write into a collection changes what it can hold.  Typing the write by
+        # the value alone would let a later read claim the element type from
+        # before the write, which the program can break: `a = [1]; a[0] = "x"`
+        # leaves a string in an array that was said to hold integers.  The
+        # collection keeps the union of what it held and what was written, so a
+        # read after the write is the wider answer and not a wrong one.
+        private def record_write(
+          node : CallNode,
+          receiver : IR::Expr,
+          args : Array(IR::Expr),
+          result : IR::Type,
+        ) : IR::Type
+          return result unless WRITES.includes?(node.name)
+          slot = node.receiver
+          return result unless slot.is_a?(VarNode) || slot.is_a?(IvarReadNode)
+          # The receiver was typed before the call, which is the type the
+          # collection has at the moment of the write; a stateful call clears the
+          # slot map on the way here, so it cannot be asked again.
+          current = receiver.static_type.normalize
+          return result unless current.is_a?(IR::Type::Nominal) && COLLECTIONS.includes?(current.name)
+          return result if current.name == "String"
+          element = written_element(node.name, args)
+          # A value the frontend could not type says nothing about what the
+          # collection holds; the write is already a cutoff, so a later read must
+          # not quietly keep the narrower element type and call it a proof.
+          return result unless element
+          return result if element.is_a?(IR::Type::Top)
+          widened = widened_collection(current, element, written_key(node.name, args))
+          return result unless widened
+          store_slot(slot, widened)
+          node.name == "[]=" || node.name == "store" ? result : widened
+        end
+
+        private def store_slot(slot : Node, type : IR::Type) : Nil
+          case slot
+          when VarNode      then @locals[slot.name] = type
+          when IvarReadNode then @ivars[slot.name] = type
+          end
+        end
+
+        # A write widens the same collection with the value and, for a hash, with
+        # the key.  Nothing is widened when the answer would be `Top`: a slot the
+        # method knew nothing about stays unknown instead of becoming a claim.
+        private def widened_collection(
+          current : IR::Type::Nominal,
+          element : IR::Type,
+          key : IR::Type?,
+        ) : IR::Type::Nominal?
+          if current.name == "Hash"
+            value = widen_element(hash_value_or_nil(current), element)
+            return if value.is_a?(IR::Type::Top)
+            keys = key.nil? ? hash_key_or_nil(current) : widen_element(hash_key_or_nil(current), key)
+            return keys ? IR::Type::Nominal.new("Hash", [keys, value]) : IR::Type::Nominal.new("Hash", [value])
+          end
+          merged = widen_element(current.args.first?, element)
+          return if merged.is_a?(IR::Type::Top)
+          IR::Type::Nominal.new(current.name, [merged])
+        end
+
+        # A collection the literal left empty says nothing yet, so the first write
+        # decides what it holds.  A parameter already known to hold anything
+        # (`Top`) stays unknown rather than becoming the narrower new answer.
+        private def widen_element(old : IR::Type?, new_element : IR::Type) : IR::Type
+          return new_element unless old
+          return old if old.is_a?(IR::Type::Top)
+          IR::Type::Union.new([old, new_element]).normalize
+        end
+
+        # What a `[]=`/`store` write adds as a key.  `a[i]` on a list is an index,
+        # so it says nothing about a key.
+        private def written_key(name : String, args : Array(IR::Expr)) : IR::Type?
+          return unless name == "[]=" || name == "store"
+          args.first?.try(&.static_type.normalize)
+        end
+
+        # What a write puts in: the last argument, except that `concat` takes a
+        # collection and puts its elements in.
+        private def written_element(name : String, args : Array(IR::Expr)) : IR::Type?
+          last = args.last?
+          return unless last
+          name == "concat" ? element_of(last.static_type.normalize) : last.static_type.normalize
         end
 
         # The block runs with its parameters bound, so its body is translated
@@ -532,7 +687,7 @@ module Tartan
           saved.each do |name, before|
             next if block.params.includes?(name)
             after = @locals[name]?
-            @locals[name] = IR::Type::Union.new([before, after]).normalize if after
+            @locals[name] = union_types([before, after]) if after
           end
           block.params.each do |name|
             if before = saved[name]?
@@ -550,6 +705,24 @@ module Tartan
         # parameter is `Top` and the body says nothing it cannot support.
         private def block_param_types(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
           return [] of IR::Type if count.zero?
+          hash_block_params(name, type, count) || element_block_params(name, type, count)
+        end
+
+        # A hash yields a pair to the blocks that walk it: `h.each { |k, v| }`
+        # binds the key and then the value, `h.each_key { |k| }` only the key.
+        # One parameter named for a pair is the two of them in a list, which is
+        # what Ruby passes it.
+        private def hash_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)?
+          return unless type.is_a?(IR::Type::Nominal) && type.name == "Hash"
+          return [hash_key(type)] if name == "each_key"
+          return unless PAIRS.includes?(name)
+          if count == 1
+            return [IR::Type::Nominal.new("Array", [hash_key(type), hash_value(type)])] of IR::Type
+          end
+          [hash_key(type), hash_value(type)]
+        end
+
+        private def element_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
           first = block_param_type(name, type)
           followed = name == "each_with_index" || name == "with_index"
           (0...count).map do |index|
@@ -575,7 +748,7 @@ module Tartan
         end
 
         private def collection_element(type : IR::Type::Nominal) : IR::Type
-          type.args.first? || IR::Type::Top.new
+          type.name == "Hash" ? hash_value(type) : (type.args.first? || IR::Type::Top.new)
         end
 
         # The result of a block call comes from the callee, not from the block:
@@ -755,10 +928,39 @@ module Tartan
           IR::Seq.new(writes).with_span(node.span)
         end
 
+        # The element of a collection is its last type argument: an `Array` has
+        # one, a `Hash` a key and then a value.
         private def element_of(type : IR::Type) : IR::Type
           return type if type.is_a?(IR::Type::StringTy)
           return IR::Type::Top.new unless type.is_a?(IR::Type::Nominal)
-          type.args.first? || IR::Type::Top.new
+          type.args.last? || IR::Type::Top.new
+        end
+
+        # A hash carries the type of its keys and, after them, of its values.  A
+        # hash with a single argument is the older shape, where only the value
+        # was known.
+        private def hash_value(type : IR::Type::Nominal) : IR::Type
+          hash_value_or_nil(type) || IR::Type::Top.new
+        end
+
+        private def hash_key(type : IR::Type::Nominal) : IR::Type
+          hash_key_or_nil(type) || IR::Type::Top.new
+        end
+
+        private def hash_value_or_nil(type : IR::Type::Nominal) : IR::Type?
+          type.args.size > 1 ? type.args[1]? : type.args.first?
+        end
+
+        private def hash_key_or_nil(type : IR::Type::Nominal) : IR::Type?
+          return unless type.args.size > 1
+          type.args.first?
+        end
+
+        # A collection with a parameter, or the same collection without one when
+        # the element is unknown.
+        private def parameterised(name : String, element : IR::Type) : IR::Type
+          return IR::Type::Nominal.new(name) if element.is_a?(IR::Type::Top)
+          IR::Type::Nominal.new(name, [element])
         end
 
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr
@@ -790,6 +992,7 @@ module Tartan
             return built
           end
           resolved = argument_return(node, receiver, args) ||
+                     missing_key(receiver, node, args) ||
                      resolve_return(receiver.static_type.normalize, node.name, node.args.size)
           if resolved
             hypothesize_trust(receiver, node, resolved)
@@ -798,9 +1001,35 @@ module Tartan
           unresolved_return(node, receiver, tail)
         end
 
+        # A key the hash cannot hold finds nothing: `{a: 1}["x"]` is `nil`, not an
+        # integer that may be there.  The check answers only when the two types
+        # are disjoint, so a wider argument keeps the ordinary answer.
+        private def missing_key(receiver : IR::Expr, node : CallNode, args : Array(IR::Expr)) : IR::Type?
+          return unless node.name == "[]" || node.name == "dig"
+          type = receiver.static_type.normalize
+          return unless type.is_a?(IR::Type::Nominal) && type.name == "Hash"
+          key = hash_key_or_nil(type)
+          argument = args.first?.try(&.static_type.normalize)
+          return unless key && argument
+          IR::Type::NilTy.new unless covers?(key, argument)
+        end
+
+        # Whether the hash could hold a key of this type.  `Top` on either side
+        # says nothing, so it could; a union is covered when every one of its
+        # members is; a name covers any value of that name.
+        private def covers?(key : IR::Type, argument : IR::Type) : Bool
+          return true if key.is_a?(IR::Type::Top) || argument.is_a?(IR::Type::Top)
+          return argument.members.all? { |member| covers?(key, member) } if argument.is_a?(IR::Type::Union)
+          return key.members.any? { |member| covers?(member, argument) } if key.is_a?(IR::Type::Union)
+          return key.name == argument.name if key.is_a?(IR::Type::Nominal) && argument.is_a?(IR::Type::Nominal)
+          key.to_lean == argument.to_lean
+        end
+
         # `Foo.new` is an instance of `Foo`.  Ruby allows a class to replace
         # `new`, so this is a stated assumption rather than a fact, and it only
-        # applies to a name the file does not type as something else.
+        # applies to a name the file does not type as something else.  When the
+        # file does type it — `def self.new` — that answer is the fact and it
+        # wins, because `new` may return anything at all.
         private def constructed(node : CallNode, receiver : IR::Expr) : IR::Type?
           return unless node.name == "new"
           name = case reference = node.receiver
@@ -810,7 +1039,7 @@ module Tartan
           return unless name
           known = receiver.static_type.normalize
           return unless known.is_a?(IR::Type::Top) || known.is_a?(IR::Type::Nominal)
-          IR::Type::Nominal.new(name)
+          @callee_types.try(&.lookup(name, "new", node.args.size, true)) || IR::Type::Nominal.new(name)
         end
 
         # A call whose result comes from its argument rather than from the
@@ -960,7 +1189,7 @@ module Tartan
           return unless type.is_a?(IR::Type::Nominal)
           case type.name
           when "Array" then array_return(type_element(type, 0), name)
-          when "Hash"  then hash_return(type_element(type, 0), name)
+          when "Hash"  then hash_return(type, name)
           end
         end
 
@@ -974,13 +1203,14 @@ module Tartan
           end || sized(name)
         end
 
-        # A hash carries the type of its values; the keys are checked by shape,
-        # not by a type argument.
-        private def hash_return(value : IR::Type, name : String) : IR::Type?
+        # A hash answers from its key and value types: `h[:k]` is a value or
+        # nothing, `keys` an array of keys, `values` an array of values.
+        private def hash_return(type : IR::Type::Nominal, name : String) : IR::Type?
           case name
-          when "[]", "fetch" then optional(value)
-          when "values"      then IR::Type::Nominal.new("Array", [value]) unless value.is_a?(IR::Type::Top)
-          when "keys"        then IR::Type::Nominal.new("Array")
+          when "[]", "fetch", "dig"                      then optional(hash_value(type))
+          when "values"                                  then parameterised("Array", hash_value(type))
+          when "keys"                                    then parameterised("Array", hash_key(type))
+          when "key?", "has_key?", "include?", "member?" then IR::Type::BoolTy.new
           end || sized(name)
         end
 
