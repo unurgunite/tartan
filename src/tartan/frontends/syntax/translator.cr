@@ -155,8 +155,11 @@ module Tartan
 
         private def bind_params(node : DefNode) : Nil
           reject_stale_arity(node)
-          node.params.each_with_index do |param, index|
-            type = param.type || declared_param(index) || untyped_param(param)
+          reject_stale_kinds(node)
+          positional = 0
+          node.params.each do |param|
+            type = param.type || declared_param(param, positional) || untyped_param(param)
+            positional += 1 unless param.keyword?
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
             # A default value runs before the body and may bind its own locals,
@@ -208,8 +211,34 @@ module Tartan
           )
         end
 
-        private def declared_param(index : Int32) : IR::Type?
-          @declaration.try(&.params[index]?).try(&.type)
+        # A keyword parameter is passed by name, so the declaration has to call it
+        # by the same name.  The position of a positional parameter is the only
+        # thing that names it, so that is what is matched.
+        private def declared_param(param : ParamNode, positional : Int32) : IR::Type?
+          signature = @declaration
+          return unless signature
+          if param.keyword?
+            signature.params.find { |entry| entry.kind.keyword? && entry.name == param.name }.try(&.type)
+          else
+            signature.params.select { |entry| !entry.kind.keyword? }[positional]?.try(&.type)
+          end
+        end
+
+        # A declared keyword parameter and a positional one are passed
+        # differently, so a signature whose keywords do not line up with the
+        # source describes another method: binding it by position would give a
+        # parameter a type the caller never passes.
+        private def reject_stale_kinds(node : DefNode) : Nil
+          signature = @declaration
+          return unless signature
+          declared = signature.params.map(&.kind.keyword?)
+          source = node.params.map(&.keyword?)
+          return if declared == source
+          raise Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "declared signature of #{signature.symbol} takes its parameters differently than the source",
+            node.span,
+          )
         end
 
         # A language without annotations (Ruby) cannot declare a parameter
