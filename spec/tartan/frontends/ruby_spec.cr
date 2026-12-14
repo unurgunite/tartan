@@ -790,6 +790,15 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, string_type]).normalize)
   end
 
+  it "answers a reader from a collection the class built" do
+    source = "class Box\n  attr_reader :items\n\n  def initialize\n    @items = []\n  end\n\n  def show\n    items\n  end\nend"
+    result = translate_source(source)
+
+    method = result.methods.find! { |candidate| candidate.name == "show" }
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Array"))
+    result.cutoffs.should be_empty
+  end
+
   it "does not answer a reader whose variable is built by a call" do
     source = "class Calc\n  attr_reader :name\n\n  def initialize\n    @name = compute\n  end\n\n  def show\n    name\n  end\nend"
     result = translate_source(source)
