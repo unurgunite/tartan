@@ -723,6 +723,24 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(nominal_type("Counter"))
   end
 
+  it "keeps what a collection write puts in" do
+    source = "class Calc\n  def read_back\n    a = [1]\n    a[0] = 'x'\n    a[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "keeps what a push puts in" do
+    source = "class Calc\n  def read_back\n    a = [1]\n    a << 'x'\n    a[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
   it "gives raise the type with no values" do
     source = "class Calc\n  def refuse\n    raise 'no'\n  end\nend"
     method = translate_source(source).methods.first
