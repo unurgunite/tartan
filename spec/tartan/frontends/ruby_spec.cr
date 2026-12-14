@@ -784,6 +784,46 @@ describe Tartan::Frontends::Ruby::Frontend do
     )
   end
 
+  it "answers nothing for a key the hash cannot hold" do
+    source = "class Calc\n  def read\n    h = {a: 1}\n    h['x']\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "keeps the value for a key the hash may hold" do
+    source = "class Calc\n  def read\n    h = {a: 1, 'b' => 2}\n    h[:a]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize
+    )
+  end
+
+  it "answers from a key it computed as it does from a written one" do
+    source = "class Calc\n  def keys_of\n    h = {}\n    r = {k: 1}\n    h[r[:k]] = 2\n    h.keys\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Nominal.new(
+        "Array",
+        [Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize],
+      )
+    )
+  end
+
+  it "names both halves of a hash it has no key for" do
+    source = "class Calc\n  def build(key)\n    h = {}\n    h[key] = 1\n    h\n  end\nend"
+    method = translate_source(source).methods.first
+    type = method.return_type
+
+    type.should be_a(Tartan::IR::Type::Nominal)
+    nominal = type.as(Tartan::IR::Type::Nominal)
+    nominal.args.size.should eq(2)
+    nominal.args.first.should be_a(Tartan::IR::Type::Top)
+    nominal.args.last.should eq(int_type)
+  end
+
   it "answers for a hash's keys as well as its values" do
     source = "class Calc\n  def keys_of\n    {a: 1, 'b' => 2}.keys\n  end\nend"
     method = translate_source(source).methods.first

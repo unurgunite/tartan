@@ -476,7 +476,9 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   the element type from before the write. The same holds for a hash, whose keys and values are both widened by
   `h[:k] = v`, and for a collection held in an instance variable: `@items = []; @items[0] = "x"` leaves `@items`
   holding strings. A hash answers for its keys as well as its values, so `{a: 1}.keys` is an array of symbols and
-  `h.map { |key, value| key }` an array of keys. On docscribe with its signatures imported this took
+  `h.map { |key, value| key }` an array of keys. A key the hash cannot hold is a check rather than a guess:
+  `{a: 1}["x"]` is `nil`, since a hash keyed by symbols has no string key, while `{a: 1, "b" => 2}` carries both kinds
+  as `Hash[String | Symbol, Int]` and answers the value or `nil` for either. On docscribe with its signatures imported this took
   the number of goals that say something from 317 to 373 over six application gems, and from 2,174 to 3,172 over Ruby's
   standard library, without changing the method count.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is

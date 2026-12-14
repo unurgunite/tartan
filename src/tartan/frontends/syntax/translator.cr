@@ -348,8 +348,9 @@ module Tartan
           # `Array(Top)` and an `Array` would have to be checked the same way.
           return node.type if element.nil? || element.is_a?(IR::Type::Top)
           return IR::Type::Nominal.new(node.name, [element]) unless node.name == "Hash"
-          key = union_of(node.key_indexes, args)
-          return IR::Type::Nominal.new(node.name, [element]) if key.nil? || key.is_a?(IR::Type::Top)
+          # A hash with entries names both halves even when nothing is known
+          # about the keys, which is the shape a write produces too.
+          key = union_of(node.key_indexes, args) || IR::Type::Top.new
           IR::Type::Nominal.new(node.name, [key, element])
         end
 
@@ -991,12 +992,37 @@ module Tartan
             return built
           end
           resolved = argument_return(node, receiver, args) ||
+                     missing_key(receiver, node, args) ||
                      resolve_return(receiver.static_type.normalize, node.name, node.args.size)
           if resolved
             hypothesize_trust(receiver, node, resolved)
             return resolved
           end
           unresolved_return(node, receiver, tail)
+        end
+
+        # A key the hash cannot hold finds nothing: `{a: 1}["x"]` is `nil`, not an
+        # integer that may be there.  The check answers only when the two types
+        # are disjoint, so a wider argument keeps the ordinary answer.
+        private def missing_key(receiver : IR::Expr, node : CallNode, args : Array(IR::Expr)) : IR::Type?
+          return unless node.name == "[]" || node.name == "dig"
+          type = receiver.static_type.normalize
+          return unless type.is_a?(IR::Type::Nominal) && type.name == "Hash"
+          key = hash_key_or_nil(type)
+          argument = args.first?.try(&.static_type.normalize)
+          return unless key && argument
+          IR::Type::NilTy.new unless covers?(key, argument)
+        end
+
+        # Whether the hash could hold a key of this type.  `Top` on either side
+        # says nothing, so it could; a union is covered when every one of its
+        # members is; a name covers any value of that name.
+        private def covers?(key : IR::Type, argument : IR::Type) : Bool
+          return true if key.is_a?(IR::Type::Top) || argument.is_a?(IR::Type::Top)
+          return argument.members.all? { |member| covers?(key, member) } if argument.is_a?(IR::Type::Union)
+          return key.members.any? { |member| covers?(member, argument) } if key.is_a?(IR::Type::Union)
+          return key.name == argument.name if key.is_a?(IR::Type::Nominal) && argument.is_a?(IR::Type::Nominal)
+          key.to_lean == argument.to_lean
         end
 
         # `Foo.new` is an instance of `Foo`.  Ruby allows a class to replace
