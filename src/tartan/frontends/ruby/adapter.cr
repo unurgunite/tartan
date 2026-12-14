@@ -443,9 +443,10 @@ module Tartan
         private def params_of(node : Serializer::Node?) : Array(Syntax::ParamNode)
           return [] of Syntax::ParamNode unless node
           positional = %w[requireds optionals posts keywords].flat_map do |field|
+            kind = field == "keywords" ? :keyword : :required
             node.fetch_nodes(field).map do |param|
               default = param.node?("value").try { |child| convert(child) }
-              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param), default)
+              Syntax::ParamNode.new(param.string?("name") || "", nil, span_of(param), default, kind)
             end
           end
           kinds_of(node).reduce(positional) do |params, (name, type)|

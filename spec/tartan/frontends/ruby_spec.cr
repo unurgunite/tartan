@@ -723,6 +723,24 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(nominal_type("Counter"))
   end
 
+  it "keeps what a collection write puts in" do
+    source = "class Calc\n  def read_back\n    a = [1]\n    a[0] = 'x'\n    a[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
+  it "keeps what a push puts in" do
+    source = "class Calc\n  def read_back\n    a = [1]\n    a << 'x'\n    a[0]\n  end\nend"
+    method = translate_source(source).methods.first
+
+    method.return_type.should eq(
+      Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new, string_type]).normalize
+    )
+  end
+
   it "gives raise the type with no values" do
     source = "class Calc\n  def refuse\n    raise 'no'\n  end\nend"
     method = translate_source(source).methods.first
@@ -747,6 +765,14 @@ describe Tartan::Frontends::Ruby::Frontend do
     # own String would happen to agree, so the type is left unknown instead.
     call_it.return_type.should eq(top_type)
     result.cutoffs.map(&.symbol).should contain("User#call_it")
+  end
+
+  it "answers a call the prepended module does not define" do
+    source = "module Logging\n  def log\n    1\n  end\nend\n\nclass User\n  prepend Logging\n\n  def greet\n    'own'\n  end\n\n  def call_it\n    greet\n  end\nend"
+    result = translate_source(source)
+
+    result.methods.find! { |candidate| candidate.name == "call_it" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
   end
 
   it "answers an attribute reader from the instance variable it reads" do
@@ -904,6 +930,35 @@ describe Tartan::Frontends::Ruby::Frontend do
     method = translate_declared(source, entries).methods.first
     method.params.map(&.type).should eq([string_type, string_type])
     method.return_type.should eq(string_type)
+  end
+
+  it "binds a keyword parameter by name, not by the order the document lists it" do
+    source = %(class Calc\n  def wrap(name: "x", width: "80")\n    width\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "wrap", "class_method": false,
+       "params": [{"name": "width", "type": "String", "kind": "keyword"},
+                  {"name": "name", "type": "Int", "kind": "keyword"}],
+       "return_type": "String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+
+    method.params.map(&.type).should eq([int_type, string_type])
+    method.return_type.should eq(string_type)
+  end
+
+  it "declines a signature that passes its parameters differently than the source" do
+    source = %(class Calc\n  def wrap(name: "x")\n    name\n  end\nend)
+    entries = <<-JSON
+      {"owner": "Calc", "method": "wrap", "class_method": false,
+       "params": [{"name": "p0", "type": "String", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+
+    result.methods.should be_empty
+    result.cutoffs.map(&.message).should contain(
+      "declared signature of Calc#wrap takes its parameters differently than the source"
+    )
   end
 
   it "declines a rest signature and translates the method anyway" do
