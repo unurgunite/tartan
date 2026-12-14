@@ -464,7 +464,8 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   answered this way.
 - Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
   class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still
-  needs a contract.
+  needs a contract. When the file assigns the path itself (`Config::MAX = 10`) the read answers with the assigned type
+  and carries a premise, the same as a constant written with a plain name.
 - Container and constructor types. A collection answers from its element type, which the literal already carries:
   `array[i]`, `first`, `pop` give the element or nothing, `keys`/`values`/`chars`/`split` give a collection, `size`
   gives an integer, and `<<`/`push` give the collection back. `Foo.new` is an instance of `Foo` — an assumption, since
