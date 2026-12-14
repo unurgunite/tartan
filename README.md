@@ -467,7 +467,9 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   `array[i]`, `first`, `pop` give the element or nothing, `keys`/`values`/`chars`/`split` give a collection, `size`
   gives an integer, and `<<`/`push` give the collection back. `Foo.new` is an instance of `Foo` — an assumption, since
   a class may replace `new`, and one that only applies when the file does not type the name as something else. `raise`
-  has the type with no values, and `a[i] = v` evaluates to `v`. On docscribe with its signatures imported this took
+  has the type with no values, and `a[i] = v` evaluates to `v`. A write into a collection widens what the collection
+  holds: after `a[0] = "x"` an array that held integers holds strings too, so a later read is that union rather than
+  the element type from before the write. On docscribe with its signatures imported this took
   the number of goals that say something from 317 to 373 over six application gems, and from 2,174 to 3,172 over Ruby's
   standard library, without changing the method count.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is

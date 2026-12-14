@@ -16,6 +16,9 @@ module Tartan
         # Types whose `<<` returns the receiver instead of the appended value.
         COLLECTIONS = %w[Array Hash String]
 
+        # Calls that put a value into a collection the receiver names.
+        WRITES = %w[[]= store << push unshift append prepend concat]
+
         # `X.new` on one of these builds a class instead of an instance of `X`.
         CLASS_FACTORIES = %w[Struct Class Module]
 
@@ -152,8 +155,11 @@ module Tartan
 
         private def bind_params(node : DefNode) : Nil
           reject_stale_arity(node)
-          node.params.each_with_index do |param, index|
-            type = param.type || declared_param(index) || untyped_param(param)
+          reject_stale_kinds(node)
+          positional = 0
+          node.params.each do |param|
+            type = param.type || declared_param(param, positional) || untyped_param(param)
+            positional += 1 unless param.keyword?
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
             # A default value runs before the body and may bind its own locals,
@@ -205,8 +211,34 @@ module Tartan
           )
         end
 
-        private def declared_param(index : Int32) : IR::Type?
-          @declaration.try(&.params[index]?).try(&.type)
+        # A keyword parameter is passed by name, so the declaration has to call it
+        # by the same name.  The position of a positional parameter is the only
+        # thing that names it, so that is what is matched.
+        private def declared_param(param : ParamNode, positional : Int32) : IR::Type?
+          signature = @declaration
+          return unless signature
+          if param.keyword?
+            signature.params.find { |entry| entry.kind.keyword? && entry.name == param.name }.try(&.type)
+          else
+            signature.params.select { |entry| !entry.kind.keyword? }[positional]?.try(&.type)
+          end
+        end
+
+        # A declared keyword parameter and a positional one are passed
+        # differently, so a signature whose keywords do not line up with the
+        # source describes another method: binding it by position would give a
+        # parameter a type the caller never passes.
+        private def reject_stale_kinds(node : DefNode) : Nil
+          signature = @declaration
+          return unless signature
+          declared = signature.params.map(&.kind.keyword?)
+          source = node.params.map(&.keyword?)
+          return if declared == source
+          raise Unsupported.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            "declared signature of #{signature.symbol} takes its parameters differently than the source",
+            node.span,
+          )
         end
 
         # A language without annotations (Ruby) cannot declare a parameter
@@ -413,9 +445,26 @@ module Tartan
           merged = saved.dup
           branches.flat_map(&.keys).uniq!.each do |name|
             types = branches.map { |branch| branch[name]? || IR::Type::NilTy.new }
-            merged[name] = IR::Type::Union.new(types).normalize
+            merged[name] = union_types(types)
           end
           merged
+        end
+
+        # The union of what a name can hold.  Two collections of the same name are
+        # one collection holding either side's elements, because a union of two
+        # arrays would make every later call on it a dispatch failure.
+        private def union_types(types : Array(IR::Type)) : IR::Type
+          members = types.map(&.normalize)
+          collection_union(members) || IR::Type::Union.new(members).normalize
+        end
+
+        private def collection_union(members : Array(IR::Type)) : IR::Type?
+          first = members.first?
+          return unless first.is_a?(IR::Type::Nominal)
+          return unless members.all? { |member| member.is_a?(IR::Type::Nominal) && member.name == first.name }
+          elements = members.compact_map { |member| member.as(IR::Type::Nominal).args.first? }
+          return if elements.empty?
+          IR::Type::Nominal.new(first.name, [IR::Type::Union.new(elements).normalize])
         end
 
         private def translate_else(node : IfNode) : IR::Expr
@@ -510,12 +559,47 @@ module Tartan
           call_purity : IR::Purity,
           tail : Bool,
         ) : IR::Expr
+          result = call_return_type(node, receiver, args, tail)
+          result = record_write(node, args, result) if receiver
           IR::Call.new(
             callee(node, receiver),
             args,
-            call_return_type(node, receiver, args, tail),
+            result,
             call_purity,
           ).with_span(node.span)
+        end
+
+        # A write into a collection changes what it can hold.  Typing the write by
+        # the value alone would let a later read claim the element type from
+        # before the write, which the program can break: `a = [1]; a[0] = "x"`
+        # leaves a string in an array that was said to hold integers.  The
+        # collection keeps the union of what it held and what was written, so a
+        # read after the write is the wider answer and not a wrong one.
+        private def record_write(node : CallNode, args : Array(IR::Expr), result : IR::Type) : IR::Type
+          return result unless WRITES.includes?(node.name)
+          name = node.receiver
+          return result unless name.is_a?(VarNode)
+          current = @locals[name.name]?.try(&.normalize)
+          return result unless current.is_a?(IR::Type::Nominal) && COLLECTIONS.includes?(current.name)
+          return result if current.name == "String"
+          element = written_element(node.name, args)
+          # A value the frontend could not type says nothing about what the
+          # collection holds; the write is already a cutoff, so a later read must
+          # not quietly keep the narrower element type and call it a proof.
+          return result unless element
+          return result if element.is_a?(IR::Type::Top)
+          merged = IR::Type::Union.new([current.args.first?, element].compact).normalize
+          widened = IR::Type::Nominal.new(current.name, [merged])
+          @locals[name.name] = widened
+          node.name == "[]=" || node.name == "store" ? result : widened
+        end
+
+        # What a write puts in: the last argument, except that `concat` takes a
+        # collection and puts its elements in.
+        private def written_element(name : String, args : Array(IR::Expr)) : IR::Type?
+          last = args.last?
+          return unless last
+          name == "concat" ? element_of(last.static_type.normalize) : last.static_type.normalize
         end
 
         # The block runs with its parameters bound, so its body is translated
@@ -532,7 +616,7 @@ module Tartan
           saved.each do |name, before|
             next if block.params.includes?(name)
             after = @locals[name]?
-            @locals[name] = IR::Type::Union.new([before, after]).normalize if after
+            @locals[name] = union_types([before, after]) if after
           end
           block.params.each do |name|
             if before = saved[name]?
