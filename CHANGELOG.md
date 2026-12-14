@@ -8,6 +8,79 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.11] — 2026-12-14
+
+This release follows a value to where it really comes from, and a write to where it really lands. Eight changes, each
+about a claim that was wider than the program: a reader answered `Top` for a collection the class builds in
+`initialize`, a prepended module took a call it never defined, `Foo.new` ignored the class's own `self.new`, a keyword
+parameter was bound by the position the document listed it in, a write into a collection left the old element type
+behind, a hash knew its values but not its keys, a constant assigned by its path was refused, and a hash answered with
+a value for a key it could not hold. No construct enters the translated subset here; every change makes an answer that
+already existed narrower and truer.
+
+### Added
+
+- A reader is answered from the collection its class builds. `attr_reader :items` with `@items = []` in `initialize`
+  used to answer `Top`, because only literal assignments were recorded; a collection literal names the value, so it is
+  recorded too. Over the gem corpus that answered 4,841 of 136,295 accessor lookups before and 20,785 after, and turned
+  529 methods from `Top` to a type.
+- A hash names its keys as well as its values. A literal carries `Hash[Key, Value]`, the shape an imported document
+  already spells; `keys` answers the key type, `key?` and `include?` a `Bool`, `h[k]` and `dig` the value or `nil`, and
+  a block over `each`/`each_pair`/`map`/`select` gets the key and the value. Mixed keys carry the union, so
+  `{a: 1, "b" => 2}` is `Hash[String | Symbol, Int]` — what Ruby means — and each read is answered against both.
+- A constant assigned by its path is read. `Config::MAX = 10` used to refuse the whole file; the file-level table now
+  keys a constant by the name it is written with and by the path a caller spells, so `LIMIT = …` inside `class Config`
+  answers `Config::LIMIT` as well, and the read carries the `ConstantValue` premise every constant read carries.
+
+### Changed
+
+- A write into a collection widens it, wherever the collection lives. `a[i] = v` widens an array's element type,
+  `h[:k] = v` widens a hash's key and value, and both work through an instance variable: `@items = []; @items[0] = "x"`
+  leaves `@items` holding strings. A collection the literal left empty takes the first write, while a slot already
+  known to hold anything (`Top`) stays unknown rather than becoming the narrower new answer.
+- A call is taken back from a prepended module only when that module defines the name. The rule used to be blunt — any
+  `prepend` disabled same-file inference for the class — which discarded 2,238 answers in the gem corpus where no
+  prepended module defined the method. The precise rule recovers 5 proofs there and loses none.
+- A class's own `self.new` answers for the object it builds. `Foo.new` still means an instance of `Foo` — a stated
+  assumption, since a class may replace `new` — but only when the file does not type `new` itself.
+- A keyword parameter is bound by the name it is passed with, not by the index the document lists it in. A keyword the
+  document does not name stays `Top`; a signature that lists a parameter as positional where the source writes it as a
+  keyword (or the other way round) is declined, and the method becomes a cutoff.
+- A key the hash cannot hold answers `nil`. `{a: 1}["x"]` used to be `Int | Nil`, as if a symbol-keyed hash might have a
+  string key. `fetch` is deliberately left alone: a missing key there raises rather than answering `nil`.
+
+### Fixed
+
+- Two false proofs are closed. A document that listed `b:` before `a:` used to swap two keyword types, so a method could
+  prove a promise its body broke; and a `def self.new` returning a string used to be assumed a `Foo`. Both now answer
+  `refuted` or a cutoff instead of `proven`.
+- A constant path assignment can no longer end the file. `cxx::LANGUAGE = v`, which is a method call on a local
+  rather than a constant, produced a constant named by nothing and stopped the run with `cutoff symbol must not be
+  empty`; it is a refusal with a reason now, and the rest of the file is verified.
+
+### Limitations
+
+- A write into a collection that already had a declared shape widens it rather than reporting the mismatch. The
+  mismatch surfaces through the method's goal when the collection is returned, and nowhere when it is not.
+- A write through a chain (`h[:a][:b] = v`) types the value but does not widen the base collection.
+- A prepend whose target is a constant path is not followed.
+- A `def self.new` with a rest parameter is not matched, because the same-file callee map is keyed by exact arity.
+- Everything the previous release refused is still refused: splat arguments, `yield`, `while`/`next`, `super` without
+  arguments, class variables, `class << object`, regexp back-references, and the index assignment `x[i] ||= v`.
+
+### Measured
+
+Nothing here translates a construct the previous release refused, so the method count does not move: over 21,241 gem
+library files 134,725 methods reach the IR, as at v0.1.10, while cutoffs fall from 143,438 to 141,819. On the 57 gated
+files of `lib/ruby/3.4.0` the count is unchanged at 1,057 methods and cutoffs fall from 1,315 to 1,308.
+
+On the audited project (1,379 methods) the run without declarations still reports 305 proven and 10 conditional,
+`proven_ratio` 0.2212, because these changes narrow answers rather than create them; with the project's declarations it
+reports 370 proven (366 at v0.1.10), 9 conditional and 0.2683. The changes are measurable where the corpus has the
+shape: the accessor table answered 4,841 → 20,785 lookups over the gem corpus, the prepend rule recovered 5 proofs in
+the 66 files that prepend anything, and the hash key work turned 12 more methods from cutoff to proven over the 440
+files whose types moved. No method lost a proof in any of those comparisons, and `refuted` stays 0 everywhere.
+
 ## [0.1.10] — 2026-12-13
 
 This release adds no mapping. It makes the numbers true. Every count, verdict and premise this tool reported before it
