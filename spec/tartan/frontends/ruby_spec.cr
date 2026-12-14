@@ -384,6 +384,34 @@ describe Tartan::Frontends::Ruby::Frontend do
       .should eq([%(Tartan.ConstantValue "NAMES" (Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))])
   end
 
+  it "types a constant assigned by its path" do
+    source = <<-RUBY
+      class Config
+        MAX = 10
+        LIMIT = Config::MAX * 2
+      end
+
+      class Uses
+        def limit
+          Config::LIMIT
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    limit = result.methods.find! { |method| method.name == "limit" }
+
+    limit.return_type.should eq(int_type)
+    limit.hypotheses.map(&.symbol).should eq(["Config::LIMIT"])
+    result.cutoffs.should be_empty
+  end
+
+  it "keeps a constant path it has no assignment for" do
+    method = single_method("def pi\n  Math::PI\nend")
+
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Math::PI"))
+    method.hypotheses.should be_empty
+  end
+
   it "types a constant from another constant whatever the order" do
     source = <<-RUBY
       class Chain
@@ -723,6 +751,12 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(nominal_type("Counter"))
   end
 
+  it "answers a constructed object with the class's own self.new" do
+    source = "class Counter\n  def self.new\n    'not a counter'\n  end\nend\n\nclass Calc\n  def build\n    Counter.new\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "build" }
+
+    method.return_type.should eq(string_type)
+  end
   it "keeps what a collection write puts in" do
     source = "class Calc\n  def read_back\n    a = [1]\n    a[0] = 'x'\n    a[0]\n  end\nend"
     method = translate_source(source).methods.first

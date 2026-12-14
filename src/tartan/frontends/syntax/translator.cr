@@ -302,11 +302,19 @@ module Tartan
           end
         end
 
-        # A constant named by its path is an object of some class the file does
-        # not describe, so its type is that class.  Nothing is claimed about its
-        # value: this is what the name says.
+        # A constant named by its path is typed by its single assignment in the
+        # file when there is one.  Otherwise it is an object of some class the
+        # file does not describe, so its type is that class: nothing is claimed
+        # about its value, only about what the name says.
         private def translate_constant_path(node : ConstantPathNode) : IR::Expr
-          IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
+          type = @constants[node.path]?
+          # A path the file assigns to something it cannot type still names a
+          # class: what is known is what the name says, not what it holds.
+          if type.nil? || type.normalize.is_a?(IR::Type::Top)
+            return IR::Var.new(node.path, IR::Type::Nominal.new(node.path)).with_span(node.span)
+          end
+          premise(type, node.path)
+          IR::ConstantRead.new(node.path, type.normalize).with_span(node.span)
         end
 
         private def unsupported_expression(node : Node) : Unsupported
@@ -993,7 +1001,9 @@ module Tartan
 
         # `Foo.new` is an instance of `Foo`.  Ruby allows a class to replace
         # `new`, so this is a stated assumption rather than a fact, and it only
-        # applies to a name the file does not type as something else.
+        # applies to a name the file does not type as something else.  When the
+        # file does type it — `def self.new` — that answer is the fact and it
+        # wins, because `new` may return anything at all.
         private def constructed(node : CallNode, receiver : IR::Expr) : IR::Type?
           return unless node.name == "new"
           name = case reference = node.receiver
@@ -1003,7 +1013,7 @@ module Tartan
           return unless name
           known = receiver.static_type.normalize
           return unless known.is_a?(IR::Type::Top) || known.is_a?(IR::Type::Nominal)
-          IR::Type::Nominal.new(name)
+          @callee_types.try(&.lookup(name, "new", node.args.size, true)) || IR::Type::Nominal.new(name)
         end
 
         # A call whose result comes from its argument rather than from the
