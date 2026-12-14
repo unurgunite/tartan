@@ -884,7 +884,9 @@ module Tartan
 
         # `Foo.new` is an instance of `Foo`.  Ruby allows a class to replace
         # `new`, so this is a stated assumption rather than a fact, and it only
-        # applies to a name the file does not type as something else.
+        # applies to a name the file does not type as something else.  When the
+        # file does type it — `def self.new` — that answer is the fact and it
+        # wins, because `new` may return anything at all.
         private def constructed(node : CallNode, receiver : IR::Expr) : IR::Type?
           return unless node.name == "new"
           name = case reference = node.receiver
@@ -894,7 +896,7 @@ module Tartan
           return unless name
           known = receiver.static_type.normalize
           return unless known.is_a?(IR::Type::Top) || known.is_a?(IR::Type::Nominal)
-          IR::Type::Nominal.new(name)
+          @callee_types.try(&.lookup(name, "new", node.args.size, true)) || IR::Type::Nominal.new(name)
         end
 
         # A call whose result comes from its argument rather than from the

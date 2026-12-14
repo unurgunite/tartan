@@ -723,6 +723,12 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(nominal_type("Counter"))
   end
 
+  it "answers a constructed object with the class's own self.new" do
+    source = "class Counter\n  def self.new\n    'not a counter'\n  end\nend\n\nclass Calc\n  def build\n    Counter.new\n  end\nend"
+    method = translate_source(source).methods.find! { |candidate| candidate.name == "build" }
+
+    method.return_type.should eq(string_type)
+  end
   it "keeps what a collection write puts in" do
     source = "class Calc\n  def read_back\n    a = [1]\n    a[0] = 'x'\n    a[0]\n  end\nend"
     method = translate_source(source).methods.first

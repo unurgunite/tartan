@@ -468,7 +468,8 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Container and constructor types. A collection answers from its element type, which the literal already carries:
   `array[i]`, `first`, `pop` give the element or nothing, `keys`/`values`/`chars`/`split` give a collection, `size`
   gives an integer, and `<<`/`push` give the collection back. `Foo.new` is an instance of `Foo` — an assumption, since
-  a class may replace `new`, and one that only applies when the file does not type the name as something else. `raise`
+  a class may replace `new`, and one that only applies when the file does not type the name as something else: a
+  `def self.new` in the same file answers the call instead. `raise`
   has the type with no values, and `a[i] = v` evaluates to `v`. A write into a collection widens what the collection
   holds: after `a[0] = "x"` an array that held integers holds strings too, so a later read is that union rather than
   the element type from before the write. On docscribe with its signatures imported this took
