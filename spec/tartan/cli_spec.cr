@@ -76,14 +76,20 @@ describe Tartan::CLI do
     end
   end
 
-  it "reports every stub command as unimplemented" do
-    ["server", "cache"].each do |command|
-      error = IO::Memory.new
-      code = Tartan::CLI.run([command], STDOUT, error)
+  it "reports the stub command as unimplemented" do
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["server"], STDOUT, error)
 
-      code.should eq(2)
-      error.to_s.should contain("tartan #{command} is not implemented")
-    end
+    code.should eq(2)
+    error.to_s.should contain("tartan server is not implemented")
+  end
+
+  it "prints cache help" do
+    output = IO::Memory.new
+    code = Tartan::CLI.run(["cache", "--help"], output, output)
+
+    code.should eq(0)
+    output.to_s.should contain("Usage: tartan cache")
   end
 
   it "emits a Lean module from method JSON" do
