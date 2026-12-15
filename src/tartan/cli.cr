@@ -6,8 +6,9 @@ require "./coverage"
 require "./corpus"
 require "./certificate"
 require "./backends/lean4/emitter"
-require "./frontends/crystal"
-require "./frontends/ruby"
+require "./frontends"
+require "./verify"
+require "./server"
 
 module Tartan
   module CLI
@@ -29,7 +30,7 @@ module Tartan
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
         lean     Emit a Lean module from method JSON
-        server   Start the JSON-RPC server (not implemented)
+        server   Serve verification over JSON-RPC on a unix socket
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -252,6 +253,21 @@ module Tartan
       property? check = false
     end
 
+    SERVER_USAGE = <<-TEXT
+      Usage: tartan server [options]
+
+      Serve `tartan verify` over JSON-RPC 2.0 on a unix socket, one request
+      or a batch array per line of JSON, so another process checks files
+      without spawning the binary per file.  The protocol lives in SERVER.md.
+
+      Options:
+        --socket PATH    Listen on PATH (default: $TARTAN_SOCKET, else
+                         $XDG_CACHE_HOME/tartan/tartan.sock)
+        -h, --help       Show this help
+
+      The socket is removed on exit.
+      TEXT
+
     def self.run(argv : Array(String), output : IO = STDOUT, error : IO = STDERR, input : IO = STDIN) : Int32
       case argv.first?
       when nil
@@ -277,7 +293,7 @@ module Tartan
       when "corpus"   then corpus(argv[1..], output, error)
       when "cert"     then cert(argv[1..], output, error, input)
       when "premises" then premises(argv[1..], output, error)
-      when "server"   then not_implemented(argv.first, error)
+      when "server"   then server(argv[1..], output, error)
       when "cache"    then cache(argv[1..], output, error)
       else                 unknown_command(argv.first, error)
       end
@@ -336,22 +352,19 @@ module Tartan
       input = options.input
       return ir_error(error, "missing input path") unless input
       result = translate_file(input, declarations(options.declarations, input_io))
-      report_unused_declarations(result, error)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error)
+      report_unused_declarations(result.unused_declarations, error)
+      report_cutoffs(result.cutoffs + result.file_cutoffs, error)
       write_ir(result, options.output, output)
       result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
     rescue ex
       ir_error(error, frontend_failure(ex))
     end
 
-    # Picks the frontend from the file extension.  A source file is a source
-    # file: the command names the path, not the language.
     private def self.translate_file(
       path : String,
       declarations : Contracts::Declarations::Set? = nil,
     ) : Frontends::Syntax::Result
-      return Frontends::Ruby::Frontend.translate_file(path, declarations) if path.ends_with?(".rb")
-      Frontends::Crystal::Frontend.translate_file(path, declarations)
+      Frontends.translate_file(path, declarations)
     end
 
     # Declared signatures are optional: without them a language with no
@@ -401,21 +414,20 @@ module Tartan
     # A declarations document may cover several files, so a signature this run
     # did not use is a warning.  It never changes the verdict or the exit code.
     private def self.report_unused_declarations(
-      result : Frontends::Syntax::Result,
+      unused : Array(Contracts::Declarations::Signature),
       error : IO,
     ) : Nil
-      result.unused_declarations.each do |signature|
+      unused.each do |signature|
         error.puts "tartan: warning: declaration for #{signature.symbol} was not used"
       end
     end
 
     private def self.report_cutoffs(
       cutoffs : Array(IR::CutoffEvent),
-      file_cutoffs : Array(IR::CutoffEvent),
       error : IO,
       label : String = "tartan ir",
     ) : Nil
-      (cutoffs + file_cutoffs).each do |cutoff|
+      cutoffs.each do |cutoff|
         error.puts "#{label}: #{cutoff.reason.to_token}: #{cutoff.symbol}: #{cutoff.message}"
       end
     end
@@ -494,7 +506,7 @@ module Tartan
       lean, refute = emit_for_cert(method)
       lake = Process.find_executable("lake")
       return cert_error(error, "lake not found on PATH") unless lake
-      report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean, refute)
+      report, bundle = Certificate.certify(method, lake, ".", Diagnostics::Verifier.project_dir, lean, refute)
       # Nothing proved means nothing to certify: a bundle whose theorem says
       # `top <: top` is evidence of nothing at all.
       if report.verdict.cutoff?
@@ -632,7 +644,7 @@ module Tartan
       return premises_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
 
       result = translate_file(input)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan premises")
+      report_cutoffs(result.cutoffs + result.file_cutoffs, error, "tartan premises")
       if result.premises.empty?
         # An empty answer is still an answer: a consumer reading the JSON stream
         # must not have to parse prose to learn there was nothing to check.
@@ -955,112 +967,33 @@ module Tartan
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
-      result = translate_file(path, declarations(options.declarations, input_io))
-      report_unused_declarations(result, error)
-      # The toolchain is looked up per method, so a refutable obligation is
-      # reported without Lean and a file of cutoffs needs none at all.
-      reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan verify")
+      outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
+      report_unused_declarations(outcome.unused_declarations, error)
+      outcome.entries.each do |entry|
+        output.puts "#{entry.symbol}:" if options.format == "text"
+        print_report(entry.report, options.format, output)
+      end
+      report_cutoffs(outcome.cutoffs, error, "tartan verify")
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
-      worst = reports.max_of? { |report| strict_exit(report, options) || report.exit_code }
+      worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }
       return worst if worst
-      result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
-    end
-
-    private def self.verify_methods(
-      methods : Array(IR::Method),
-      options : VerifyOptions,
-      lake : String?,
-      output : IO,
-    ) : Array(Diagnostics::Report)
-      methods.compact_map do |method|
-        output.puts "#{method.symbol}:" if options.format == "text"
-        verify_method(method, options, lake, output)
-      end
-    end
-
-    private def self.verify_method(
-      method : IR::Method,
-      options : VerifyOptions,
-      lake : String?,
-      output : IO,
-    ) : Diagnostics::Report
-      lean = Backends::Lean4::Emitter.new.emit(method)
-      report = lake ? Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean) : toolchain_report
-      print_report(report, options.format, output)
-      report
-    rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
-      # A refutation is a verdict TARTAN can state; an obligation the emitter
-      # cannot write a proof for is a limit of this method.  Neither is a reason
-      # to stop before the other methods of the file are looked at.
-      report = if Certificate.refutable?(method.body.static_type, method.return_type)
-                 refuted_report(method, ex)
-               else
-                 unsupported_report(method, ex)
-               end
-      print_report(report, options.format, output)
-      report
-    end
-
-    # The obligation the emitter could not express, reported against the method
-    # it belongs to so a file run continues and reaches the same verdict
-    # `tartan coverage` would give that method.
-    private def self.unsupported_report(method : IR::Method, ex : Exception) : Diagnostics::Report
-      diagnostic = Diagnostics::Diagnostic.new(
-        "tartan.unsupported_subtyping",
-        "error",
-        ex.message || "unsupported subtyping",
-        method.span.try(&.file),
-        method.span.try(&.start_line),
-        method.span.try(&.start_column),
-      )
-      Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Cutoff)
+      outcome.cutoffs.empty? ? EXIT_OK : EXIT_ERROR
     end
 
     # A false obligation needs no toolchain: two different primitive types are
     # disjoint in `Tartan.Subtype`, so no proof exists and Lean would reject the
     # module anyway.
     private def self.emit_refuted(method : IR::Method, ex : Exception, format : String, output : IO) : Int32
-      report = refuted_report(method, ex)
+      report = Verify.refuted_report(method, ex)
       print_report(report, format, output)
       report.exit_code
     end
 
-    # A false obligation is a verdict TARTAN can state without Lean: two
-    # different primitive types are disjoint in `Tartan.Subtype`.
-    private def self.refuted_report(method : IR::Method, ex : Exception) : Diagnostics::Report
-      diagnostic = Diagnostics::Diagnostic.new(
-        "tartan.refuted_obligation",
-        "error",
-        refutation_message(method, ex),
-        method.span.try(&.file),
-        method.span.try(&.start_line),
-        method.span.try(&.start_column),
-      )
-      Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
-    end
-
-    # Two different primitive types are disjoint, so the message can name the
-    # reason instead of repeating the emitter's inability to prove it.
-    private def self.refutation_message(method : IR::Method, ex : Exception) : String
-      inferred = method.body.static_type.normalize.to_lean
-      declared = method.return_type.normalize.to_lean
-      return ex.message || "the inferred type is not below the declared type" if inferred == declared
-      "#{inferred} is not below #{declared}: they are different primitive types, which are disjoint"
-    end
-
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
-      case ex
-      when Backends::Lean4::Emitter::UnsupportedSubtyping
-        emit_report("tartan.unsupported_subtyping", ex.message || "unsupported subtyping", format, output)
-      when JSON::ParseException, ArgumentError
-        emit_report("tartan.parse_error", ex.message || "invalid method payload", format, output)
-      when IO::Error
-        emit_report("tartan.io_error", ex.message || "input/output error", format, output)
-      else
-        emit_report("tartan.internal_error", ex.message || ex.class.name, format, output)
-      end
+      report = Verify.failure_report(ex)
+      print_report(report, format, output)
+      report.exit_code
     end
 
     private def self.check_verify(
@@ -1073,7 +1006,7 @@ module Tartan
       unless lake
         return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
-      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
+      report = Diagnostics::Verifier.verify(method, lake, Diagnostics::Verifier.project_dir, lean)
       print_report(report, options.format, output)
       strict_exit(report, options) || report.exit_code
     end
@@ -1086,12 +1019,6 @@ module Tartan
       return if open.zero?
       return if limit && open <= limit
       EXIT_UNPROVEN_ASSUMPTIONS
-    end
-
-    private def self.toolchain_report : Diagnostics::Report
-      Diagnostics::Report.new(
-        [Diagnostics::Diagnostic.new("tartan.toolchain_error", "error", "lake not found on PATH")],
-      )
     end
 
     private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32
@@ -1180,19 +1107,8 @@ module Tartan
 
     private def self.run_lean_check(lake : String, path : String, output : IO, error : IO) : Int32
       absolute = File.expand_path(path)
-      result = Process.run(lake, ["env", "lean", absolute], output: output, error: error, chdir: lean_project_dir)
+      result = Process.run(lake, ["env", "lean", absolute], output: output, error: error, chdir: Diagnostics::Verifier.project_dir)
       result.success? ? EXIT_OK : EXIT_REFUTED
-    end
-
-    private def self.lean_project_dir : String
-      return "." if File.exists?("lakefile.lean") || File.exists?("lakefile.toml")
-      return "lean" if File.exists?(File.join("lean", "lakefile.lean"))
-      "."
-    end
-
-    private def self.not_implemented(command : String, error : IO) : Int32
-      error.puts "tartan #{command} is not implemented in v#{Tartan::VERSION}."
-      EXIT_ERROR
     end
 
     private def self.unknown_command(command : String, error : IO) : Int32
@@ -1204,6 +1120,55 @@ module Tartan
     private def self.lean_error(error : IO, message : String) : Int32
       error.puts "tartan lean: #{message}"
       EXIT_ERROR
+    end
+
+    private def self.server(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("--help") || args.includes?("-h")
+        output.print SERVER_USAGE
+        return EXIT_OK
+      end
+      path = parse_server_args(args, error)
+      return EXIT_ERROR unless path
+      daemon = Server::Daemon.new(path, Diagnostics::Verifier.project_dir)
+      begin
+        daemon.bind
+      rescue ex : Server::Error | Socket::BindError | File::Error | IO::Error
+        server_error(error, "cannot listen on #{path}: #{ex.message}")
+        return EXIT_ERROR
+      end
+      at_exit { daemon.close }
+      Process.on_terminate { daemon.stop }
+      output.puts "tartan server: listening on #{path}"
+      output.flush
+      daemon.serve
+      daemon.close
+      EXIT_OK
+    end
+
+    # Returns the socket path, or nil after printing the error.
+    private def self.parse_server_args(args : Array(String), error : IO) : String?
+      path = nil
+      index = 0
+      while index < args.size
+        case args[index]
+        when "--socket"
+          index += 1
+          if index >= args.size
+            server_error(error, "--socket requires a path")
+            return
+          end
+          path = args[index]
+        else
+          server_error(error, "unknown option #{args[index]}")
+          return
+        end
+        index += 1
+      end
+      path || Server.default_socket
+    end
+
+    private def self.server_error(error : IO, message : String) : Nil
+      error.puts "tartan server: #{message}"
     end
 
     private def self.cache(args : Array(String), output : IO, error : IO) : Int32
