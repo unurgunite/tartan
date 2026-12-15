@@ -45,7 +45,7 @@ flowchart TB
         IrCmd["ir<br/>source → IR JSON"]
         CertCmd["cert<br/>method JSON → certificate bundle"]
         CovCmd["coverage · corpus<br/>per-file batch · baseline gate"]
-        Stubs["server · cache<br/>(stubs, exit 2)"]
+        Stubs["server · cache<br/>unix socket · stats/prune"]
     end
 
     subgraph IR["Canonical IR (Crystal)"]
@@ -301,8 +301,12 @@ than the code being wrong.
 
 A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop`
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
-exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` is a placeholder and
-returns exit code `2`.
+exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open.
+
+`tartan server` serves `tartan verify` over JSON-RPC 2.0 on a unix socket, one request or a batch array per line of
+JSON, so another process checks many files over one connection without spawning the binary. The report objects and
+exit codes are the same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from
+the proof cache. The protocol and socket path live in [SERVER.md](SERVER.md).
 
 `tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
 script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,

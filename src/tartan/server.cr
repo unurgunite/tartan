@@ -1,0 +1,244 @@
+require "json"
+require "socket"
+
+require "./ir"
+require "./contracts"
+require "./verify"
+
+module Tartan
+  # The daemon behind `tartan server`: the same verification the CLI runs, over
+  # JSON-RPC 2.0 on a unix socket, so another process can ask about many files
+  # without spawning the binary per file.  The protocol is described in
+  # SERVER.md; the transport is new, the verification is not.
+  module Server
+    extend self
+
+    PROTOCOL_VERSION = 1
+
+    class Error < Exception
+    end
+
+    class RpcError < Exception
+      getter code : Int32
+
+      def initialize(@code : Int32, message : String)
+        super(message)
+      end
+    end
+
+    # The socket sits next to the cache unless the caller names one, so the
+    # same `$XDG_CACHE_HOME` moves both.
+    def default_socket : String
+      override = ENV["TARTAN_SOCKET"]?
+      return override if override && !override.empty?
+      base = ENV["XDG_CACHE_HOME"]? || File.join(Path.home.to_s, ".cache")
+      File.join(base, "tartan", "tartan.sock")
+    end
+
+    # Handles one line of input: a JSON-RPC request object or a batch array.
+    # Returns the response line, or nil when the line held only notifications.
+    def dispatch(line : String, workspace : String = Diagnostics::Verifier.project_dir) : String?
+      parsed = begin
+        JSON.parse(line)
+      rescue JSON::ParseException
+        return error_response(nil, -32700, "parse error")
+      end
+      if batch = parsed.as_a?
+        responses = batch.compact_map { |request| response_for(request, workspace) }
+        return if responses.empty?
+        return JSON.build { |json| json.array { responses.each(&.to_json(json)) } }
+      end
+      response_for(parsed, workspace).try(&.to_json)
+    end
+
+    private def response_for(request : JSON::Any, workspace : String) : JSON::Any?
+      object = request.as_h?
+      return error_object(nil, -32600, "invalid request") unless object
+      id = object["id"]?
+      # A request without an id is a notification: it is answered by silence.
+      return unless id
+      begin
+        method = object["method"]?.try(&.as_s?)
+        return error_object(id, -32600, "invalid request") unless method
+        result = case method
+                 when "ping"   then ping_result
+                 when "verify" then verify_result(object["params"]?, workspace)
+                 else               return error_object(id, -32601, "unknown method: #{method}")
+                 end
+        JSON::Any.new({"jsonrpc" => JSON::Any.new("2.0"), "id" => id, "result" => result})
+      rescue ex : RpcError
+        error_object(id, ex.code, ex.message || "invalid params")
+      rescue ex
+        error_object(id, -32603, ex.message || ex.class.name)
+      end
+    end
+
+    private def ping_result : JSON::Any
+      JSON::Any.new({"version" => JSON::Any.new(Tartan::VERSION), "protocol" => JSON::Any.new(PROTOCOL_VERSION.to_i64)})
+    end
+
+    # `params` is a path to a file, or the source text plus the language whose
+    # extension names the frontend.  Either way the answer carries the same
+    # report objects `tartan verify --format json` prints.
+    private def verify_result(params : JSON::Any?, workspace : String) : JSON::Any
+      object = params.try(&.as_h?) || raise RpcError.new(-32602, "params must be an object")
+      path = object["path"]?.try(&.as_s?)
+      source = object["source"]?.try(&.as_s?)
+      language = object["language"]?.try(&.as_s?)
+      name = path || object["file"]?.try(&.as_s?) || (language ? source_name("source", language) : "source")
+      begin
+        declarations = object["declarations"]?.try(&.as_s?).try { |decl_path| Contracts::Declarations.load(decl_path) }
+        outcome = verify_outcome(path, source, language, name, declarations, workspace)
+        outcome_json(outcome)
+      rescue ex : RpcError
+        raise ex
+      rescue ex
+        failure_json(name, ex)
+      end
+    end
+
+    private def verify_outcome(
+      path : String?,
+      source : String?,
+      language : String?,
+      name : String,
+      declarations : Contracts::Declarations::Set?,
+      workspace : String,
+    ) : Verify::Outcome
+      if path
+        Verify.file(path, declarations, workspace: workspace)
+      elsif source && language
+        Verify.source(source, source_name(name, language), declarations, workspace: workspace)
+      else
+        raise RpcError.new(-32602, source ? "language is required with source" : "path or source is required")
+      end
+    end
+
+    # A file that could not be checked at all is still a report, so the client
+    # reads the same code the CLI prints for it.
+    private def failure_json(name : String, ex : Exception) : JSON::Any
+      report = Verify.failure_report(ex)
+      JSON::Any.new({
+        "file"      => JSON::Any.new(name),
+        "exit_code" => JSON::Any.new(report.exit_code.to_i64),
+        "reports"   => JSON::Any.new([JSON::Any.new({"symbol" => JSON::Any.new(name), "report" => report_any(report)})]),
+        "cutoffs"   => JSON::Any.new([] of JSON::Any),
+      })
+    end
+
+    # A source buffer has no path of its own, so the language gives it an
+    # extension and the frontend picks it the way it picks a file's.
+    private def source_name(name : String, language : String) : String
+      return name if name.ends_with?(".rb") || name.ends_with?(".cr")
+      case language
+      when "ruby"    then "#{name}.rb"
+      when "crystal" then "#{name}.cr"
+      else                raise RpcError.new(-32602, "unknown language: #{language}")
+      end
+    end
+
+    private def outcome_json(outcome : Verify::Outcome) : JSON::Any
+      JSON::Any.new({
+        "file"      => JSON::Any.new(outcome.file),
+        "exit_code" => JSON::Any.new(outcome.exit_code.to_i64),
+        "reports"   => JSON::Any.new(outcome.entries.map do |entry|
+          JSON::Any.new({"symbol" => JSON::Any.new(entry.symbol), "report" => report_any(entry.report)})
+        end),
+        "cutoffs" => JSON::Any.new(outcome.cutoffs.map { |cutoff| cutoff_any(cutoff) }),
+      })
+    end
+
+    private def cutoff_any(cutoff : IR::CutoffEvent) : JSON::Any
+      JSON.parse(String.build { |io| JSON.build(io) { |json| cutoff.to_json(json) } })
+    end
+
+    private def report_any(report : Diagnostics::Report) : JSON::Any
+      JSON.parse(report.to_json)
+    end
+
+    private def error_response(id : JSON::Any?, code : Int32, message : String) : String
+      error_object(id, code, message).to_json
+    end
+
+    private def error_object(id : JSON::Any?, code : Int32, message : String) : JSON::Any
+      JSON::Any.new({
+        "jsonrpc" => JSON::Any.new("2.0"),
+        "id"      => id || JSON::Any.new(nil),
+        "error"   => JSON::Any.new({"code" => JSON::Any.new(code.to_i64), "message" => JSON::Any.new(message)}),
+      })
+    end
+
+    # A bound unix socket answering requests until it is closed.
+    class Daemon
+      getter path : String
+      getter workspace : String
+      @stopped = false
+      @closed = false
+
+      def initialize(@path : String, @workspace : String = Diagnostics::Verifier.project_dir)
+      end
+
+      def bind : Nil
+        Dir.mkdir_p(File.dirname(@path))
+        remove_stale
+        @server = UNIXServer.new(@path)
+        File.chmod(@path, 0o600)
+      end
+
+      # A blocking accept never yields, so a signal handler would wait for a
+      # connection that is not coming.  The read timeout hands control back to
+      # the event loop, where `stop` from a signal handler is noticed.  Closing
+      # the listener from inside the handler deadlocks, so the handler only
+      # sets the flag and `close` runs in the loop's own fiber.
+      def serve : Nil
+        server = @server || raise Error.new("server is not bound")
+        server.read_timeout = 0.25.seconds
+        until @stopped
+          client = begin
+            server.accept?
+          rescue IO::TimeoutError
+            Fiber.yield
+            next
+          rescue IO::Error
+            break
+          end
+          spawn handle_client(client) if client
+        end
+      end
+
+      # Safe to call from a signal handler: it only sets the flag.
+      def stop : Nil
+        @stopped = true
+      end
+
+      def close : Nil
+        return if @closed
+        @closed = true
+        @server.try(&.close)
+        File.delete(@path) if File.exists?(@path)
+      rescue File::Error
+      end
+
+      private def remove_stale : Nil
+        return unless File.exists?(@path)
+        begin
+          UNIXSocket.open(@path) { }
+          raise Error.new("another tartan server is listening on #{@path}")
+        rescue Socket::ConnectError
+          File.delete(@path)
+        end
+      end
+
+      private def handle_client(client : UNIXSocket) : Nil
+        while line = client.gets
+          next if line.strip.empty?
+          response = Server.dispatch(line, @workspace)
+          client.puts response if response
+        end
+      rescue IO::Error
+      ensure
+        client.close rescue nil
+      end
+    end
+  end
+end

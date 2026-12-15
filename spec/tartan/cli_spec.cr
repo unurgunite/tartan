@@ -43,12 +43,20 @@ describe Tartan::CLI do
     error.to_s.should contain("Unknown command: unknown")
   end
 
-  it "returns an error for a stub command" do
+  it "prints server help" do
+    output = IO::Memory.new
+    code = Tartan::CLI.run(["server", "--help"], output, output)
+
+    code.should eq(0)
+    output.to_s.should contain("Usage: tartan server")
+  end
+
+  it "rejects a bad server option" do
     error = IO::Memory.new
-    code = Tartan::CLI.run(["server"], STDOUT, error)
+    code = Tartan::CLI.run(["server", "--sockett"], STDOUT, error)
 
     code.should eq(2)
-    error.to_s.should contain("not implemented")
+    error.to_s.should contain("unknown option --sockett")
   end
 
   it "reports the local toolchain" do
@@ -74,14 +82,6 @@ describe Tartan::CLI do
       Tartan::CLI.run([flag], output, output).should eq(0)
       output.to_s.should contain("Usage: tartan")
     end
-  end
-
-  it "reports the stub command as unimplemented" do
-    error = IO::Memory.new
-    code = Tartan::CLI.run(["server"], STDOUT, error)
-
-    code.should eq(2)
-    error.to_s.should contain("tartan server is not implemented")
   end
 
   it "prints cache help" do
