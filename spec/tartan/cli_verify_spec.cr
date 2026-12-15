@@ -152,6 +152,20 @@ describe Tartan::CLI do
     output.should contain(%("code":"tartan.refuted_obligation"))
   end
 
+  it "writes a SARIF log for a refuted payload" do
+    payload = verify_method_payload(Tartan::IR::Type::StringTy.new, Tartan::IR::Literal.new(1))
+    code, output, _error = run_verify_cli(payload, format: "sarif")
+
+    code.should eq(1)
+    document = JSON.parse(output)
+    document["version"].as_s.should eq("2.1.0")
+    run = document["runs"].as_a.first
+    result = run["results"].as_a.first
+    result["ruleId"].as_s.should eq("tartan.refuted_obligation")
+    result["level"].as_s.should eq("error")
+    run["properties"]["verdict"].as_s.should eq("refuted")
+  end
+
   it "reports a missing Lean toolchain" do
     payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
     code = 0
@@ -363,7 +377,25 @@ describe "tartan verify on a source file" do
         code.should eq(2)
         error.should contain("tartan verify: cutoff.unsupported_syntax")
         error.should contain("split_up")
+        error.should contain("hint:")
         output.should_not contain("cutoff.")
+      end
+    end
+  end
+
+  it "puts the cutoffs of a source file into the SARIF log" do
+    source = "def split_up\n  first, *rest = 1, 2\nend\n"
+    with_fake_lake("#!/bin/sh\nexit 0\n") do
+      with_verify_source("sample.rb", source) do |path|
+        code, output, error = run_verify_path(path, "sarif")
+
+        code.should eq(2)
+        error.should be_empty
+        run = JSON.parse(output)["runs"].as_a.first
+        cutoffs = run["results"].as_a.select(&.["ruleId"].as_s.starts_with?("cutoff."))
+        cutoffs.size.should eq(1)
+        cutoffs.first["properties"]["hint"].as_s.should_not be_empty
+        run["properties"]["exit_code"].as_s.should eq("2")
       end
     end
   end

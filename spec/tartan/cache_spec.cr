@@ -379,6 +379,32 @@ describe Tartan::Cache do
     end
   end
 
+  it "reports stats and prune as json" do
+    tartan_with_cache_dir do |_dir|
+      tartan_built_workspace do |workspace|
+        Tartan::Cache.store(Tartan::Cache.key(tartan_cache_method, ".", "lake"), tartan_cache_report, workspace)
+        output = IO::Memory.new
+        error = IO::Memory.new
+        code = Tartan::CLI.run(["cache", "stats", "--format", "json"], output, error)
+
+        code.should eq(0)
+        error.to_s.should be_empty
+        stats = JSON.parse(output.to_s)
+        stats["version"].as_i.should eq(1)
+        stats["entries"].as_i.should eq(1)
+        stats["oldest"].as_s.should_not be_empty
+
+        output = IO::Memory.new
+        code = Tartan::CLI.run(["cache", "prune", "--max-size", "0", "--format", "json"], output, error)
+        code.should eq(0)
+        pruned = JSON.parse(output.to_s)
+        pruned["version"].as_i.should eq(1)
+        pruned["removed"].as_i.should eq(1)
+        pruned["freed"].as_i.should be > 0
+      end
+    end
+  end
+
   it "prunes from the command line only with a limit" do
     tartan_with_cache_dir do |_dir|
       tartan_built_workspace do |workspace|
@@ -409,5 +435,9 @@ describe Tartan::Cache do
     error = IO::Memory.new
     Tartan::CLI.run(["cache", "prune", "--max-size", "lots"], STDOUT, error).should eq(2)
     error.to_s.should contain("--max-size requires a positive size")
+
+    error = IO::Memory.new
+    Tartan::CLI.run(["cache", "stats", "--format", "yaml"], STDOUT, error).should eq(2)
+    error.to_s.should contain("unknown format yaml")
   end
 end

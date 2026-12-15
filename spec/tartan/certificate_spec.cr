@@ -246,6 +246,45 @@ describe "tartan cert" do
     error.should contain("unknown option --bogus")
   end
 
+  it "rejects an unknown format" do
+    code, _output, error = run_cert_cli(["-", "--format", "yaml"])
+
+    code.should eq(2)
+    error.should contain("unknown format yaml")
+  end
+
+  it "prints a cutoff verdict as json" do
+    with_cert_dir do |dir|
+      bin = File.join(dir, "bin")
+      Dir.mkdir(bin)
+      lake = File.join(bin, "lake")
+      File.write(lake, "#!/bin/sh\nexit 0\n")
+      File.chmod(lake, 0o755)
+      method = Tartan::IR::Method.new(
+        "opaque", [] of Tartan::IR::Parameter, Tartan::IR::Type::Top.new, Tartan::IR::Literal.new(nil),
+      )
+      path = File.join(dir, "method.json")
+      File.write(path, Tartan::IR::Serializer.dump_method(method))
+      original = ENV["PATH"]?
+      ENV["PATH"] = "#{bin}:#{original}"
+      begin
+        code, output, _error = run_cert_cli([path, "--cert-dir", File.join(dir, "certs"), "--format", "json"])
+
+        code.should eq(2)
+        payload = JSON.parse(output)
+        payload["version"].as_i.should eq(2)
+        payload["verdict"].as_s.should eq("cutoff")
+        payload["diagnostics"].as_a.first["code"].as_s.should eq("tartan.vacuous_goal")
+      ensure
+        if original
+          ENV["PATH"] = original
+        else
+          ENV.delete("PATH")
+        end
+      end
+    end
+  end
+
   # `tartan ir FILE` prints a list of every method in the file, and a
   # certificate covers one.  Reading the list as a method used to crash with a
   # JSON type error instead of saying what to do.
@@ -322,6 +361,34 @@ describe "tartan cert" do
       output.should contain("verdict     cutoff")
       output.should contain("tartan.vacuous_goal")
       Dir.exists?(certs).should be_false
+    end
+  end
+
+  it "prints a check result as json" do
+    with_cert_dir do |root|
+      dir = Tartan::Certificate::Store.write(cert_bundle, root)
+      bin = File.join(root, "bin")
+      Dir.mkdir(bin)
+      lake = File.join(bin, "lake")
+      File.write(lake, "#!/bin/sh\nexit 0\n")
+      File.chmod(lake, 0o755)
+      original = ENV["PATH"]?
+      ENV["PATH"] = "#{bin}:#{original}"
+      begin
+        code, output, _error = run_cert_cli(["--check", dir, "--format", "json"])
+
+        code.should eq(0)
+        payload = JSON.parse(output)
+        payload["version"].as_i.should eq(1)
+        payload["ok"].as_bool.should be_true
+        payload["cert_id"].as_s.should eq(File.basename(dir))
+      ensure
+        if original
+          ENV["PATH"] = original
+        else
+          ENV.delete("PATH")
+        end
+      end
     end
   end
 

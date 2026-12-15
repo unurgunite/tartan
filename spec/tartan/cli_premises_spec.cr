@@ -76,7 +76,22 @@ describe "tartan premises" do
       code, output, _error = run_premises_cli([path, "--format", "json"])
 
       code.should eq(0)
-      JSON.parse(output).should eq(JSON.parse(%({"file":#{path.inspect},"violated":0,"premises":[]})))
+      JSON.parse(output).should eq(JSON.parse(%({"version":1,"file":#{path.inspect},"violated":0,"premises":[]})))
+    end
+  end
+
+  it "writes a SARIF log" do
+    pending! "ruby is not on PATH" unless premises_ruby_available?
+    with_premises_source(PREMISES_CONSTANT_SOURCE) do |path|
+      code, output, error = run_premises_cli([path, "--format", "sarif"])
+
+      code.should eq(0)
+      error.should be_empty
+      document = JSON.parse(output)
+      document["version"].as_s.should eq("2.1.0")
+      run = document["runs"].as_a.first
+      run["results"].as_a.should be_empty
+      run["properties"]["file"].as_s.should eq(path)
     end
   end
 
