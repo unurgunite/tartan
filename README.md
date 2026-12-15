@@ -45,7 +45,7 @@ flowchart TB
         IrCmd["ir<br/>source → IR JSON"]
         CertCmd["cert<br/>method JSON → certificate bundle"]
         CovCmd["coverage · corpus<br/>per-file batch · baseline gate"]
-        Stubs["server · cache<br/>(stubs, exit 2)"]
+        Stubs["server · cache<br/>unix socket · stats/prune"]
     end
 
     subgraph IR["Canonical IR (Crystal)"]
@@ -239,27 +239,40 @@ tartan --version
 tartan doctor
 tartan verify method.json
 tartan verify method.json --format json
+tartan verify method.json --format sarif
 tartan verify source.cr
 tartan verify script.rb --declarations signatures.json
 tartan ir source.cr
 tartan ir script.rb
 tartan ir source.cr --output methods.json
+tartan ir source.cr --format text
+tartan ir source.cr --format sarif
 tartan coverage source.cr
 tartan coverage source.cr --format json
+tartan coverage source.cr --format sarif
 tartan corpus
 tartan corpus corpus/ruby
+tartan corpus --format json
 tartan premises script.rb
+tartan premises script.rb --format sarif
 tartan cert method.json
+tartan cert method.json --format json
 tartan cert --check <bundle|cert_id>
 tartan lean method.json
 tartan lean method.json --check
+tartan lean method.json --format json
+tartan doctor --format json
 tartan server
-tartan cache
+tartan cache stats
+tartan cache stats --format json
+tartan cache prune --older-than 30
+tartan cache prune --max-size 100M
 ```
 
 `tartan ir` parses a Crystal or Ruby file, translates every fully typed method into the canonical IR, and prints a JSON
-array of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. Constructs outside the
-supported subset are reported as cutoffs on stderr and make the command exit `2`, because an unchecked obligation is
+array of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. `--format text` prints
+one line per method, and `--format sarif` writes the cutoffs as a SARIF 2.1.0 log. Constructs outside the supported
+subset are reported as cutoffs with a hint on stderr and make the command exit `2`, because an unchecked obligation is
 not a refutation.
 
 `tartan coverage path...` translates and proves every method under the given files or directories, and reports how they
@@ -284,11 +297,12 @@ The layout, the id inputs and the meaning of every field live in [CERTIFICATES.m
 
 `tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
 
-`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text or with
-`--format json`. The JSON schema is versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped
-back to the method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to
-read the payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints
-one block per method and json mode one object per line.
+`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text, with
+`--format json`, or as a SARIF 2.1.0 log with `--format sarif` for editors and code scanning. The JSON schema and the
+SARIF mapping are versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the
+method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the
+payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints one block
+per method, json mode one object per line, and sarif one log with every method and cutoff of the run.
 
 The report carries a four-valued verdict. `proven` means every obligation holds with nothing assumed, `conditional`
 means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff` means the check could not
@@ -299,20 +313,32 @@ than the code being wrong.
 
 A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop`
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
-exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are
-placeholders and return exit code `2`.
+exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open.
+
+`tartan server` serves `tartan verify` over JSON-RPC 2.0 on a unix socket, one request or a batch array per line of
+JSON, so another process checks many files over one connection without spawning the binary. The report objects and
+exit codes are the same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from
+the proof cache. The protocol and socket path live in [SERVER.md](SERVER.md).
 
 `tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
 script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,
-`violated`, `missing` or `untyped` per premise. A premise that holds is a fact instead of an assumption; a violated one
+`violated`, `missing` or `untyped` per premise (`--format json` for tools, `--format sarif` for editors). A premise that holds is a fact instead of an assumption; a violated one
 exits `1`, because the claim the theorem rests on is false. Only constant premises are checked today: a constant exists
 once the file is loaded, while a call premise would need a receiver and arguments. The constant is looked up the way Ruby
 looks it up, innermost scope first, so a read inside `A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
 
+## Output formats
+
+Every command has `--help` and `--format`. Commands that report diagnostics or findings (`verify`, `ir`, `coverage`,
+`premises`) support `text`, `json` and `sarif`; the rest support `text` and `json`, except `server`, whose output is
+JSON-RPC and accepts `--format json`. Every JSON document carries a version field, listed in
+[DIAGNOSTICS.md](DIAGNOSTICS.md#other-versioned-json-documents).
+
 ## Exit codes
 
 - `0`: success, including a conditional verdict without a strict flag
-- `1`: type soundness violation
+- `1`: type soundness violation or a failed check (a refuted obligation, a corpus mismatch, a violated premise, a
+  certificate that does not check out, or a rejected module under `tartan lean --check`)
 - `2`: execution, parse, or toolchain error
 - `3`: undischarged premises under `--strict`, `--deny-assumptions` or `--max-hypotheses`
 - `4`: a coverage gate failed (see [COVERAGE.md](COVERAGE.md))
@@ -561,6 +587,12 @@ a signature or a core lemma that changes is a miss, so a cached verdict cannot g
 cached runs no Lean at all — over docscribe's library the second run takes 0.2 seconds instead of 20.
 `TARTAN_CACHE_DIR` moves the store and `TARTAN_NO_CACHE=1` turns it off. `tartan cert` always compiles, because the
 certificate records which axioms the proof used.
+
+A verdict reached before `lake build` has produced the core's olean is not stored, under any diagnostic code: the
+message such a run prints describes the workspace, not the method, and serving it later would hide the fixed build.
+`tartan cache stats` reports the entry count, size and oldest entry, and `tartan cache prune` removes entries older
+than `--older-than DAYS` or the oldest ones above `--max-size SIZE`; without a limit it removes nothing. Certificates
+live in their own store and are never touched by prune.
 
 ## Status
 

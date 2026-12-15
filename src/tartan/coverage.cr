@@ -347,13 +347,18 @@ module Tartan
       private def write_events(io : IO) : Nil
         return if @events.empty?
         io << "  cutoffs\n"
-        @events.each { |event| io << "    " << event << '\n' }
+        @events.each { |event| write_event(io, event) }
       end
 
       private def write_file_events(io : IO) : Nil
         return if @file_events.empty?
         io << "  file cutoffs\n"
-        @file_events.each { |event| io << "    " << event << '\n' }
+        @file_events.each { |event| write_event(io, event) }
+      end
+
+      private def write_event(io : IO, event : IR::CutoffEvent) : Nil
+        io << "    " << event << '\n'
+        io << "      hint: " << event.reason.hint << '\n'
       end
 
       private def row(io : IO, label : String, value : Int32) : Nil

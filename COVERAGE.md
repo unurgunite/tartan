@@ -5,7 +5,8 @@ alike), then reports how they split between proven, conditional, refuted and cut
 the same source produce byte-identical output.
 
 `--write-baseline` stores the report unchanged, so the baseline in `.tartan/coverage-baseline.json` is the same document
-that `--format json` prints. There is one format to keep honest, not two.
+that `--format json` prints. There is one format to keep honest, not two. `--format sarif` projects the same report to
+SARIF results for refuted and cutoff methods.
 
 ## How a file is proved
 

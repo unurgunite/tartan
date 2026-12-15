@@ -96,7 +96,7 @@ module Tartan
       private def remember(method : IR::Method) : Nil
         return unless Cache.enabled?
         report = Diagnostics::Report.new([] of Diagnostics::Diagnostic, method.hypotheses)
-        Cache.store(Cache.key(method, @workspace, @lake), report)
+        Cache.store(Cache.key(method, @workspace, @lake), report, @workspace)
       end
 
       # Drops the methods with nothing to prove, recording each as a cutoff.

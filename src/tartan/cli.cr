@@ -6,8 +6,10 @@ require "./coverage"
 require "./corpus"
 require "./certificate"
 require "./backends/lean4/emitter"
-require "./frontends/crystal"
-require "./frontends/ruby"
+require "./frontends"
+require "./verify"
+require "./server"
+require "./sarif"
 
 module Tartan
   module CLI
@@ -29,16 +31,18 @@ module Tartan
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
         lean     Emit a Lean module from method JSON
-        server   Start the JSON-RPC server (not implemented)
-        cache    Manage the proof cache (not implemented)
+        server   Serve verification over JSON-RPC on a unix socket
+        cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
         --help, -h
 
       Exit codes:
         0  Success
-        1  Type soundness violation
+        1  Type soundness violation or a failed check
         2  Execution, parse, or toolchain error
+        3  Undischarged premises under a strict flag
+        4  Coverage gate failed
       TEXT
 
     VERIFY_USAGE = <<-TEXT
@@ -48,7 +52,7 @@ module Tartan
       `lake env lean`, and report diagnostics.
 
       Options:
-        --format FORMAT        text or json (default: text)
+        --format FORMAT        text, json or sarif (default: text)
         --strict               Exit 3 when premises are left undischarged
         --deny-assumptions     Same as --strict
         --max-hypotheses N     Exit 3 when more than N premises stay open
@@ -57,7 +61,8 @@ module Tartan
 
       Use `-` as the input path to read the payload from stdin.  A `.cr` or
       `.rb` path is translated first and every method is verified; text mode
-      prints one block per method and json mode one object per line.
+      prints one block per method and json mode one object per line.  sarif
+      writes one SARIF 2.1.0 log with the diagnostics and cutoffs of the run.
 
       Exit codes: 0 proven or conditional, 1 refuted, 2 execution limit,
       3 undischarged premises under a strict flag.
@@ -71,9 +76,13 @@ module Tartan
       Options:
         -o PATH, --output PATH   Write the module to PATH instead of stdout
         --check                  Compile the module with `lake env lean`
+        --format FORMAT          text or json (default: text)
         -h, --help               Show this help
 
       Use `-` as the input path to read the payload from stdin.
+
+      Exit codes: 0 success, 1 the module did not compile under --check,
+      2 execution limit.
       TEXT
 
     # Parsed options for the `verify` command.
@@ -92,19 +101,26 @@ module Tartan
       print them as a JSON array.
 
       Options:
-        -o PATH, --output PATH   Write the JSON to PATH instead of stdout
+        -o PATH, --output PATH   Write the output to PATH instead of stdout
+        --format FORMAT          json, text or sarif (default: json)
         --declarations PATH      Read declared signatures from PATH, `-` for stdin
         -h, --help               Show this help
 
-      Constructs outside the supported subset are reported on stderr as
-      cutoffs and make the command exit 2, so partial translations cannot be
-      mistaken for complete ones.
+      json prints the canonical method payloads, text prints one line per
+      method, and sarif writes the cutoffs as a SARIF 2.1.0 log.
+
+      Constructs outside the supported subset are reported as cutoffs and make
+      the command exit 2, so partial translations cannot be mistaken for
+      complete ones.
+
+      Exit codes: 0 complete translation, 2 cutoffs or execution limit.
       TEXT
 
     # Parsed options for the `ir` command.
     class IrOptions
       property input : String?
       property output : String?
+      property format : String = "json"
       property declarations : String?
     end
 
@@ -117,7 +133,7 @@ module Tartan
       one by one so every diagnostic lands on the method it belongs to.
 
       Options:
-        --format FORMAT              text or json (default: text)
+        --format FORMAT              text, json or sarif (default: text)
         --write-baseline PATH        Store the report as the baseline to compare against
         --baseline PATH              Fail when the run is worse than the baseline
         --min-effective-ratio R      Fail when (proven + conditional) / total is below R
@@ -134,19 +150,27 @@ module Tartan
       4 when a coverage gate failed.  A refuted method alone is not a gate.
       TEXT
 
+    # Parsed options for the `corpus` command.
+    class CorpusOptions
+      property format : String = "text"
+      property dir : String?
+    end
+
     DEFAULT_CORPUS_DIR = "corpus/crystal"
 
     CORPUS_USAGE = <<-TEXT
-      Usage: tartan corpus [directory]
+      Usage: tartan corpus [directory] [options]
 
       Translates every `.cr` file in the directory, proves each method through
       Lean, and compares the result with the `# expect: <verdict>` line at the
       top of the file.  Verdicts are proven, unproven, cutoff and error.
 
       Options:
+        --format FORMAT   text or json (default: text)
         -h, --help        Show this help
 
-      Exits 0 when every file matches its expectation and 1 when one does not.
+      Exit codes: 0 every file matches, 1 a file does not match, 2 execution
+      limit.
       TEXT
 
     # Parsed options for the `coverage` command.
@@ -176,6 +200,7 @@ module Tartan
         --cert-dir DIR  Write the bundle under DIR instead of the XDG cache
         --check      Re-check a bundle: recompute the id, re-emit the module
                      from the stored IR and compile it again
+        --format FORMAT  text or json (default: text)
         -h, --help   Show this help
 
       Use `-` as the input path to read the payload from stdin.
@@ -188,7 +213,35 @@ module Tartan
     class CertOptions
       property input : String?
       property output : String?
+      property format : String = "text"
       property? check = false
+    end
+
+    CACHE_USAGE = <<-TEXT
+      Usage: tartan cache <stats|prune> [options]
+
+      Inspect and trim the proof cache.  A certificate bundle lives in its own
+      store and is never touched by prune.
+
+      Commands:
+        stats   Report the entry count, total size and oldest entry
+        prune   Remove entries; removes nothing unless a limit is given
+
+      Options:
+        --older-than DAYS   Remove entries last written more than DAYS ago
+        --max-size SIZE     Remove the oldest entries until the cache is at most
+                            SIZE bytes; K, M and G suffixes are 1024-based
+        --format FORMAT     text or json (default: text)
+        -h, --help          Show this help
+
+      Exit codes: 0 success, 2 execution limit.
+      TEXT
+
+    # Parsed options for the `cache` command.
+    class CacheOptions
+      property older_than : Time::Span?
+      property max_bytes : Int64?
+      property format : String = "text"
     end
 
     # Parsed options for the `premises` command.
@@ -209,7 +262,7 @@ module Tartan
 
       Options:
         --ruby PATH         Interpreter to run the checks with (default: ruby on PATH)
-        --format FORMAT     text or json (default: text)
+        --format FORMAT     text, json or sarif (default: text)
         --timeout SECONDS   Give up after this long (default: 60)
         -h, --help          Show this help
 
@@ -224,8 +277,40 @@ module Tartan
     class LeanOptions
       property input : String?
       property output : String?
+      property format : String = "text"
       property? check = false
     end
+
+    SERVER_USAGE = <<-TEXT
+      Usage: tartan server [options]
+
+      Serve `tartan verify` over JSON-RPC 2.0 on a unix socket, one request
+      or a batch array per line of JSON, so another process checks files
+      without spawning the binary per file.  The protocol lives in SERVER.md.
+
+      Options:
+        --socket PATH    Listen on PATH (default: $TARTAN_SOCKET, else
+                         $XDG_CACHE_HOME/tartan/tartan.sock)
+        --format FORMAT  json, the protocol format (default: json)
+        -h, --help       Show this help
+
+      The socket is removed on exit.
+
+      Exit codes: 0 clean shutdown, 2 execution limit.
+      TEXT
+
+    DOCTOR_USAGE = <<-TEXT
+      Usage: tartan doctor [options]
+
+      Check that the local toolchain (Crystal, Lean, lake, elan) is complete.
+
+      Options:
+        --format FORMAT  text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 every tool was found, 2 a tool is missing or an option is
+      invalid.
+      TEXT
 
     def self.run(argv : Array(String), output : IO = STDOUT, error : IO = STDERR, input : IO = STDIN) : Int32
       case argv.first?
@@ -244,16 +329,17 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "doctor"          then doctor(output)
-      when "lean"            then lean(argv[1..], output, error, input)
-      when "verify"          then verify(argv[1..], output, error, input)
-      when "ir"              then ir(argv[1..], output, error, input)
-      when "coverage"        then coverage(argv[1..], output, error, input)
-      when "corpus"          then corpus(argv[1..], output, error)
-      when "cert"            then cert(argv[1..], output, error, input)
-      when "premises"        then premises(argv[1..], output, error)
-      when "server", "cache" then not_implemented(argv.first, error)
-      else                        unknown_command(argv.first, error)
+      when "doctor"   then doctor(argv[1..], output, error)
+      when "lean"     then lean(argv[1..], output, error, input)
+      when "verify"   then verify(argv[1..], output, error, input)
+      when "ir"       then ir(argv[1..], output, error, input)
+      when "coverage" then coverage(argv[1..], output, error, input)
+      when "corpus"   then corpus(argv[1..], output, error)
+      when "cert"     then cert(argv[1..], output, error, input)
+      when "premises" then premises(argv[1..], output, error)
+      when "server"   then server(argv[1..], output, error)
+      when "cache"    then cache(argv[1..], output, error)
+      else                 unknown_command(argv.first, error)
       end
     end
 
@@ -272,7 +358,7 @@ module Tartan
 
     # Options that consume the following argument.
     private def self.ir_option_value(arg : String, args : Array(String), index : Int32) : String?
-      return unless arg == "--output" || arg == "-o" || arg == "--declarations"
+      return unless arg == "--output" || arg == "-o" || arg == "--declarations" || arg == "--format"
       args[index + 1]?
     end
 
@@ -287,16 +373,21 @@ module Tartan
       when "--help", "-h"
         output.print IR_USAGE
         return EXIT_OK
-      when "--output", "-o"
-        return ir_error(error, "--output requires a value") unless value
-        options.output = value
-      when "--declarations"
-        return ir_error(error, "--declarations requires a value") unless value
-        options.declarations = value
+      when "--output", "-o", "--declarations", "--format"
+        return ir_error(error, "#{arg} requires a value") unless value
+        ir_value_option(arg, value, options)
       else
         return parse_ir_positional(arg, options, error)
       end
       nil
+    end
+
+    private def self.ir_value_option(arg : String, value : String, options : IrOptions) : Nil
+      case arg
+      when "--output", "-o" then options.output = value
+      when "--declarations" then options.declarations = value
+      else                       options.format = value
+      end
     end
 
     private def self.parse_ir_positional(arg : String, options : IrOptions, error : IO) : Int32?
@@ -309,23 +400,56 @@ module Tartan
     private def self.run_ir(options : IrOptions, output : IO, error : IO, input_io : IO) : Int32
       input = options.input
       return ir_error(error, "missing input path") unless input
+      format = options.format
+      return ir_error(error, "unknown format #{format}") unless {"json", "text", "sarif"}.includes?(format)
       result = translate_file(input, declarations(options.declarations, input_io))
-      report_unused_declarations(result, error)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error)
-      write_ir(result, options.output, output)
-      result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
+      cutoffs = result.cutoffs + result.file_cutoffs
+      code = cutoffs.empty? ? EXIT_OK : EXIT_ERROR
+      report_unused_declarations(result.unused_declarations, error)
+      report_cutoffs(cutoffs, error) unless format == "sarif"
+      payload = case format
+                when "json" then ir_json(result)
+                when "text" then ir_text(result)
+                else             SARIF.from_cutoffs(cutoffs, {"file" => input, "exit_code" => code.to_s})
+                end
+      write_output(payload, options.output, output)
+      code
     rescue ex
       ir_error(error, frontend_failure(ex))
     end
 
-    # Picks the frontend from the file extension.  A source file is a source
-    # file: the command names the path, not the language.
+    private def self.ir_json(result : Frontends::Syntax::Result) : String
+      String.build do |io|
+        io << '['
+        result.methods.each_with_index do |method, index|
+          io << ',' if index > 0
+          io << method.canonical_json
+        end
+        io << ']'
+      end
+    end
+
+    private def self.ir_text(result : Frontends::Syntax::Result) : String
+      String.build do |io|
+        result.methods.each do |method|
+          io << method.symbol << ": " << method.return_type.to_lean << '\n'
+        end
+      end
+    end
+
+    private def self.write_output(payload : String, path : String?, output : IO) : Nil
+      if path
+        File.write(path, payload.ends_with?('\n') ? payload : payload + "\n")
+      else
+        output.puts payload
+      end
+    end
+
     private def self.translate_file(
       path : String,
       declarations : Contracts::Declarations::Set? = nil,
     ) : Frontends::Syntax::Result
-      return Frontends::Ruby::Frontend.translate_file(path, declarations) if path.ends_with?(".rb")
-      Frontends::Crystal::Frontend.translate_file(path, declarations)
+      Frontends.translate_file(path, declarations)
     end
 
     # Declared signatures are optional: without them a language with no
@@ -356,56 +480,91 @@ module Tartan
       end
     end
 
-    private def self.write_ir(result : Frontends::Syntax::Result, path : String?, output : IO) : Nil
-      json = String.build do |io|
-        io << '['
-        result.methods.each_with_index do |method, index|
-          io << ',' if index > 0
-          io << method.canonical_json
-        end
-        io << ']'
-      end
-      if path
-        File.write(path, json + "\n")
-      else
-        output.puts json
-      end
-    end
-
     # A declarations document may cover several files, so a signature this run
     # did not use is a warning.  It never changes the verdict or the exit code.
     private def self.report_unused_declarations(
-      result : Frontends::Syntax::Result,
+      unused : Array(Contracts::Declarations::Signature),
       error : IO,
     ) : Nil
-      result.unused_declarations.each do |signature|
+      unused.each do |signature|
         error.puts "tartan: warning: declaration for #{signature.symbol} was not used"
       end
     end
 
     private def self.report_cutoffs(
       cutoffs : Array(IR::CutoffEvent),
-      file_cutoffs : Array(IR::CutoffEvent),
       error : IO,
       label : String = "tartan ir",
     ) : Nil
-      (cutoffs + file_cutoffs).each do |cutoff|
+      cutoffs.each do |cutoff|
         error.puts "#{label}: #{cutoff.reason.to_token}: #{cutoff.symbol}: #{cutoff.message}"
+        error.puts "  hint: #{cutoff.reason.hint}"
       end
     end
 
     private def self.corpus(args : Array(String), output : IO, error : IO) : Int32
-      if args.includes?("--help") || args.includes?("-h")
-        output.print CORPUS_USAGE
-        return EXIT_OK
+      return corpus_usage(output) if args.includes?("--help") || args.includes?("-h")
+      options = CorpusOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--format"
+          index += 1
+          return corpus_error(error, "--format requires a value") if index >= args.size
+          options.format = args[index]
+        elsif arg.starts_with?('-')
+          return corpus_error(error, "unknown option #{arg}")
+        elsif options.dir
+          return corpus_error(error, "expected at most one directory")
+        else
+          options.dir = arg
+        end
+        index += 1
       end
-      dir = args.first? || DEFAULT_CORPUS_DIR
-      outcomes = Corpus.run(dir)
-      return corpus_error(error, "no corpus files in #{dir}") if outcomes.empty?
-      outcomes.each { |outcome| output.puts outcome }
+      run_corpus(options, output, error)
+    end
+
+    private def self.corpus_usage(output : IO) : Int32
+      output.print CORPUS_USAGE
+      EXIT_OK
+    end
+
+    private def self.run_corpus(options : CorpusOptions, output : IO, error : IO) : Int32
+      return corpus_error(error, "unknown format #{options.format}") unless {"text", "json"}.includes?(options.format)
+      directory = options.dir || DEFAULT_CORPUS_DIR
+      outcomes = Corpus.run(directory)
+      return corpus_error(error, "no corpus files in #{directory}") if outcomes.empty?
       failed = outcomes.count { |outcome| !outcome.ok? }
-      output.puts "#{outcomes.size - failed}/#{outcomes.size} corpus files match"
+      if options.format == "json"
+        output.puts corpus_json(outcomes, failed)
+      else
+        outcomes.each { |outcome| output.puts outcome }
+        output.puts "#{outcomes.size - failed}/#{outcomes.size} corpus files match"
+      end
       failed.zero? ? EXIT_OK : EXIT_REFUTED
+    end
+
+    private def self.corpus_json(outcomes : Array(Corpus::Outcome), failed : Int32) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "total", outcomes.size
+          json.field "matched", outcomes.size - failed
+          json.field "files" do
+            json.array do
+              outcomes.each do |outcome|
+                json.object do
+                  json.field "name", outcome.name
+                  json.field "expected", outcome.expected
+                  json.field "observed", outcome.observed
+                  json.field "ok", outcome.ok?
+                  json.field "detail", outcome.detail
+                end
+              end
+            end
+          end
+        end
+      end
     end
 
     private def self.cert(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
@@ -413,7 +572,7 @@ module Tartan
       index = 0
       while index < args.size
         arg = args[index]
-        value = arg == "--cert-dir" ? args[index + 1]? : nil
+        value = (arg == "--cert-dir" || arg == "--format") ? args[index + 1]? : nil
         code = parse_cert_option(arg, value, options, output, error)
         return code if code
         index += value ? 2 : 1
@@ -434,26 +593,27 @@ module Tartan
         return EXIT_OK
       when "--check"
         options.check = true
-      when "--cert-dir"
-        return cert_out_option(value, options, error)
+      when "--cert-dir", "--format"
+        return cert_error(error, "#{arg} requires a value") unless value
+        arg == "--cert-dir" ? options.output = value : options.format = value
       else
-        return cert_error(error, "unknown option #{arg}") if arg.starts_with?('-') && arg != "-"
-        return cert_error(error, "expected one input path") if options.input
-        options.input = arg
+        return cert_positional(arg, options, error)
       end
       nil
     end
 
-    private def self.cert_out_option(value : String?, options : CertOptions, error : IO) : Int32?
-      return cert_error(error, "--cert-dir requires a directory") unless value
-      options.output = value
+    private def self.cert_positional(arg : String, options : CertOptions, error : IO) : Int32?
+      return cert_error(error, "unknown option #{arg}") if arg.starts_with?('-') && arg != "-"
+      return cert_error(error, "expected one input path") if options.input
+      options.input = arg
       nil
     end
 
     private def self.run_cert(options : CertOptions, output : IO, error : IO, input_io : IO) : Int32
       input = options.input
       return cert_error(error, "missing input path") unless input
-      return check_cert(input, output, error) if options.check?
+      return cert_error(error, "unknown format #{options.format}") unless {"text", "json"}.includes?(options.format)
+      return check_cert(input, output, error, options.format) if options.check?
       write_cert(input, options, output, error, input_io)
     rescue ex
       cert_error(error, ex.message || ex.class.name)
@@ -468,17 +628,29 @@ module Tartan
       lean, refute = emit_for_cert(method)
       lake = Process.find_executable("lake")
       return cert_error(error, "lake not found on PATH") unless lake
-      report, bundle = Certificate.certify(method, lake, ".", lean_project_dir, lean, refute)
+      report, bundle = Certificate.certify(method, lake, ".", Diagnostics::Verifier.project_dir, lean, refute)
       # Nothing proved means nothing to certify: a bundle whose theorem says
       # `top <: top` is evidence of nothing at all.
       if report.verdict.cutoff?
-        output.puts "verdict     #{report.verdict.to_token}"
-        report.diagnostics.each { |diagnostic| output.puts "diagnostic  #{diagnostic.code}: #{diagnostic.message}" }
+        print_cert_cutoff(report, options.format, output)
         return report.exit_code
       end
       dir = Certificate::Store.write(bundle, options.output || Certificate::Store.default_root)
-      print_certificate(report, bundle, dir, output)
+      if options.format == "json"
+        output.puts bundle.manifest.to_json
+      else
+        print_certificate(report, bundle, dir, output)
+      end
       report.exit_code
+    end
+
+    private def self.print_cert_cutoff(report : Diagnostics::Report, format : String, output : IO) : Nil
+      if format == "json"
+        output.puts report.to_json
+        return
+      end
+      output.puts "verdict     #{report.verdict.to_token}"
+      report.diagnostics.each { |diagnostic| output.puts "diagnostic  #{diagnostic.code}: #{diagnostic.message}" }
     end
 
     # `tartan ir FILE` prints a list of methods.  A certificate covers one of
@@ -524,18 +696,41 @@ module Tartan
       output.puts "bundle      #{dir}"
     end
 
-    private def self.check_cert(input : String, output : IO, error : IO) : Int32
+    private def self.check_cert(input : String, output : IO, error : IO, format : String = "text") : Int32
       dir = File.directory?(input) ? input : File.join(Certificate::Store.default_root, input)
       return cert_error(error, "no bundle at #{dir}") unless File.directory?(dir)
       checker = Certificate::Checker.new(dir, Process.find_executable("lake"))
-      return cert_ok(dir, output) if checker.check
-      checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+      if checker.check
+        return cert_ok(dir, output, format)
+      end
+      if format == "json"
+        output.puts cert_check_json(dir, checker.problems)
+      else
+        checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+      end
       EXIT_REFUTED
     end
 
-    private def self.cert_ok(dir : String, output : IO) : Int32
-      output.puts "certificate #{File.basename(dir)} checks out"
+    private def self.cert_ok(dir : String, output : IO, format : String = "text") : Int32
+      if format == "json"
+        output.puts cert_check_json(dir, [] of String)
+      else
+        output.puts "certificate #{File.basename(dir)} checks out"
+      end
       EXIT_OK
+    end
+
+    private def self.cert_check_json(dir : String, problems : Array(String)) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "cert_id", File.basename(dir)
+          json.field "ok", problems.empty?
+          json.field "problems" do
+            json.array { problems.each { |problem| json.string(problem) } }
+          end
+        end
+      end
     end
 
     private def self.cert_error(error : IO, message : String) : Int32
@@ -603,29 +798,66 @@ module Tartan
       input = options.input
       return premises_error(error, "missing input path") unless input
       format = options.format
-      return premises_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
-
+      return premises_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
       result = translate_file(input)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan premises")
-      if result.premises.empty?
-        # An empty answer is still an answer: a consumer reading the JSON stream
-        # must not have to parse prose to learn there was nothing to check.
-        output.puts(format == "json" ? premises_json_empty(input) : "tartan premises: no open premises in #{input}")
-        return EXIT_OK
-      end
-
+      cutoffs = result.cutoffs + result.file_cutoffs
+      report_cutoffs(cutoffs, error, "tartan premises") unless format == "sarif"
+      return print_empty_premises(input, format, cutoffs, output) if result.premises.empty?
       ruby = options.ruby || Process.find_executable("ruby")
       return premises_error(error, "ruby not found on PATH") unless ruby
-
-      seconds = options.timeout
-      span = seconds ? seconds.seconds : Premises::Runner::DEFAULT_TIMEOUT
-      report = Premises::Runner.check(input, result.premises, ruby, span)
-      return premises_error(error, premises_failure(report)) unless report.status.zero?
-
-      output.puts(format == "json" ? premises_json(input, report) : premises_text(report))
+      report = check_premises(input, result.premises, ruby, options.timeout, error)
+      return EXIT_ERROR unless report
+      print_premises(input, format, report, cutoffs, output)
       report.violated.empty? ? EXIT_OK : EXIT_REFUTED
     rescue ex
       premises_error(error, frontend_failure(ex))
+    end
+
+    private def self.check_premises(
+      input : String,
+      premises : Array(Premises::Premise),
+      ruby : String,
+      timeout : Float64?,
+      error : IO,
+    ) : Premises::Runner::Report?
+      span = timeout ? timeout.seconds : Premises::Runner::DEFAULT_TIMEOUT
+      report = Premises::Runner.check(input, premises, ruby, span)
+      return report if report.status.zero?
+      premises_option_error(error, premises_failure(report))
+    end
+
+    private def self.premises_option_error(error : IO, message : String) : Nil
+      premises_error(error, message)
+    end
+
+    # An empty answer is still an answer: a consumer reading the JSON stream
+    # must not have to parse prose to learn there was nothing to check.
+    private def self.print_empty_premises(
+      input : String,
+      format : String,
+      cutoffs : Array(IR::CutoffEvent),
+      output : IO,
+    ) : Int32
+      case format
+      when "json"  then output.puts premises_json_empty(input)
+      when "sarif" then output.puts SARIF.log(cutoffs: cutoffs, properties: {"file" => input})
+      else              output.puts "tartan premises: no open premises in #{input}"
+      end
+      EXIT_OK
+    end
+
+    private def self.print_premises(
+      input : String,
+      format : String,
+      report : Premises::Runner::Report,
+      cutoffs : Array(IR::CutoffEvent),
+      output : IO,
+    ) : Nil
+      case format
+      when "json"  then output.puts premises_json(input, report)
+      when "sarif" then output.puts SARIF.from_premises(input, report, cutoffs)
+      else              output.puts premises_text(report)
+      end
     end
 
     private def self.premises_failure(report : Premises::Runner::Report) : String
@@ -649,12 +881,13 @@ module Tartan
     end
 
     private def self.premises_json_empty(input : String) : String
-      %({"file":#{input.inspect},"violated":0,"premises":[]})
+      %({"version":1,"file":#{input.inspect},"violated":0,"premises":[]})
     end
 
     private def self.premises_json(input : String, report : Premises::Runner::Report) : String
       JSON.build do |json|
         json.object do
+          json.field "version", 1
           json.field "file", input
           json.field "violated", report.violated.size
           json.field "premises" do
@@ -719,7 +952,7 @@ module Tartan
     private def self.run_coverage(options : CoverageOptions, output : IO, error : IO, input_io : IO) : Int32
       return coverage_error(error, "missing input path") if options.inputs.empty?
       format = options.format
-      return coverage_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+      return coverage_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
 
       lake = Process.find_executable("lake")
       return coverage_error(error, "lake not found on PATH") unless lake
@@ -734,7 +967,11 @@ module Tartan
         return EXIT_OK
       end
 
-      output.puts(format == "json" ? report.to_json : report.to_text(options.inputs.join(" ")))
+      case format
+      when "json"  then output.puts report.to_json
+      when "sarif" then output.puts SARIF.from_coverage(report)
+      else              output.puts report.to_text(options.inputs.join(" "))
+      end
       coverage_gate(options, report, error)
     rescue ex
       coverage_error(error, frontend_failure(ex))
@@ -900,7 +1137,7 @@ module Tartan
       format = options.format
       input = options.input
       return verify_error(error, "missing input path") unless input
-      return verify_error(error, "unknown format #{format}") unless format == "text" || format == "json"
+      return verify_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
       verify_payload(input, options, output, error, input_io)
     rescue ex
       verify_failure(ex, options.format, output)
@@ -929,112 +1166,38 @@ module Tartan
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
-      result = translate_file(path, declarations(options.declarations, input_io))
-      report_unused_declarations(result, error)
-      # The toolchain is looked up per method, so a refutable obligation is
-      # reported without Lean and a file of cutoffs needs none at all.
-      reports = verify_methods(result.methods, options, Process.find_executable("lake"), output)
-      report_cutoffs(result.cutoffs, result.file_cutoffs, error, "tartan verify")
+      outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
+      report_unused_declarations(outcome.unused_declarations, error)
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
-      worst = reports.max_of? { |report| strict_exit(report, options) || report.exit_code }
-      return worst if worst
-      result.cutoffs.empty? && result.file_cutoffs.empty? ? EXIT_OK : EXIT_ERROR
-    end
-
-    private def self.verify_methods(
-      methods : Array(IR::Method),
-      options : VerifyOptions,
-      lake : String?,
-      output : IO,
-    ) : Array(Diagnostics::Report)
-      methods.compact_map do |method|
-        output.puts "#{method.symbol}:" if options.format == "text"
-        verify_method(method, options, lake, output)
+      worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }
+      code = worst || (outcome.cutoffs.empty? ? EXIT_OK : EXIT_ERROR)
+      if options.format == "sarif"
+        reports = outcome.entries.map { |entry| {entry.symbol, entry.report} }
+        output.puts SARIF.log(reports, outcome.cutoffs, {"file" => path, "exit_code" => code.to_s})
+      else
+        outcome.entries.each do |entry|
+          output.puts "#{entry.symbol}:" if options.format == "text"
+          print_report(entry.report, options.format, output, entry.symbol)
+        end
+        report_cutoffs(outcome.cutoffs, error, "tartan verify")
       end
-    end
-
-    private def self.verify_method(
-      method : IR::Method,
-      options : VerifyOptions,
-      lake : String?,
-      output : IO,
-    ) : Diagnostics::Report
-      lean = Backends::Lean4::Emitter.new.emit(method)
-      report = lake ? Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean) : toolchain_report
-      print_report(report, options.format, output)
-      report
-    rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
-      # A refutation is a verdict TARTAN can state; an obligation the emitter
-      # cannot write a proof for is a limit of this method.  Neither is a reason
-      # to stop before the other methods of the file are looked at.
-      report = if Certificate.refutable?(method.body.static_type, method.return_type)
-                 refuted_report(method, ex)
-               else
-                 unsupported_report(method, ex)
-               end
-      print_report(report, options.format, output)
-      report
-    end
-
-    # The obligation the emitter could not express, reported against the method
-    # it belongs to so a file run continues and reaches the same verdict
-    # `tartan coverage` would give that method.
-    private def self.unsupported_report(method : IR::Method, ex : Exception) : Diagnostics::Report
-      diagnostic = Diagnostics::Diagnostic.new(
-        "tartan.unsupported_subtyping",
-        "error",
-        ex.message || "unsupported subtyping",
-        method.span.try(&.file),
-        method.span.try(&.start_line),
-        method.span.try(&.start_column),
-      )
-      Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Cutoff)
+      code
     end
 
     # A false obligation needs no toolchain: two different primitive types are
     # disjoint in `Tartan.Subtype`, so no proof exists and Lean would reject the
     # module anyway.
     private def self.emit_refuted(method : IR::Method, ex : Exception, format : String, output : IO) : Int32
-      report = refuted_report(method, ex)
-      print_report(report, format, output)
+      report = Verify.refuted_report(method, ex)
+      print_report(report, format, output, method.symbol)
       report.exit_code
     end
 
-    # A false obligation is a verdict TARTAN can state without Lean: two
-    # different primitive types are disjoint in `Tartan.Subtype`.
-    private def self.refuted_report(method : IR::Method, ex : Exception) : Diagnostics::Report
-      diagnostic = Diagnostics::Diagnostic.new(
-        "tartan.refuted_obligation",
-        "error",
-        refutation_message(method, ex),
-        method.span.try(&.file),
-        method.span.try(&.start_line),
-        method.span.try(&.start_column),
-      )
-      Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
-    end
-
-    # Two different primitive types are disjoint, so the message can name the
-    # reason instead of repeating the emitter's inability to prove it.
-    private def self.refutation_message(method : IR::Method, ex : Exception) : String
-      inferred = method.body.static_type.normalize.to_lean
-      declared = method.return_type.normalize.to_lean
-      return ex.message || "the inferred type is not below the declared type" if inferred == declared
-      "#{inferred} is not below #{declared}: they are different primitive types, which are disjoint"
-    end
-
     private def self.verify_failure(ex : Exception, format : String, output : IO) : Int32
-      case ex
-      when Backends::Lean4::Emitter::UnsupportedSubtyping
-        emit_report("tartan.unsupported_subtyping", ex.message || "unsupported subtyping", format, output)
-      when JSON::ParseException, ArgumentError
-        emit_report("tartan.parse_error", ex.message || "invalid method payload", format, output)
-      when IO::Error
-        emit_report("tartan.io_error", ex.message || "input/output error", format, output)
-      else
-        emit_report("tartan.internal_error", ex.message || ex.class.name, format, output)
-      end
+      report = Verify.failure_report(ex)
+      print_report(report, format, output)
+      report.exit_code
     end
 
     private def self.check_verify(
@@ -1047,8 +1210,8 @@ module Tartan
       unless lake
         return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
-      report = Diagnostics::Verifier.verify(method, lake, lean_project_dir, lean)
-      print_report(report, options.format, output)
+      report = Diagnostics::Verifier.verify(method, lake, Diagnostics::Verifier.project_dir, lean)
+      print_report(report, options.format, output, method.symbol)
       strict_exit(report, options) || report.exit_code
     end
 
@@ -1062,21 +1225,24 @@ module Tartan
       EXIT_UNPROVEN_ASSUMPTIONS
     end
 
-    private def self.toolchain_report : Diagnostics::Report
-      Diagnostics::Report.new(
-        [Diagnostics::Diagnostic.new("tartan.toolchain_error", "error", "lake not found on PATH")],
-      )
-    end
-
     private def self.emit_report(code : String, message : String, format : String, output : IO) : Int32
       report = Diagnostics::Report.new([Diagnostics::Diagnostic.new(code, "error", message)])
       print_report(report, format, output)
       report.exit_code
     end
 
-    private def self.print_report(report : Diagnostics::Report, format : String, output : IO) : Nil
-      if format == "json"
+    private def self.print_report(
+      report : Diagnostics::Report,
+      format : String,
+      output : IO,
+      symbol : String? = nil,
+    ) : Nil
+      case format
+      when "json"
         output.puts report.to_json
+      when "sarif"
+        properties = {"verdict" => report.verdict.to_token, "exit_code" => report.exit_code.to_s}
+        output.puts SARIF.log([{symbol, report}], properties: properties)
       else
         output.print report.to_text
       end
@@ -1093,26 +1259,40 @@ module Tartan
     end
 
     private def self.lean(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
+      code, options = parse_lean_args(args, output, error)
+      return code if code
+      run_lean(options, output, error, input_io)
+    end
+
+    private def self.parse_lean_args(args : Array(String), output : IO, error : IO) : Tuple(Int32?, LeanOptions)
       options = LeanOptions.new
       index = 0
       while index < args.size
-        case args[index]
-        when "--help", "-h"
-          output.print LEAN_USAGE
-          return EXIT_OK
-        when "--check"
-          options.check = true
-        when "--output", "-o"
-          index += 1
-          return lean_error(error, "--output requires a path") if index >= args.size
-          options.output = args[index]
-        else
-          code = parse_lean_positional(args[index], options, error)
-          return code if code
-        end
-        index += 1
+        arg = args[index]
+        return {lean_usage(output), options} if arg == "--help" || arg == "-h"
+        step = lean_option(arg, args[index + 1]?, options, error)
+        return {step, options} if step
+        index += (arg == "--output" || arg == "-o" || arg == "--format") ? 2 : 1
       end
-      run_lean(options, output, error, input_io)
+      {nil, options}
+    end
+
+    private def self.lean_usage(output : IO) : Int32
+      output.print LEAN_USAGE
+      EXIT_OK
+    end
+
+    private def self.lean_option(arg : String, value : String?, options : LeanOptions, error : IO) : Int32?
+      case arg
+      when "--check"
+        options.check = true
+      when "--output", "-o", "--format"
+        return lean_error(error, "#{arg} requires a value") unless value
+        arg == "--format" ? options.format = value : options.output = value
+      else
+        return parse_lean_positional(arg, options, error)
+      end
+      nil
     end
 
     private def self.parse_lean_positional(arg : String, options : LeanOptions, error : IO) : Int32?
@@ -1125,13 +1305,16 @@ module Tartan
     private def self.run_lean(options : LeanOptions, output : IO, error : IO, input_io : IO) : Int32
       input = options.input
       return lean_error(error, "missing input path") unless input
+      format = options.format
+      return lean_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
       payload = read_payload(input, input_io)
       method = IR::Serializer.load_method(payload)
       lean = Backends::Lean4::Emitter.new.emit(method)
+      rendered = format == "json" ? lean_json(method, lean) : lean
       if path = options.output
-        File.write(path, lean)
+        File.write(path, rendered)
       else
-        output.print lean
+        output.print rendered
       end
       options.check? ? check_lean(lean, options.output, output, error) : EXIT_OK
     rescue ex
@@ -1152,21 +1335,20 @@ module Tartan
       status
     end
 
+    private def self.lean_json(method : IR::Method, lean : String) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "symbol", method.symbol
+          json.field "module", lean
+        end
+      end
+    end
+
     private def self.run_lean_check(lake : String, path : String, output : IO, error : IO) : Int32
       absolute = File.expand_path(path)
-      result = Process.run(lake, ["env", "lean", absolute], output: output, error: error, chdir: lean_project_dir)
+      result = Process.run(lake, ["env", "lean", absolute], output: output, error: error, chdir: Diagnostics::Verifier.project_dir)
       result.success? ? EXIT_OK : EXIT_REFUTED
-    end
-
-    private def self.lean_project_dir : String
-      return "." if File.exists?("lakefile.lean") || File.exists?("lakefile.toml")
-      return "lean" if File.exists?(File.join("lean", "lakefile.lean"))
-      "."
-    end
-
-    private def self.not_implemented(command : String, error : IO) : Int32
-      error.puts "tartan #{command} is not implemented in v#{Tartan::VERSION}."
-      EXIT_ERROR
     end
 
     private def self.unknown_command(command : String, error : IO) : Int32
@@ -1180,23 +1362,304 @@ module Tartan
       EXIT_ERROR
     end
 
-    private def self.doctor(output : IO) : Int32
-      output.puts "TARTAN doctor"
-      output.puts "  crystal #{Crystal::VERSION} (#{Process.executable_path || "unknown"})"
+    private def self.server(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("--help") || args.includes?("-h")
+        output.print SERVER_USAGE
+        return EXIT_OK
+      end
+      path = parse_server_args(args, error)
+      return EXIT_ERROR unless path
+      daemon = Server::Daemon.new(path, Diagnostics::Verifier.project_dir)
+      begin
+        daemon.bind
+      rescue ex : Server::Error | Socket::BindError | File::Error | IO::Error
+        server_error(error, "cannot listen on #{path}: #{ex.message}")
+        return EXIT_ERROR
+      end
+      at_exit { daemon.close }
+      Process.on_terminate { daemon.stop }
+      output.puts "tartan server: listening on #{path}"
+      output.flush
+      daemon.serve
+      daemon.close
+      EXIT_OK
+    end
 
-      ok = true
-      {"lean", "lake", "elan"}.each do |tool|
-        path = Process.find_executable(tool)
-        if path
-          output.puts "  #{tool.ljust(7)} #{tool_version(path)} (#{path})"
-        else
-          output.puts "  #{tool.ljust(7)} missing"
-          ok = false
+    # Returns the socket path, or nil after printing the error.
+    private def self.parse_server_args(args : Array(String), error : IO) : String?
+      path = nil
+      index = 0
+      while index < args.size
+        arg = args[index]
+        return server_error(error, "unknown option #{arg}") unless arg == "--socket" || arg == "--format"
+        return server_error(error, "#{arg} requires a value") if index + 1 >= args.size
+        value = args[index + 1]
+        if arg == "--socket"
+          path = value
+        elsif value != "json"
+          return server_error(error, "unknown format #{value}")
+        end
+        index += 2
+      end
+      path || Server.default_socket
+    end
+
+    private def self.server_error(error : IO, message : String) : Nil
+      error.puts "tartan server: #{message}"
+    end
+
+    private def self.cache(args : Array(String), output : IO, error : IO) : Int32
+      command = args.first?
+      return cache_error(error, "missing cache command") unless command
+      if command == "--help" || command == "-h"
+        output.print CACHE_USAGE
+        return EXIT_OK
+      end
+      case command
+      when "stats" then cache_stats(args[1..], output, error)
+      when "prune" then cache_prune(args[1..], output, error)
+      else              cache_error(error, "unknown cache command #{command}")
+      end
+    end
+
+    private def self.cache_stats(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("--help") || args.includes?("-h")
+        output.print CACHE_USAGE
+        return EXIT_OK
+      end
+      format = cache_stats_format(args, error)
+      return EXIT_ERROR unless format
+      stored = Cache.entries
+      oldest = stored.first?
+      if format == "json"
+        output.puts cache_stats_json(stored, oldest)
+      else
+        print_cache_stats(stored, oldest, output)
+      end
+      EXIT_OK
+    end
+
+    private def self.cache_stats_format(args : Array(String), error : IO) : String?
+      format = "text"
+      index = 0
+      while index < args.size
+        return cache_option_error(error, "unknown option #{args[index]}") unless args[index] == "--format"
+        index += 1
+        return cache_option_error(error, "--format requires a value") if index >= args.size
+        format = args[index]
+        index += 1
+      end
+      return cache_option_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+      format
+    end
+
+    private def self.cache_option_error(error : IO, message : String) : Nil
+      cache_error(error, message)
+    end
+
+    private def self.print_cache_stats(stored : Array(Cache::Entry), oldest : Cache::Entry?, output : IO) : Nil
+      output.puts "tartan cache stats"
+      output.puts "  directory  #{Cache.dir}"
+      output.puts "  entries    #{stored.size}"
+      output.puts "  size       #{stored.sum(&.size)}"
+      output.puts "  oldest     #{oldest ? oldest.modified.to_s : "-"}"
+    end
+
+    private def self.cache_stats_json(stored : Array(Cache::Entry), oldest : Cache::Entry?) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "directory", Cache.dir
+          json.field "entries", stored.size
+          json.field "size", stored.sum(&.size)
+          json.field "oldest", oldest.try(&.modified.to_s)
         end
       end
+    end
 
-      output.puts(ok ? "Toolchain OK." : "Toolchain incomplete.")
+    private def self.cache_prune(args : Array(String), output : IO, error : IO) : Int32
+      options = CacheOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--help" || arg == "-h"
+          output.print CACHE_USAGE
+          return EXIT_OK
+        end
+        code = parse_cache_prune_option(arg, args[index + 1]?, options, error)
+        return code if code
+        index += 2
+      end
+      return cache_error(error, "unknown format #{options.format}") unless {"text", "json"}.includes?(options.format)
+      removed = Cache.prune(options.older_than, options.max_bytes)
+      if options.format == "json"
+        output.puts cache_prune_json(removed)
+      else
+        print_cache_prune(removed, output)
+      end
+      EXIT_OK
+    end
+
+    private def self.print_cache_prune(removed : Array(Cache::Entry), output : IO) : Nil
+      output.puts "tartan cache prune"
+      output.puts "  removed    #{removed.size}"
+      output.puts "  freed      #{removed.sum(&.size)}"
+    end
+
+    private def self.cache_prune_json(removed : Array(Cache::Entry)) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "removed", removed.size
+          json.field "freed", removed.sum(&.size)
+        end
+      end
+    end
+
+    private def self.parse_cache_prune_option(
+      arg : String,
+      value : String?,
+      options : CacheOptions,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--format"
+        return cache_error(error, "--format requires a value") unless value
+        options.format = value
+      when "--older-than", "--max-size"
+        return cache_prune_limit(arg, value, options, error)
+      else
+        return cache_error(error, "unknown option #{arg}")
+      end
+      nil
+    end
+
+    private def self.cache_prune_limit(arg : String, value : String?, options : CacheOptions, error : IO) : Int32?
+      if arg == "--older-than"
+        span = age_span(value)
+        return cache_error(error, "--older-than requires a positive number of days") unless span
+        options.older_than = span
+      else
+        bytes = value ? parse_size(value) : nil
+        return cache_error(error, "--max-size requires a positive size") unless bytes
+        options.max_bytes = bytes
+      end
+      nil
+    end
+
+    private def self.age_span(days : String?) : Time::Span?
+      value = days.try(&.to_f?)
+      return unless value && value > 0
+      (value * 86400).seconds
+    end
+
+    private def self.parse_size(text : String) : Int64?
+      match = /\A(\d+)([KkMmGg]?)\z/.match(text)
+      return unless match
+      number = match[1].to_i64?
+      return unless number
+      multiplier = case match[2].upcase
+                   when "K" then 1024_i64
+                   when "M" then 1024_i64 * 1024
+                   when "G" then 1024_i64 * 1024 * 1024
+                   else          1_i64
+                   end
+      number * multiplier
+    end
+
+    private def self.cache_error(error : IO, message : String) : Int32
+      error.puts "tartan cache: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.doctor(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("--help") || args.includes?("-h")
+        output.print DOCTOR_USAGE
+        return EXIT_OK
+      end
+      format = doctor_format(args, error)
+      return EXIT_ERROR unless format
+      executable = Process.executable_path || "unknown"
+      tools = doctor_tools
+      ok = tools.all? { |(_, path, _)| path }
+      if format == "json"
+        output.puts doctor_json(executable, tools, ok)
+      else
+        print_doctor(executable, tools, ok, output)
+      end
       ok ? EXIT_OK : EXIT_ERROR
+    end
+
+    private def self.doctor_format(args : Array(String), error : IO) : String?
+      format = "text"
+      index = 0
+      while index < args.size
+        return doctor_option_error(error, "unknown option #{args[index]}") unless args[index] == "--format"
+        index += 1
+        return doctor_option_error(error, "--format requires a value") if index >= args.size
+        format = args[index]
+        index += 1
+      end
+      return doctor_option_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+      format
+    end
+
+    private def self.doctor_option_error(error : IO, message : String) : Nil
+      error.puts "tartan doctor: #{message}"
+    end
+
+    private def self.doctor_tools : Array(Tuple(String, String?, String?))
+      tools = [] of Tuple(String, String?, String?)
+      {"lean", "lake", "elan"}.each do |tool|
+        path = Process.find_executable(tool)
+        tools << {tool, path, path ? tool_version(path) : nil}
+      end
+      tools
+    end
+
+    private def self.print_doctor(
+      executable : String,
+      tools : Array(Tuple(String, String?, String?)),
+      ok : Bool,
+      output : IO,
+    ) : Nil
+      output.puts "TARTAN doctor"
+      output.puts "  crystal #{Crystal::VERSION} (#{executable})"
+      tools.each do |(tool, path, version)|
+        if path
+          output.puts "  #{tool.ljust(7)} #{version} (#{path})"
+        else
+          output.puts "  #{tool.ljust(7)} missing"
+        end
+      end
+      output.puts(ok ? "Toolchain OK." : "Toolchain incomplete.")
+    end
+
+    private def self.doctor_json(
+      executable : String,
+      tools : Array(Tuple(String, String?, String?)),
+      ok : Bool,
+    ) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "ok", ok
+          json.field "crystal", Crystal::VERSION
+          json.field "executable", executable
+          json.field "tools" do
+            json.array { tools.each { |tool| write_doctor_tool(json, tool) } }
+          end
+        end
+      end
+    end
+
+    private def self.write_doctor_tool(json : JSON::Builder, tool : Tuple(String, String?, String?)) : Nil
+      name, path, version = tool
+      json.object do
+        json.field "name", name
+        json.field "version", version
+        json.field "path", path
+      end
     end
 
     private def self.tool_version(path : String) : String

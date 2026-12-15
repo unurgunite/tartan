@@ -101,7 +101,7 @@ module Tartan
           file.flush
           result = LeanRunner.run(lake, file.path, workspace, timeout)
           report = report_for(result, method, file.path, hypotheses)
-          Cache.store(cache_key, report) if cache_key
+          Cache.store(cache_key, report, workspace) if cache_key
           return Outcome.new(report, result)
         end
         raise IO::Error.new("could not write a temporary Lean module")

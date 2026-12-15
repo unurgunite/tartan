@@ -43,12 +43,20 @@ describe Tartan::CLI do
     error.to_s.should contain("Unknown command: unknown")
   end
 
-  it "returns an error for a stub command" do
+  it "prints server help" do
+    output = IO::Memory.new
+    code = Tartan::CLI.run(["server", "--help"], output, output)
+
+    code.should eq(0)
+    output.to_s.should contain("Usage: tartan server")
+  end
+
+  it "rejects a bad server option" do
     error = IO::Memory.new
-    code = Tartan::CLI.run(["server"], STDOUT, error)
+    code = Tartan::CLI.run(["server", "--sockett"], STDOUT, error)
 
     code.should eq(2)
-    error.to_s.should contain("not implemented")
+    error.to_s.should contain("unknown option --sockett")
   end
 
   it "reports the local toolchain" do
@@ -60,6 +68,42 @@ describe Tartan::CLI do
     output.to_s.should contain("lean")
     output.to_s.should contain("lake")
     output.to_s.should contain("elan")
+  end
+
+  it "reports the toolchain as json" do
+    output = IO::Memory.new
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["doctor", "--format", "json"], output, error)
+
+    (code == 0 || code == 2).should be_true
+    error.to_s.should be_empty
+    payload = JSON.parse(output.to_s)
+    payload["version"].as_i.should eq(1)
+    payload["tools"].as_a.map(&.["name"].as_s).should eq(["lean", "lake", "elan"])
+    payload["ok"].as_bool.should eq(code == 0)
+  end
+
+  it "prints doctor help and refuses an unknown format" do
+    output = IO::Memory.new
+    code = Tartan::CLI.run(["doctor", "--help"], output, IO::Memory.new)
+    code.should eq(0)
+    output.to_s.should contain("Usage: tartan doctor")
+
+    error = IO::Memory.new
+    Tartan::CLI.run(["doctor", "--format", "yaml"], IO::Memory.new, error).should eq(2)
+    error.to_s.should contain("unknown format yaml")
+  end
+
+  it "prints help for every command" do
+    %w[verify ir coverage corpus cert premises lean server cache doctor].each do |command|
+      output = IO::Memory.new
+      error = IO::Memory.new
+      code = Tartan::CLI.run([command, "--help"], output, error)
+
+      code.should eq(0)
+      output.to_s.should contain("Usage: tartan #{command}")
+      error.to_s.should be_empty
+    end
   end
 
   it "accepts the short version and help flags" do
@@ -76,14 +120,12 @@ describe Tartan::CLI do
     end
   end
 
-  it "reports every stub command as unimplemented" do
-    ["server", "cache"].each do |command|
-      error = IO::Memory.new
-      code = Tartan::CLI.run([command], STDOUT, error)
+  it "prints cache help" do
+    output = IO::Memory.new
+    code = Tartan::CLI.run(["cache", "--help"], output, output)
 
-      code.should eq(2)
-      error.to_s.should contain("tartan #{command} is not implemented")
-    end
+    code.should eq(0)
+    output.to_s.should contain("Usage: tartan cache")
   end
 
   it "emits a Lean module from method JSON" do
@@ -98,6 +140,35 @@ describe Tartan::CLI do
       output.to_s.should contain("def emitted")
       output.to_s.should contain("theorem emitted_sound")
       error.to_s.should be_empty
+    end
+  end
+
+  it "wraps the Lean module as json" do
+    File.tempfile("tartan-method", ".json") do |file|
+      file.print lean_payload
+      file.flush
+      output = IO::Memory.new
+      error = IO::Memory.new
+      code = Tartan::CLI.run(["lean", file.path, "--format", "json"], output, error)
+
+      code.should eq(0)
+      error.to_s.should be_empty
+      payload = JSON.parse(output.to_s)
+      payload["version"].as_i.should eq(1)
+      payload["symbol"].as_s.should eq("emitted")
+      payload["module"].as_s.should contain("def emitted")
+    end
+  end
+
+  it "rejects an unknown lean format" do
+    File.tempfile("tartan-method", ".json") do |file|
+      file.print lean_payload
+      file.flush
+      error = IO::Memory.new
+      code = Tartan::CLI.run(["lean", file.path, "--format", "yaml"], IO::Memory.new, error)
+
+      code.should eq(2)
+      error.to_s.should contain("unknown format yaml")
     end
   end
 
