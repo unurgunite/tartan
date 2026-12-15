@@ -30,7 +30,7 @@ module Tartan
         premises Check the open premises against a running program
         lean     Emit a Lean module from method JSON
         server   Start the JSON-RPC server (not implemented)
-        cache    Manage the proof cache (not implemented)
+        cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
         --help, -h
@@ -191,6 +191,31 @@ module Tartan
       property? check = false
     end
 
+    CACHE_USAGE = <<-TEXT
+      Usage: tartan cache <stats|prune> [options]
+
+      Inspect and trim the proof cache.  A certificate bundle lives in its own
+      store and is never touched by prune.
+
+      Commands:
+        stats   Report the entry count, total size and oldest entry
+        prune   Remove entries; removes nothing unless a limit is given
+
+      Options:
+        --older-than DAYS   Remove entries last written more than DAYS ago
+        --max-size SIZE     Remove the oldest entries until the cache is at most
+                            SIZE bytes; K, M and G suffixes are 1024-based
+        -h, --help          Show this help
+
+      Exit codes: 0 success, 2 execution limit.
+      TEXT
+
+    # Parsed options for the `cache` command.
+    class CacheOptions
+      property older_than : Time::Span?
+      property max_bytes : Int64?
+    end
+
     # Parsed options for the `premises` command.
     class PremisesOptions
       property input : String?
@@ -244,16 +269,17 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "doctor"          then doctor(output)
-      when "lean"            then lean(argv[1..], output, error, input)
-      when "verify"          then verify(argv[1..], output, error, input)
-      when "ir"              then ir(argv[1..], output, error, input)
-      when "coverage"        then coverage(argv[1..], output, error, input)
-      when "corpus"          then corpus(argv[1..], output, error)
-      when "cert"            then cert(argv[1..], output, error, input)
-      when "premises"        then premises(argv[1..], output, error)
-      when "server", "cache" then not_implemented(argv.first, error)
-      else                        unknown_command(argv.first, error)
+      when "doctor"   then doctor(output)
+      when "lean"     then lean(argv[1..], output, error, input)
+      when "verify"   then verify(argv[1..], output, error, input)
+      when "ir"       then ir(argv[1..], output, error, input)
+      when "coverage" then coverage(argv[1..], output, error, input)
+      when "corpus"   then corpus(argv[1..], output, error)
+      when "cert"     then cert(argv[1..], output, error, input)
+      when "premises" then premises(argv[1..], output, error)
+      when "server"   then not_implemented(argv.first, error)
+      when "cache"    then cache(argv[1..], output, error)
+      else                 unknown_command(argv.first, error)
       end
     end
 
@@ -1177,6 +1203,104 @@ module Tartan
 
     private def self.lean_error(error : IO, message : String) : Int32
       error.puts "tartan lean: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.cache(args : Array(String), output : IO, error : IO) : Int32
+      command = args.first?
+      return cache_error(error, "missing cache command") unless command
+      if command == "--help" || command == "-h"
+        output.print CACHE_USAGE
+        return EXIT_OK
+      end
+      case command
+      when "stats" then cache_stats(args[1..], output, error)
+      when "prune" then cache_prune(args[1..], output, error)
+      else              cache_error(error, "unknown cache command #{command}")
+      end
+    end
+
+    private def self.cache_stats(args : Array(String), output : IO, error : IO) : Int32
+      args.each do |arg|
+        if arg == "--help" || arg == "-h"
+          output.print CACHE_USAGE
+          return EXIT_OK
+        end
+        return cache_error(error, "unknown option #{arg}")
+      end
+      stored = Cache.entries
+      oldest = stored.first?
+      output.puts "tartan cache stats"
+      output.puts "  directory  #{Cache.dir}"
+      output.puts "  entries    #{stored.size}"
+      output.puts "  size       #{stored.sum(&.size)}"
+      output.puts "  oldest     #{oldest ? oldest.modified.to_s : "-"}"
+      EXIT_OK
+    end
+
+    private def self.cache_prune(args : Array(String), output : IO, error : IO) : Int32
+      options = CacheOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--help" || arg == "-h"
+          output.print CACHE_USAGE
+          return EXIT_OK
+        end
+        code = parse_cache_prune_option(arg, args[index + 1]?, options, error)
+        return code if code
+        index += 2
+      end
+      removed = Cache.prune(options.older_than, options.max_bytes)
+      output.puts "tartan cache prune"
+      output.puts "  removed    #{removed.size}"
+      output.puts "  freed      #{removed.sum(&.size)}"
+      EXIT_OK
+    end
+
+    private def self.parse_cache_prune_option(
+      arg : String,
+      value : String?,
+      options : CacheOptions,
+      error : IO,
+    ) : Int32?
+      case arg
+      when "--older-than"
+        span = age_span(value)
+        return cache_error(error, "--older-than requires a positive number of days") unless span
+        options.older_than = span
+      when "--max-size"
+        bytes = value ? parse_size(value) : nil
+        return cache_error(error, "--max-size requires a positive size") unless bytes
+        options.max_bytes = bytes
+      else
+        return cache_error(error, "unknown option #{arg}")
+      end
+      nil
+    end
+
+    private def self.age_span(days : String?) : Time::Span?
+      value = days.try(&.to_f?)
+      return unless value && value > 0
+      (value * 86400).seconds
+    end
+
+    private def self.parse_size(text : String) : Int64?
+      match = /\A(\d+)([KkMmGg]?)\z/.match(text)
+      return unless match
+      number = match[1].to_i64?
+      return unless number
+      multiplier = case match[2].upcase
+                   when "K" then 1024_i64
+                   when "M" then 1024_i64 * 1024
+                   when "G" then 1024_i64 * 1024 * 1024
+                   else          1_i64
+                   end
+      number * multiplier
+    end
+
+    private def self.cache_error(error : IO, message : String) : Int32
+      error.puts "tartan cache: #{message}"
       EXIT_ERROR
     end
 

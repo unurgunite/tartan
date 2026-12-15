@@ -254,7 +254,9 @@ tartan cert --check <bundle|cert_id>
 tartan lean method.json
 tartan lean method.json --check
 tartan server
-tartan cache
+tartan cache stats
+tartan cache prune --older-than 30
+tartan cache prune --max-size 100M
 ```
 
 `tartan ir` parses a Crystal or Ruby file, translates every fully typed method into the canonical IR, and prints a JSON
@@ -299,8 +301,8 @@ than the code being wrong.
 
 A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop`
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
-exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` and `cache` are
-placeholders and return exit code `2`.
+exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open. `server` is a placeholder and
+returns exit code `2`.
 
 `tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
 script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,
@@ -561,6 +563,12 @@ a signature or a core lemma that changes is a miss, so a cached verdict cannot g
 cached runs no Lean at all — over docscribe's library the second run takes 0.2 seconds instead of 20.
 `TARTAN_CACHE_DIR` moves the store and `TARTAN_NO_CACHE=1` turns it off. `tartan cert` always compiles, because the
 certificate records which axioms the proof used.
+
+A verdict reached before `lake build` has produced the core's olean is not stored, under any diagnostic code: the
+message such a run prints describes the workspace, not the method, and serving it later would hide the fixed build.
+`tartan cache stats` reports the entry count, size and oldest entry, and `tartan cache prune` removes entries older
+than `--older-than DAYS` or the oldest ones above `--max-size SIZE`; without a limit it removes nothing. Certificates
+live in their own store and are never touched by prune.
 
 ## Status
 
