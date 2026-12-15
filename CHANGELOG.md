@@ -8,6 +8,69 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.12] — 2026-12-15
+
+This release changes how an answer leaves the tool rather than how it is reached. Three changes: the proof cache can
+be inspected and trimmed and no longer keeps a verdict obtained before the Lean core was built, the verifier runs as a
+long-lived JSON-RPC daemon on a unix socket, and every command speaks a format a caller can parse, including SARIF for
+editors. No construct enters the translated subset here, so the corpus counts stay where v0.1.11 left them.
+
+### Added
+
+- The verifier serves over a unix socket. `tartan server [--socket PATH]` speaks newline-delimited JSON-RPC 2.0
+  (`protocol` 1), with `ping` and `verify` methods; `verify` takes a path, or source text plus `language`, and optional
+  declarations, and answers `{file, exit_code, reports, cutoffs}` where every `reports[i].report` is the same object
+  `tartan verify --format json` writes. A batch array answers in order, and CLI and daemon run the same `Tartan::Verify`
+  code, so their diagnostic codes cannot drift. The socket is `$TARTAN_SOCKET` or `$XDG_CACHE_HOME/tartan/tartan.sock`,
+  mode `0600`; a stale socket file is replaced, a live one refuses the bind, and `SIGINT`/`SIGTERM` remove it on exit.
+  No pid file is written. `SERVER.md` documents the protocol.
+- The proof cache can be inspected and trimmed. `tartan cache stats` prints the directory, entry count, size and oldest
+  entry; `tartan cache prune --older-than DAYS` and `--max-size SIZE` (K/M/G read 1024-based) delete by age and then
+  oldest-first, and no flags delete nothing. Both accept `--format json`. Certificates live in their own store, so
+  pruning the proof cache never touches a released certificate.
+- Diagnostics are available as SARIF 2.1.0. `--format sarif` is accepted by `verify`, `ir`, `coverage` and `premises`;
+  `verify` writes one log per run covering every method and cutoff of the file. `ruleId` is the diagnostic code or the
+  cutoff reason token, cutoffs carry their hint and source span, and open premises are notes.
+- Every command now has `--format` and `--help`. `verify`, `ir`, `coverage` and `premises` take `text`, `json` or
+  `sarif`; `corpus`, `cert`, `lean`, `cache stats`, `cache prune` and `doctor` take `text` or `json`; `server` takes
+  `json`. Every JSON document carries a version field: the verify report stays at `version: 2`, `premises` gained
+  `version: 1` together with the new `corpus`, `doctor`, `cache`, `lean` and `cert --check` documents, and `coverage`
+  remains at `schema_version: 3`. `DIAGNOSTICS.md` lists them.
+- Cutoff events carry a hint. `IR::CutoffReason#hint` gives one actionable line per reason; the CLI prints it under the
+  cutoff on stderr, `coverage` prints it under each event in text mode, and SARIF carries it in the rule and result
+  properties.
+
+### Changed
+
+- A verdict is cached only after the Lean core was built. `Tartan::Cache.built?` checks for
+  `<workspace>/.lake/build/lib/lean/Tartan.olean` instead of classifying failures by their error text, and
+  `storable?` requires that build fact and no `tartan.toolchain_error` diagnostic. A run that produced a parseable
+  Lean message from an unbuilt `lean/.lake` used to be stored under `lean.error`; it no longer is. The cache schema is
+  bumped to `3`, so entries written under `2` are not read.
+- `tartan server` and `tartan cache` are real commands now; no CLI command is left as a placeholder.
+
+### Limitations
+
+- No syntax or inference is added: gem corpus cutoffs, stdlib cutoffs and the docscribe figures match v0.1.11.
+- The daemon is local only: unix socket, no TCP, no authentication beyond the `0600` socket permissions, and no C-ABI
+  embedding. The protocol has no per-request timeout and no cancellation; batch requests are processed in order.
+- Cache trimming is manual; storing never evicts. Prune removes files from the proof cache directory and leaves the
+  certificate store alone.
+- SARIF locations reproduce the path the diagnostic prints: a relative path stays relative and an absolute path stays
+  absolute in `artifactLocation.uri`.
+- `tartan cache --format json` is accepted by the `stats` and `prune` subcommands, not before the subcommand.
+
+### Measured
+
+- The daemon batches better than spawning the binary. On the 76 docscribe library files (1,253 method reports) a cold
+  batch after the cache schema bump took 128.426 s; a warm batch on one connection took 0.298, 0.285, 0.268 and
+  0.265 s, against 0.60, 0.62 and 0.60 s per separate `tartan verify --format json` run (about 2.2 times slower). The
+  single batch response line was 842,688 bytes.
+- Corpus figures are unchanged from v0.1.11: 21,241 gem files reach the IR with 134,725 methods and 141,819 cutoffs;
+  the 57 gated `lib/ruby/3.4.0` files keep 1,057 methods and 1,308 cutoffs; on the docscribe library, without
+  declarations 305 methods are proven, 10 conditional, 1,064 cutoff with 18 assumptions (ratio 0.2212), and with the
+  declaration document 370 proven, 9 conditional, 1,000 cutoff with 26 assumptions (ratio 0.2683); 0 refuted.
+
 ## [0.1.11] — 2026-12-14
 
 This release follows a value to where it really comes from, and a write to where it really lands. Eight changes, each
