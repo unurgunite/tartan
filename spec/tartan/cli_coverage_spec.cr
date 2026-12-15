@@ -64,6 +64,25 @@ describe "tartan coverage" do
     end
   end
 
+  it "prints a SARIF log with refuted and cutoff results" do
+    with_coverage_source("def ok : Int32\n  1 + 2\nend\ndef f(x) : Int32\n  x\nend") do |path|
+      with_fake_lake(0) do
+        code, output, _error = run_coverage_cli([path, "--format", "sarif"])
+
+        code.should eq(0)
+        document = JSON.parse(output)
+        document["version"].as_s.should eq("2.1.0")
+        run = document["runs"].as_a.first
+        run["properties"]["schema_version"].as_s.should eq("3")
+        rules = run["tool"]["driver"]["rules"].as_a.map(&.["id"].as_s)
+        rules.should contain("cutoff.missing_contract")
+        results = run["results"].as_a.select { |item| item["ruleId"].as_s == "cutoff.missing_contract" }
+        results.should_not be_empty
+        results.first["properties"]["hint"].as_s.should_not be_empty
+      end
+    end
+  end
+
   it "reports a missing input path" do
     code, _output, error = run_coverage_cli([] of String)
 

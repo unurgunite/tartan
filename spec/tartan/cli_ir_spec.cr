@@ -75,7 +75,44 @@ describe "tartan ir" do
 
       code.should eq(2)
       error.should contain("cutoff.missing_contract")
+      error.should contain("hint:")
       output.should contain(%("name":"ok"))
+    end
+  end
+
+  it "prints a text summary" do
+    with_ir_source("def bump(value : Int32) : Int32\n  value + 1\nend") do |path|
+      code, output, error = run_ir_cli([path, "--format", "text"])
+
+      code.should eq(0)
+      error.should be_empty
+      output.should eq("bump: Tartan.Ty.intTy\n")
+    end
+  end
+
+  it "writes cutoffs as a SARIF log" do
+    source = "def ok : Int32\n  1 + 2\nend\ndef odd(x) : String\n  x\nend"
+    with_ir_source(source) do |path|
+      code, output, error = run_ir_cli([path, "--format", "sarif"])
+
+      code.should eq(2)
+      error.should be_empty
+      document = JSON.parse(output)
+      document["version"].as_s.should eq("2.1.0")
+      run = document["runs"].as_a.first
+      result = run["results"].as_a.first
+      result["ruleId"].as_s.should eq("cutoff.missing_contract")
+      result["properties"]["hint"].as_s.should_not be_empty
+      run["properties"]["exit_code"].as_s.should eq("2")
+    end
+  end
+
+  it "rejects an unknown format" do
+    with_ir_source("def ok : Int32\n  1 + 2\nend") do |path|
+      code, _output, error = run_ir_cli([path, "--format", "yaml"])
+
+      code.should eq(2)
+      error.should contain("unknown format yaml")
     end
   end
 

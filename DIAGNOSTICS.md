@@ -64,6 +64,39 @@ Verdict: conditional (1 open premise).
   assumes String#frobnicate : Tartan.CallTyping "String#frobnicate" Tartan.Ty.stringTy
 ```
 
+## SARIF
+
+`tartan verify --format sarif` (and `tartan ir --format sarif`, `tartan coverage --format sarif`, `tartan premises --format sarif`)
+writes one SARIF 2.1.0 log with `$schema` set to `https://json.schemastore.org/sarif-2.1.0.json`. The log has one run whose
+`tool.driver` is `tartan` with the tool version and the rules that the results reference. The mapping is fixed:
+
+| Source | `ruleId` | `level` | Location | Properties |
+| --- | --- | --- | --- | --- |
+| Diagnostic | `code`, unchanged | `error` for `error`, `warning` for `warning`, `note` otherwise | `file` and `line`/`column` when present | `symbol`, `goal`, `trace` |
+| Open premise | `tartan.open_premise` | `note` | none | `id`, `symbol`, `contract`, `lean_prop`, `method` |
+| Cutoff event | the cutoff token, for example `cutoff.missing_contract` | `warning` | span start line and column when present | `symbol`, `hint` |
+| Coverage entry | `tartan.refuted_obligation` or the cutoff token | `error` for refuted, `warning` for cutoff | method `file` | `symbol`, `verdict`, `hint` for cutoffs |
+| Violated premise | `tartan.premise_violated` | `error` | the checked source file | `symbol`, `premise` |
+
+Rule short descriptions come from the code table below and from the cutoff hints. The run's `properties` carry the run
+context: `file`, `exit_code` and `verdict` for verify, `file` for ir and premises, and the summary counters for coverage.
+The diagnostic codes are the same as in `--format json`; SARIF changes only how they are presented. A log with no results
+is still a valid SARIF document with an empty `rules` and `results` array.
+
+## Cutoff reasons and hints
+
+Cutoffs are not diagnostics of the program: they say the check did not run. The token is the rule id in SARIF, and the
+hint is printed under the cutoff on stderr and included in SARIF rule and result properties.
+
+| Token | Meaning | Hint |
+| --- | --- | --- |
+| `cutoff.dynamic_dispatch` | The receiver type is not statically known. | make the receiver's type explicit with an annotation or a declaration |
+| `cutoff.external_dependency` | The call leaves the analyzed sources. | add a declaration for the external call with `--declarations` |
+| `cutoff.metaprogramming` | The method is generated at runtime. | write the generated method out explicitly |
+| `cutoff.missing_contract` | A call has no declared signature. | declare the callee with `--declarations`, or narrow the call to a type TARTAN knows |
+| `cutoff.search_limit_exceeded` | The proof search or Lean run hit its limit. | simplify the method or narrow the recursive and union types |
+| `cutoff.unsupported_syntax` | The construct is outside the supported subset. | rewrite the construct in the supported subset, or report it as a frontend gap |
+
 ## Diagnostic object
 
 Fields are always present, in this order:
@@ -163,9 +196,28 @@ The manifest carries `judgment` (`typing_contract`, `vm_assumption` or `refineme
 The full schema is in [CERTIFICATES.md](CERTIFICATES.md) and the rationale in
 [docs/adr/0001-tcb-and-certificate-bundle.md](docs/adr/0001-tcb-and-certificate-bundle.md).
 
+## Other versioned JSON documents
+
+Every command that prints JSON carries a version field, so a consumer can reject a document it does not understand:
+
+| Command | Field | Version | Document |
+| --- | --- | --- | --- |
+| `tartan verify` | `version` | 2 | this report, one object per method |
+| `tartan server` | protocol `1` in `ping`, same report as verify | 2 | [SERVER.md](SERVER.md) |
+| `tartan coverage` | `schema_version` | 3 | [COVERAGE.md](COVERAGE.md) |
+| `tartan premises` | `version` | 1 | `file`, `violated`, `premises` |
+| `tartan corpus` | `version` | 1 | `total`, `matched`, `files` (`name`, `expected`, `observed`, `ok`, `detail`) |
+| `tartan doctor` | `version` | 1 | `ok`, `crystal`, `executable`, `tools` (`name`, `version`, `path`) |
+| `tartan cache stats` | `version` | 1 | `directory`, `entries`, `size`, `oldest` |
+| `tartan cache prune` | `version` | 1 | `removed`, `freed` |
+| `tartan lean` | `version` | 1 | `symbol`, `module` |
+| `tartan cert` | `schema_version` in the manifest, `version` in `--check` | 1 | [CERTIFICATES.md](CERTIFICATES.md) |
+| `tartan ir` | per-method payload | IR schema | `tartan ir` prints a JSON array of canonical method payloads |
+
 ## Coverage is a separate document
 
 `tartan coverage` writes its own report, schema version 3, with a different shape: `summary` counters plus a `methods`
 list, one entry per method, and no `verdict` or `hypotheses` field. It is versioned on its own so either document can
 change without dragging the other along, and the baseline in the repository is the same document `--format json`
-prints. The full contract, the field meanings and the gate rules live in [COVERAGE.md](COVERAGE.md).
+prints. `--format sarif` projects the same report to SARIF results (refuted and cutoff methods). The full contract, the
+field meanings and the gate rules live in [COVERAGE.md](COVERAGE.md).

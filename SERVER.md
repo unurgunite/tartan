@@ -15,7 +15,8 @@ The socket is `$TARTAN_SOCKET` when set, otherwise `$XDG_CACHE_HOME/tartan/tarta
 `~/.cache/tartan/tartan.sock`); `--socket PATH` overrides both. The daemon prints
 `tartan server: listening on <path>` once it is bound. `SIGINT` and `SIGTERM` stop it, and the socket file is removed
 on exit, so a client can tell a live daemon from a stale file. A bind over a live server fails with exit code `2`; a
-stale socket file is replaced. No pid file is written.
+stale socket file is replaced. No pid file is written. `--format json` is accepted for symmetry with the other
+commands; `json` is the only output format the server speaks, and any other value exits `2`.
 
 ## Methods
 

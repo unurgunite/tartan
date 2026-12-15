@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "file_utils"
 
 private def lake_available? : Bool
   !Process.find_executable("lake").nil?
@@ -44,5 +45,43 @@ describe "tartan corpus" do
 
     code.should eq(0)
     output.should contain("Usage: tartan corpus")
+  end
+
+  it "prints the outcomes as json" do
+    dir = File.join(Dir.tempdir, "tartan-corpus-json-#{Process.pid}-#{Random.rand(1_000_000)}")
+    bin = File.join(dir, "bin")
+    file = File.join(dir, "sample.cr")
+    Dir.mkdir_p(bin)
+    File.write(file, "# expect: proven\ndef ok : Int32\n  1 + 2\nend\n")
+    lake = File.join(bin, "lake")
+    File.write(lake, "#!/bin/sh\nexit 0\n")
+    File.chmod(lake, 0o755)
+    original = ENV["PATH"]?
+    ENV["PATH"] = "#{bin}:#{original}"
+    begin
+      code, output, error = run_corpus_cli([dir, "--format", "json"])
+
+      code.should eq(0)
+      error.should be_empty
+      payload = JSON.parse(output)
+      payload["version"].as_i.should eq(1)
+      payload["total"].as_i.should eq(1)
+      payload["matched"].as_i.should eq(1)
+      payload["files"].as_a.first["observed"].as_s.should eq("proven")
+    ensure
+      if original
+        ENV["PATH"] = original
+      else
+        ENV.delete("PATH")
+      end
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "rejects an unknown format" do
+    code, _output, error = run_corpus_cli(["--format", "yaml"])
+
+    code.should eq(2)
+    error.should contain("unknown format yaml")
   end
 end
