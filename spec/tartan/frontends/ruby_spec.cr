@@ -117,6 +117,26 @@ describe Tartan::Frontends::Ruby::Frontend do
     branch.else_branch.static_type.should eq(int_type)
   end
 
+  it "turns a translator bug into a cutoff for that method only" do
+    result = translate_source(<<-RUBY)
+      def broken
+        old = wrap(1) do |arg|
+          old.call(arg)
+        end
+        old
+      end
+
+      def fine
+        1 + 2
+      end
+      RUBY
+
+    result.methods.map(&.name).should eq(["fine"])
+    cutoff = result.cutoffs.find! { |event| event.symbol == "broken" }
+    cutoff.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    cutoff.message.should contain("internal error: unknown local variable: old")
+  end
+
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
       def split_up
