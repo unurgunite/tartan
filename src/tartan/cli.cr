@@ -990,12 +990,33 @@ module Tartan
       verifier = Coverage::BatchVerifier.new(lake)
       files.each do |file|
         label = coverage_label(file)
-        result = translate_file(file, declarations)
-        entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
-        events.concat(result.cutoffs)
-        file_events.concat(result.file_cutoffs)
+        collect_file(file, label, declarations, timeouts, verifier, entries, events, file_events)
       end
       Coverage::Report.new(entries, events, file_events)
+    end
+
+    # A file the frontend cannot even parse still lands in the report as one
+    # cutoff entry: aborting the run would discard the verdicts of every other
+    # file, which is a much bigger loss than one unreadable file.
+    private def self.collect_file(
+      file : String,
+      label : String,
+      declarations : Contracts::Declarations::Set?,
+      timeouts : Coverage::Timeouts,
+      verifier : Coverage::BatchVerifier,
+      entries : Array(Coverage::Entry),
+      events : Array(IR::CutoffEvent),
+      file_events : Array(IR::CutoffEvent),
+    ) : Nil
+      result = translate_file(file, declarations)
+      entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
+      events.concat(result.cutoffs)
+      file_events.concat(result.file_cutoffs)
+    rescue ex : Frontends::Syntax::ParseError | Frontends::Syntax::InternalError
+      reason = IR::CutoffReason::UnsupportedSyntax
+      event = IR::CutoffEvent.new(reason, Frontends::Syntax::Frontend::FILE_SYMBOL, frontend_failure(ex))
+      file_events << event
+      entries << Coverage::Entry.new(label, event.symbol, "cutoff", 0, reason.to_token)
     end
 
     private def self.write_baseline(path : String, report : Coverage::Report, output : IO) : Nil
