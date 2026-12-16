@@ -88,6 +88,19 @@ proof and a cutoff recorded inside the same body are two facts about one method,
 
 When a baseline is loaded, `summary` is recomputed from `methods`. A stale or hand-edited summary cannot skew a gate.
 
+## State model
+
+Translation is single-threaded and follows the order the files are given. A
+global written by one file is visible to the files after it; a union keeps two
+methods that write one name from narrowing each other. The order is the order of
+arguments to `tartan coverage`, so pass files in the order the program loads
+them. A stateful call clears the globals the current method saw, because it may
+run code that writes them; globals recorded by earlier files stay as they were.
+
+An instance variable read in a method that does not write it gets the type the
+class's `initialize` gave it. A write in any other method does not establish the
+field for every object, so it does not change that answer.
+
 ## Cutoff reasons
 
 A cutoff names one method and carries exactly one reason from a closed set. A site that needs a seventh reason means

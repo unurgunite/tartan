@@ -65,10 +65,12 @@ module Tartan
           getter declarations : Contracts::Declarations::Set?
           getter global_aliases : Hash(String, String)
           getter class_constants : Set(String)
+          getter globals : Hash(String, IR::Type)?
 
           def initialize(
             @file, @table, @defs, @file_cutoffs, @constants, @callees,
             @contracts, @provider, @untyped_params, @declarations, @global_aliases, @class_constants,
+            @globals,
           )
           end
         end
@@ -83,8 +85,9 @@ module Tartan
           provider : String = "crystal",
           untyped_params : Bool = false,
           declarations : Contracts::Declarations::Set? = nil,
+          globals : Hash(String, IR::Type)? = nil,
         ) : Result
-          context = build_context(tree, file, contracts, provider, untyped_params, declarations)
+          context = build_context(tree, file, contracts, provider, untyped_params, declarations, globals)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
           used = translate_defs(context, methods, cutoffs)
@@ -104,10 +107,10 @@ module Tartan
           provider : String,
           untyped_params : Bool,
           declarations : Contracts::Declarations::Set?,
+          globals : Hash(String, IR::Type)?,
         ) : Context
           table = SymbolTable.build(tree)
-          defs = [] of Tuple(DefNode, String?)
-          file_cutoffs = [] of IR::CutoffEvent
+          defs = [] of Tuple(DefNode, String?); file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
           aliases, global_aliases = alias_maps(tree)
           constants, class_constants = constant_types(tree, table, file, contracts, provider)
@@ -116,7 +119,7 @@ module Tartan
           )
           Context.new(
             file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
-            global_aliases, class_constants,
+            global_aliases, class_constants, globals,
           )
         end
 
@@ -179,6 +182,8 @@ module Tartan
           translator.callee_types = context.callees
           translator.global_aliases = context.global_aliases
           translator.class_constants = context.class_constants
+          translator.shared_globals = context.globals
+          translator.class_ivars = context.callees.class_ivars
           translator
         end
 

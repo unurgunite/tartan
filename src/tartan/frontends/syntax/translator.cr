@@ -63,6 +63,10 @@ module Tartan
 
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # Globals written by files translated earlier in the same run.
+        property shared_globals : Hash(String, IR::Type)? = nil
+        # Fields whose type the class's `initialize` establishes.
+        property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
         # `alias $new $old`: a second name for the same global slot.
         property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
@@ -95,10 +99,28 @@ module Tartan
           expr = translate_expr(body)
           @tail_call = false
           declared = @declared || expr.static_type.normalize
+          export_globals
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
             owner, node.class_method?,
           )
+        end
+
+        private def class_ivar(name : String) : IR::Type?
+          owner = @owner
+          return unless owner
+          @class_ivars["#{owner}/@#{name.lchop('@')}"]?
+        end
+
+        # A global written here is visible to files translated later.  A union
+        # keeps two methods that write one name from narrowing each other.
+        private def export_globals : Nil
+          shared = @shared_globals
+          return unless shared
+          @globals.each do |name, type|
+            old = shared[name]?
+            shared[name] = old.nil? ? type : IR::Type::Union.new([old, type]).normalize
+          end
         end
 
         # Types a file-level constant initializer.  A value the translator
@@ -800,7 +822,7 @@ module Tartan
         end
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr
-          IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new).with_span(node.span)
+          IR::IvarRead.new(node.name, @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new).with_span(node.span)
         end
 
         # A constant written at file level has one value, so its type is known.
@@ -842,7 +864,7 @@ module Tartan
 
         private def translate_global_read(node : GlobalReadNode) : IR::Expr
           name = global_name(node.name)
-          IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new).with_span(node.span)
+          IR::GlobalRead.new(name, @globals[name]? || @shared_globals.try(&.[name]?) || IR::Type::Top.new).with_span(node.span)
         end
 
         private def translate_global_write(node : GlobalWriteNode) : IR::Expr
@@ -878,10 +900,10 @@ module Tartan
         private def op_assign_read(node : OpAssignNode) : IR::Expr
           case node.target
           when .ivar?
-            IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new)
+            IR::IvarRead.new(node.name, @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new)
           when .global?
             name = global_name(node.name)
-            IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new)
+            IR::GlobalRead.new(name, @globals[name]? || @shared_globals.try(&.[name]?) || IR::Type::Top.new)
           else
             IR::Var.new(node.name, @locals[node.name]? || IR::Type::Top.new)
           end.with_span(node.span)
