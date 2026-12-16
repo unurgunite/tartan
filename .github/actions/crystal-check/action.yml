@@ -58,6 +58,15 @@ runs:
       shell: bash
       run: ./bin/catalyst --ci src spec bin scripts
 
+    - name: Set up Ruby with the pinned prism
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '3.4'
+
+    - name: Install the pinned prism gem
+      shell: bash
+      run: gem install prism -v 2.2.0 --no-document
+
     - name: Run specs
       shell: bash
       run: crystal spec
