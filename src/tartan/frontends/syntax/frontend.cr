@@ -66,11 +66,12 @@ module Tartan
           getter global_aliases : Hash(String, String)
           getter class_constants : Set(String)
           getter globals : Hash(String, IR::Type)?
+          getter owners : Set(String)
 
           def initialize(
             @file, @table, @defs, @file_cutoffs, @constants, @callees,
             @contracts, @provider, @untyped_params, @declarations, @global_aliases, @class_constants,
-            @globals,
+            @globals, @owners,
           )
           end
         end
@@ -112,14 +113,13 @@ module Tartan
           table = SymbolTable.build(tree)
           defs = [] of Tuple(DefNode, String?); file_cutoffs = [] of IR::CutoffEvent
           each_def(tree, defs, file_cutoffs)
+          owners = file_owners(tree)
           aliases, global_aliases = alias_maps(tree)
           constants, class_constants = constant_types(tree, table, file, contracts, provider)
-          callees = CalleeTypes.resolve(
-            tree, defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases,
-          )
+          callees = CalleeTypes.resolve(tree, defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases)
           Context.new(
             file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
-            global_aliases, class_constants, globals,
+            global_aliases, class_constants, globals, owners,
           )
         end
 
@@ -172,6 +172,13 @@ module Tartan
           symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           cutoffs << IR::CutoffEvent.new(ex.reason, symbol, ex.detail, ex.span || node.span)
           nil
+        rescue ex : InternalError
+          # A translator bug costs the method it happened in, not the file: the
+          # rest of the file still reaches the IR, and the report names the
+          # method rather than aborting the run.
+          symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
+          cutoffs << IR::CutoffEvent.new(InternalError::REASON, symbol, "internal error: #{ex.detail}", ex.span || node.span)
+          nil
         end
 
         private def translator_for(context : Context) : Translator
@@ -184,6 +191,7 @@ module Tartan
           translator.class_constants = context.class_constants
           translator.shared_globals = context.globals
           translator.class_ivars = context.callees.class_ivars
+          translator.class_names = context.owners
           translator
         end
 
@@ -334,6 +342,26 @@ module Tartan
             collected << {node, owner}
           when UnsupportedNode
             cutoffs << IR::CutoffEvent.new(node.reason, FILE_SYMBOL, node.detail, node.span)
+          end
+        end
+
+        private def file_owners(tree : Node) : Set(String)
+          owners = Set(String).new
+          collect_classes(tree, owners)
+          owners
+        end
+
+        # Every class or module the file opens, nested names qualified.
+        private def collect_classes(node : Node?, owners : Set(String), owner : String? = nil) : Nil
+          case node
+          when Nil, DefNode
+            nil
+          when ModuleNode, ClassNode
+            name = qualify(owner, node.name)
+            owners << name
+            collect_classes(node.body, owners, name)
+          when SeqNode
+            node.nodes.each { |child| collect_classes(child, owners, owner) }
           end
         end
 

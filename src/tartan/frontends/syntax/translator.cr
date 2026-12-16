@@ -28,6 +28,8 @@ module Tartan
         # Constants this file assigns a value built by one of CLASS_FACTORIES.
         # The constant holds the class itself, not an instance of it.
         property class_constants : Set(String) = Set(String).new
+        # Classes and modules the file defines: a bare name for one is a class object.
+        property class_names : Set(String) = Set(String).new
 
         def initialize(
           @table : SymbolTable,
@@ -163,7 +165,7 @@ module Tartan
         private def declared_return(node : DefNode) : IR::Type?
           return unless @declaration
           return unless @declaration.try(&.bindable?)
-          @declaration.try(&.return_type)
+          @declaration.try { |signature| resolve_self(signature.return_type) }
         end
 
         private def abstract_method(node : DefNode) : Unsupported
@@ -243,9 +245,9 @@ module Tartan
           signature = @declaration
           return unless signature
           if param.keyword?
-            signature.params.find { |entry| entry.kind.keyword? && entry.name == param.name }.try(&.type)
+            signature.params.find { |entry| entry.kind.keyword? && entry.name == param.name }.try { |entry| resolve_self(entry.type) }
           else
-            signature.params.select { |entry| !entry.kind.keyword? }[positional]?.try(&.type)
+            signature.params.select { |entry| !entry.kind.keyword? }[positional]?.try { |entry| resolve_self(entry.type) }
           end
         end
 
@@ -829,6 +831,9 @@ module Tartan
         # That the value survives until the read is not proved here: it becomes
         # a named premise of the generated theorem instead of a silent guess.
         private def translate_constant_read(node : ConstantReadNode) : IR::Expr
+          if @class_names.includes?(node.name) || @class_constants.includes?(node.name)
+            return IR::Var.new(node.name, IR::Type::Nominal.new(node.name)).with_span(node.span)
+          end
           type = @constants[node.name]?
           unless type
             @unresolved_constants << node.name
@@ -845,7 +850,7 @@ module Tartan
           # A constant that holds a class holds the class itself, not an
           # instance of it, and the type language has no name for a class
           # object. The claim would be false, so it is not made.
-          return if @class_constants.includes?(name)
+          return if @class_constants.includes?(name) || @class_names.includes?(name)
           proposition = %(Tartan.ConstantValue #{name.inspect} (#{type.normalize.to_lean}))
           return if @hypotheses.any? { |hypothesis| hypothesis.lean_prop == proposition }
           contract = "constant #{name} -> #{type.normalize.to_lean}"
@@ -894,6 +899,10 @@ module Tartan
           if operator = node.operator
             return op_assign_write(node, operator_assign(read, operator, value))
           end
+          old = read.static_type.normalize
+          # `x ||= v` runs v only when x is nil or false.  A slot known to be
+          # nil holds v afterwards, not nil | v.
+          return op_assign_write(node, value) if node.kind.or? && old.is_a?(IR::Type::NilTy)
           op_assign_write(node, IR::Phi.new(node.name, [read, value]).with_span(node.span))
         end
 
@@ -942,12 +951,22 @@ module Tartan
         private def translate_multi_assign(node : MultiAssignNode) : IR::Expr
           value = translate_expr(node.value)
           element = element_of(value.static_type.normalize)
-          writes = node.names.map do |name|
-            @locals[name] = element
+          positional = positional_types(value, node.names.size)
+          writes = node.names.map_with_index do |name, index|
+            @locals[name] = positional.try(&.[index]?) || element
             IR::Assign.new(name, value).with_span(node.span).as(IR::Expr)
           end
           return IR::Literal.new(nil).with_span(node.span) if writes.empty?
           IR::Seq.new(writes).with_span(node.span)
+        end
+
+        # `a, b = 1, "two"` has one type per position when the right side is a
+        # list literal of the same length.  Any other right side keeps the
+        # element type for every name.
+        private def positional_types(value : IR::Expr, count : Int32) : Array(IR::Type)?
+          return unless value.is_a?(IR::Call) && value.callee == "Array"
+          return unless value.args.size == count
+          value.args.map(&.static_type.normalize)
         end
 
         # The element of a collection is its last type argument: an `Array` has
@@ -1180,13 +1199,20 @@ module Tartan
           IR::Purity::Opaque
         end
 
+        # `self` means the class the method belongs to, which is known once
+        # the method is in hand; a top-level method has no receiver class.
+        private def resolve_self(type : IR::Type) : IR::Type
+          return type unless type.is_a?(IR::Type::SelfTy)
+          IR::Type::Nominal.new(@owner || "Object")
+        end
+
         # Resolution order: the declarative contract set, then the structural
         # rules whose result depends on a type argument, then union agreement.
         private def resolve_return(type : IR::Type, name : String, arity : Int32) : IR::Type?
           return union_return(type, name, arity) if type.is_a?(IR::Type::Union)
           if receiver = receiver_name(type)
             entry = @contracts.lookup(receiver, name, arity)
-            return entry.return_type if entry
+            return resolve_self(entry.return_type) if entry
           end
           container_return(type, name, arity)
         end

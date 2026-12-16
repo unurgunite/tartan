@@ -155,8 +155,8 @@ The result type is a small language, not a general expression:
 - A nilable suffix, so `String?` is `String | Nil`.
 - Generics written with parentheses, for example `Array(Int)`.
 - Tuples written as `Tuple(Int, String)`, split on commas at the top level only.
-- `untyped`, `void` and `self` all become `Top`: none of them promises a type the body has to satisfy, so claiming
-  anything more would be a false obligation.
+- `untyped` and `void` become `Top`: they promise nothing the body has to satisfy. `self` is kept as a marker and
+  translation resolves it to the class that owns the method, so `self` in `Set#merge` means `Set`.
 - Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.
 
 The grammar has no escaping and no nesting beyond parentheses, so a manifest cannot express anything the IR cannot hold.
