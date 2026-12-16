@@ -122,6 +122,38 @@ module Tartan
         end
       end
 
+      # What one source file did with the declarations document.  `unused` is
+      # the whole document's leftover count; the lists are the part that names
+      # this file's own types, so a per-file warning is about this file.
+      struct Usage
+        getter unused : Int32
+        getter missing : Array(String)
+        getter declined : Array(String)
+
+        def initialize(
+          @unused : Int32,
+          @missing : Array(String) = [] of String,
+          @declined : Array(String) = [] of String,
+        )
+        end
+
+        def to_json(json : JSON::Builder) : Nil
+          json.object do
+            json.field "unused", @unused
+            json.field "missing" do
+              json.array do
+                @missing.each { |symbol| json.string(symbol) }
+              end
+            end
+            json.field "declined" do
+              json.array do
+                @declined.each { |symbol| json.string(symbol) }
+              end
+            end
+          end
+        end
+      end
+
       # A declaration set loaded from one document.
       class Set
         getter source : String

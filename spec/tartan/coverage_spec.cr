@@ -100,7 +100,7 @@ describe Tartan::Coverage::Report do
       [cutoff_entry("sample.cr", coverage_translate("def f(x) : Int32\n  x\nend").cutoffs.first)],
     ).to_json
 
-    json.should contain(%("schema_version":3))
+    json.should contain(%("schema_version":4))
     json.should contain(%("summary":{"total_methods":1))
     json.should contain(%("cutoff.missing_contract":1))
     json.should contain(%("methods":[{"file":"sample.cr","symbol":"f","verdict":"cutoff"))

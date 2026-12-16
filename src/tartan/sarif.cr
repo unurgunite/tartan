@@ -34,6 +34,7 @@ module Tartan
       "tartan.open_premise"          => "A premise the run could not discharge",
       "tartan.premise_violated"      => "The running program disagrees with a premise",
       "tartan.cutoff"                => "TARTAN stopped before checking this method",
+      "tartan.declaration_missing"   => "A declaration names a method the source does not define",
     }
 
     # One SARIF result before it is written as JSON.

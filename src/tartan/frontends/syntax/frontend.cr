@@ -26,6 +26,11 @@ module Tartan
         # Imported signatures this file did not use.  A declarations document
         # may describe several files, so these are a warning, not an error.
         getter unused_declarations : Array(Contracts::Declarations::Signature)
+        # Signatures whose owner is defined in this file but whose method is
+        # not, and signatures this file's methods declined.
+        getter missing_declarations : Array(Contracts::Declarations::Signature)
+        getter declined_declarations : Array(Contracts::Declarations::Signature)
+        getter declaration_usage : Contracts::Declarations::Usage?
         # Open premises with the type behind them, ready to be checked against a
         # running program.
         getter premises : Array(Premises::Premise)
@@ -42,6 +47,9 @@ module Tartan
           @unused_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
           @premises : Array(Premises::Premise) = [] of Premises::Premise,
           @warnings : Array(String) = [] of String,
+          @missing_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+          @declined_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+          @declaration_usage : Contracts::Declarations::Usage? = nil,
         )
         end
       end
@@ -52,6 +60,15 @@ module Tartan
       # a new frontend is a parser and a node mapping, not a second translator.
       module Frontend
         extend self
+
+        # The defs, owners and generated method names found in one tree.
+        private class Definitions
+          getter defs = [] of Tuple(DefNode, String?)
+          getter cutoffs = [] of IR::CutoffEvent
+          getter owners = Set(String).new
+          getter method_keys = Set(String).new
+          getter def_keys = Set(String).new
+        end
 
         # Everything one file's translation shares: the tables built from the
         # tree, the settings every def is translated under, and the cutoffs that
@@ -70,11 +87,13 @@ module Tartan
           getter global_aliases : Hash(String, String)
           getter class_constants : Set(String)
           getter owners : Set(String)
+          getter method_keys : Set(String)
+          getter def_keys : Set(String)
 
           def initialize(
             @file, @table, @defs, @file_cutoffs, @constants, @callees,
             @contracts, @provider, @untyped_params, @declarations, @global_aliases, @class_constants,
-            @owners,
+            @owners, @method_keys, @def_keys,
           )
           end
         end
@@ -94,10 +113,12 @@ module Tartan
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
           used = translate_defs(context, methods, cutoffs)
+          leftover = unused(declarations, used)
+          missing, declined, usage = classify_declarations(leftover, context)
           Result.new(
             methods, cutoffs, context.file_cutoffs, contracted(context.defs), context.defs.size,
-            unused(declarations, used), premises(methods, context.constants),
-            declaration_warnings(methods, declarations),
+            leftover, premises(methods, context.constants), declaration_warnings(methods, declarations),
+            missing, declined, usage,
           )
         end
 
@@ -113,16 +134,16 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
         ) : Context
           table = SymbolTable.build(tree)
-          defs = [] of Tuple(DefNode, String?)
-          file_cutoffs = [] of IR::CutoffEvent
-          each_def(tree, defs, file_cutoffs)
-          owners = file_owners(tree)
+          scan = scan_definitions(tree)
           aliases, global_aliases = alias_maps(tree)
+          aliases.each_key { |key| scan.method_keys << key }
           constants, class_constants = constant_types(tree, table, file, contracts, provider)
-          callees = CalleeTypes.resolve(tree, defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases)
+          callees = CalleeTypes.resolve(
+            tree, scan.defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases,
+          )
           Context.new(
-            file, table, defs, file_cutoffs, constants, callees, contracts, provider, untyped_params, declarations,
-            global_aliases, class_constants, owners,
+            file, table, scan.defs, scan.cutoffs, constants, callees, contracts, provider, untyped_params,
+            declarations, global_aliases, class_constants, scan.owners, scan.method_keys, scan.def_keys,
           )
         end
 
@@ -193,14 +214,15 @@ module Tartan
         rescue ex : Unsupported
           symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           cutoffs << IR::CutoffEvent.new(ex.reason, symbol, ex.detail, ex.span || node.span)
-          nil
+          # The signature may have been read before the method became a cutoff.
+          translator.try(&.used_declaration)
         rescue ex : InternalError
           # A translator bug costs the method it happened in, not the file: the
           # rest of the file still reaches the IR, and the report names the
           # method rather than aborting the run.
           symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           cutoffs << IR::CutoffEvent.new(InternalError::REASON, symbol, "internal error: #{ex.detail}", ex.span || node.span)
-          nil
+          translator.try(&.used_declaration)
         end
 
         private def translator_for(context : Context) : Translator
@@ -225,6 +247,42 @@ module Tartan
           return [] of Contracts::Declarations::Signature unless declarations
           taken = used.map(&.canonical_json)
           declarations.signatures.reject { |signature| taken.includes?(signature.canonical_json) }
+        end
+
+        # Splits the leftovers into what belongs to this file and what belongs
+        # to the rest of the project document.
+        private def classify_declarations(
+          leftover : Array(Contracts::Declarations::Signature),
+          context : Context,
+        ) : Tuple(
+          Array(Contracts::Declarations::Signature),
+          Array(Contracts::Declarations::Signature),
+          Contracts::Declarations::Usage?,
+        )
+          return {leftover, [] of Contracts::Declarations::Signature, nil} unless context.declarations
+          missing = leftover.select { |signature| declaration_missing?(signature, context) }
+          declined = leftover.select { |signature| declaration_declined?(signature, context) }
+          usage = Contracts::Declarations::Usage.new(
+            leftover.size, missing.map(&.symbol), declined.map(&.symbol),
+          )
+          {missing, declined, usage}
+        end
+
+        private def declaration_missing?(signature : Contracts::Declarations::Signature, context : Context) : Bool
+          owner = signature.owner
+          return false unless owner && context.owners.includes?(owner)
+          key = method_key(owner, signature.method, signature.class_method?)
+          !context.method_keys.includes?(key)
+        end
+
+        private def declaration_declined?(signature : Contracts::Declarations::Signature, context : Context) : Bool
+          return false if signature.bindable?
+          key = method_key(signature.owner, signature.method, signature.class_method?)
+          context.def_keys.includes?(key)
+        end
+
+        private def method_key(owner : String?, name : String, class_method : Bool) : String
+          "#{owner}/#{name}/#{class_method}"
         end
 
         # The type of every constant the file assigns exactly once, keyed by
@@ -346,23 +404,56 @@ module Tartan
           defs.count { |node, _owner| !node.return_type.nil? }
         end
 
-        private def each_def(
-          node : Node?,
-          collected : Array(Tuple(DefNode, String?)),
-          cutoffs : Array(IR::CutoffEvent),
-          owner : String? = nil,
-        ) : Nil
+        private def scan_definitions(tree : Node) : Definitions
+          scan = Definitions.new
+          each_def(tree, scan)
+          scan
+        end
+
+        private def each_def(node : Node?, scan : Definitions, owner : String? = nil) : Nil
+          return unless node
           case node
-          when Nil
-            nil
           when ModuleNode, ClassNode
-            each_def(node.body, collected, cutoffs, qualify(owner, node.name))
+            name = qualify(owner, node.name)
+            scan.owners << name
+            each_def(node.body, scan, name)
           when SeqNode
-            node.nodes.each { |child| each_def(child, collected, cutoffs, owner) }
+            node.nodes.each { |child| each_def(child, scan, owner) }
           when DefNode
-            collected << {node, owner}
+            collect_def(node, owner, scan)
+          when CallNode
+            collect_accessor_keys(node, owner, scan.method_keys)
           when UnsupportedNode
-            cutoffs << IR::CutoffEvent.new(node.reason, FILE_SYMBOL, node.detail, node.span)
+            scan.cutoffs << IR::CutoffEvent.new(node.reason, FILE_SYMBOL, node.detail, node.span)
+          end
+        end
+
+        private def collect_def(node : DefNode, owner : String?, scan : Definitions) : Nil
+          scan.defs << {node, owner}
+          key = method_key(owner, node.name, node.class_method?)
+          scan.def_keys << key
+          scan.method_keys << key
+        end
+
+        # `attr_reader :name` defines a method the tree has no DefNode for, so a
+        # declaration naming it exists in the source even though there is no def.
+        private def collect_accessor_keys(node : CallNode, owner : String?, method_keys : Set(String)) : Nil
+          return unless owner && node.receiver.nil?
+          readers = {"attr_reader", "attr_accessor", "attr"}.includes?(node.name)
+          writers = {"attr_writer", "attr_accessor"}.includes?(node.name)
+          return unless readers || writers
+          names = node.args.compact_map(&.as?(LitNode)).compact_map { |literal| literal_name(literal.value) }
+          names.each do |name|
+            method_keys << method_key(owner, name, false) if readers
+            method_keys << method_key(owner, "#{name}=", false) if writers
+          end
+        end
+
+        private def literal_name(value : IR::LiteralValue) : String?
+          case value
+          when String            then value
+          when IR::SymbolLiteral then value.name
+          when Symbol            then value.to_s
           end
         end
 

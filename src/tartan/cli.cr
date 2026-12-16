@@ -145,7 +145,7 @@ module Tartan
         --declarations PATH          Read declared signatures from PATH, `-` for stdin
         -h, --help                   Show this help
 
-      The report and the baseline are the same JSON document (schema 3), so
+      The report and the baseline are the same JSON document (schema 4), so
       --write-baseline stores exactly what --format json prints.
 
       Exits 0 when the run met every gate, 2 on a parse, IO or toolchain error and
@@ -409,7 +409,7 @@ module Tartan
       report_warnings(result.warnings, error)
       cutoffs = result.cutoffs + result.file_cutoffs
       code = cutoffs.empty? ? EXIT_OK : EXIT_ERROR
-      report_unused_declarations(result.unused_declarations, error)
+      report_unused_declarations(result.missing_declarations, result.declined_declarations, input, error)
       report_cutoffs(cutoffs, error) unless format == "sarif"
       payload = case format
                 when "json" then ir_json(result)
@@ -484,13 +484,19 @@ module Tartan
       end
     end
 
-    # A declarations document may cover several files, so a signature this run
-    # did not use is a warning.  It never changes the verdict or the exit code.
+    # A declarations document may cover several files.  Warn only about the
+    # signatures that name this file's own types, not about the rest of the
+    # project document.  It never changes the verdict or the exit code.
     private def self.report_unused_declarations(
-      unused : Array(Contracts::Declarations::Signature),
+      missing : Array(Contracts::Declarations::Signature),
+      declined : Array(Contracts::Declarations::Signature),
+      file : String,
       error : IO,
     ) : Nil
-      unused.each do |signature|
+      missing.each do |signature|
+        error.puts "tartan: warning: [tartan.declaration_missing] declaration for #{signature.symbol} has no method in #{file}"
+      end
+      declined.each do |signature|
         error.puts "tartan: warning: declaration for #{signature.symbol} was not used"
       end
     end
@@ -1201,7 +1207,7 @@ module Tartan
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
       outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
-      report_unused_declarations(outcome.unused_declarations, error)
+      report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, path, error)
       report_warnings(outcome.warnings, error)
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.

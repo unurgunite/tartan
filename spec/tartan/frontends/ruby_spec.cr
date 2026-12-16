@@ -1106,6 +1106,25 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.first.params.first.type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
     # Declining leaves the signature unused, which is how the user hears of it.
     result.unused_declarations.map(&.symbol).should eq(["Calc#label"])
+    result.declined_declarations.map(&.symbol).should eq(["Calc#label"])
+  end
+
+  it "reports a declaration whose owner is in the file but whose method is not" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "params": [], "return_type": "Int"},
+      {"owner": "Calc", "method": "missing", "params": [], "return_type": "Int"},
+      {"owner": "Other", "method": "label", "params": [], "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+
+    result.missing_declarations.map(&.symbol).should eq(["Calc#missing"])
+    usage = result.declaration_usage
+    usage.should_not be_nil
+    if usage
+      usage.unused.should eq(2)
+      usage.missing.should eq(["Calc#missing"])
+    end
   end
 
   it "records a cutoff when the source and the signature disagree on arity" do
@@ -1368,6 +1387,39 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.warnings.size.should eq(1)
     result.warnings.first.should contain("declaration for Calc#label")
     result.warnings.first.should contain("the body yields")
+  end
+
+  it "widens a hash through an index chain" do
+    source = <<-RUBY
+      def build
+        h = {}
+        h[:a][:b] = 1
+        h
+      end
+      RUBY
+    result = translate_source(source)
+    method = result.methods.first
+    method.return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]])
+    )
+  end
+
+  it "reports a write against a declared collection shape" do
+    source = <<-RUBY
+      def fill(h)
+        h[:x] = "str"
+        h
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": null, "method": "fill", "class_method": false,
+       "params": [{"name": "h", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Hash(Symbol, Integer)"}
+      JSON
+    result = translate_declared(source, declarations)
+    result.cutoffs.map(&.reason).should contain(Tartan::IR::CutoffReason::DeclaredShape)
+    result.cutoffs.first.message.should contain("widens declared h")
+    result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]))
   end
 
   it "resolves a declared self return type to the owning class" do
