@@ -5,7 +5,7 @@ This document is the contract for that report. The schema version is `2`; a brea
 
 ## Report
 
-The report is a single JSON object with four fields, written in this order:
+The report is a single JSON object with its fields written in this order:
 
 ```json
 {"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}
@@ -13,11 +13,22 @@ The report is a single JSON object with four fields, written in this order:
 
 `version` is the schema version. `verdict` is the four-valued outcome described below. `diagnostics` is an array of
 diagnostic objects, in the order Lean printed them. `hypotheses` lists the premises the run could not discharge, in the
-order the frontend recorded them.
+order the frontend recorded them. A fifth field, `declarations`, is present only when the run was given a declarations
+document:
+
+```json
+"declarations":{"unused":12,"missing":["Calc#gone"],"declined":["Calc#label"]}
+```
+
+`unused` counts the signatures in the whole document that this file did not use. `missing` names declarations whose
+owner is defined in this file but whose method is not, and `declined` names declarations this file's methods matched
+but could not bind. Only `missing` and `declined` are reported on stderr for a single file; the rest of a project-wide
+document is summarized by `unused` instead of flooding the warning stream.
 
 When the input is a `.cr` or `.rb` source file rather than one method payload, `tartan verify` checks every method and
-writes one report per method on its own line. The object shape is unchanged, so a reader parses lines rather than
-inventing a second schema.
+writes one report per method on its own line. A declaration in `missing` adds one `<file>` warning report carrying the
+`tartan.declaration_missing` diagnostic. The object shape is unchanged, so a reader parses lines rather than inventing a
+second schema.
 
 ## Verdict
 
@@ -90,6 +101,7 @@ hint is printed under the cutoff on stderr and included in SARIF rule and result
 
 | Token | Meaning | Hint |
 | --- | --- | --- |
+| `cutoff.declared_shape` | A write widens a collection whose declared shape forbids the new value. | write a value the declared shape allows, or declare the wider shape |
 | `cutoff.dynamic_dispatch` | The receiver type is not statically known. | make the receiver's type explicit with an annotation or a declaration |
 | `cutoff.external_dependency` | The call leaves the analyzed sources. | add a declaration for the external call with `--declarations` |
 | `cutoff.metaprogramming` | The method is generated at runtime. | write the generated method out explicitly |
@@ -139,6 +151,7 @@ branch produced this obligation" when Lean only names a line of generated code.
 | `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. | 2 |
 | `tartan.io_error` | The input path could not be read. | 2 |
 | `tartan.internal_error` | An unexpected failure. | 2 |
+| `tartan.declaration_missing` | A declaration names a method whose owner is present in the source but whose method is not. | unchanged (warning) |
 
 `tartan.internal_error` is a bug in a frontend or the translator, not a property of the source. When it happens while
 translating one method, that method becomes a cutoff whose message starts with `internal error:` and names the method;
@@ -207,7 +220,7 @@ Every command that prints JSON carries a version field, so a consumer can reject
 | --- | --- | --- | --- |
 | `tartan verify` | `version` | 2 | this report, one object per method |
 | `tartan server` | protocol `1` in `ping`, same report as verify | 2 | [SERVER.md](SERVER.md) |
-| `tartan coverage` | `schema_version` | 3 | [COVERAGE.md](COVERAGE.md) |
+| `tartan coverage` | `schema_version` | 4 | [COVERAGE.md](COVERAGE.md) |
 | `tartan premises` | `version` | 1 | `file`, `violated`, `premises` |
 | `tartan corpus` | `version` | 1 | `total`, `matched`, `files` (`name`, `expected`, `observed`, `ok`, `detail`) |
 | `tartan doctor` | `version` | 1 | `ok`, `crystal`, `executable`, `tools` (`name`, `version`, `path`) |

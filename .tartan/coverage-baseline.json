@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "summary": {
     "total_methods": 12,
     "proven": 8,
@@ -10,6 +10,7 @@
     "proven_ratio": 0.6667,
     "effective_proven_ratio": 0.6667,
     "cutoffs_by_reason": {
+      "cutoff.declared_shape": 0,
       "cutoff.dynamic_dispatch": 0,
       "cutoff.external_dependency": 0,
       "cutoff.metaprogramming": 0,

@@ -40,7 +40,7 @@ file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "summary": {
     "total_methods": 2,
     "proven": 1,
@@ -51,6 +51,7 @@ file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
     "proven_ratio": 0.5,
     "effective_proven_ratio": 1.0,
     "cutoffs_by_reason": {
+      "cutoff.declared_shape": 0,
       "cutoff.dynamic_dispatch": 0,
       "cutoff.external_dependency": 0,
       "cutoff.metaprogramming": 0,
@@ -108,6 +109,7 @@ the taxonomy is wrong, not that the site is special.
 
 | Reason | Cause |
 | --- | --- |
+| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration, so the declared promise is no longer true. |
 | `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. |
 | `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. |
 | `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |

@@ -7,6 +7,7 @@ module Tartan
     # reason needs a spec and a schema version bump.  Members are declared in
     # alphabetical token order so coverage JSON keys come out sorted.
     enum CutoffReason
+      DeclaredShape
       DynamicDispatch
       ExternalDependency
       Metaprogramming
@@ -17,6 +18,7 @@ module Tartan
       # The stable JSON token, for example `cutoff.missing_contract`.
       def to_token : String
         case self
+        when DeclaredShape       then "cutoff.declared_shape"
         when DynamicDispatch     then "cutoff.dynamic_dispatch"
         when ExternalDependency  then "cutoff.external_dependency"
         when Metaprogramming     then "cutoff.metaprogramming"
@@ -31,6 +33,7 @@ module Tartan
       # event and SARIF puts it in the rule and result properties.
       def hint : String
         case self
+        when DeclaredShape       then "write a value the declared shape allows, or declare the wider shape"
         when DynamicDispatch     then "make the receiver's type explicit with an annotation or a declaration"
         when ExternalDependency  then "add a declaration for the external call with --declarations"
         when Metaprogramming     then "write the generated method out explicitly"
@@ -43,6 +46,7 @@ module Tartan
 
       def self.from_token?(token : String) : CutoffReason?
         case token
+        when "cutoff.declared_shape"        then DeclaredShape
         when "cutoff.dynamic_dispatch"      then DynamicDispatch
         when "cutoff.external_dependency"   then ExternalDependency
         when "cutoff.metaprogramming"       then Metaprogramming
@@ -54,6 +58,7 @@ module Tartan
 
       def self.from_token(token : String) : CutoffReason
         case token
+        when "cutoff.declared_shape"        then DeclaredShape
         when "cutoff.dynamic_dispatch"      then DynamicDispatch
         when "cutoff.external_dependency"   then ExternalDependency
         when "cutoff.metaprogramming"       then Metaprogramming
