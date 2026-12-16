@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "../contracts"
 
 module Tartan
   module Certificate
@@ -44,15 +45,16 @@ module Tartan
           toolchain(root),
           lean_commit(lean_version),
           core_sha256(root),
-          registry(adapter).contracts_sha256,
+          contracts_sha256(root, adapter),
         )
       end
 
-      # The table the frontend read for this language.  Naming a language the
-      # tool does not have would record a digest for a table nothing used, so an
-      # unknown adapter takes the default one.
-      private def self.registry(adapter : String) : Contracts::Registry
-        adapter == "ruby" ? Contracts.ruby : Contracts.default
+      # The digest of the contract table for this language under `root`.
+      # Naming a language the tool does not have would record a digest for a
+      # table nothing used, so an unknown adapter takes the default one.
+      def self.contracts_sha256(root : String, adapter : String) : String
+        language = adapter == "ruby" ? "ruby" : "crystal"
+        Contracts::Loader.load(File.join(root, Contracts::Loader.filename(language))).contracts_sha256
       end
 
       # `path\0content` per file, over the lexicographically sorted list of
