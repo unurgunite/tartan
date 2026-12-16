@@ -312,8 +312,17 @@ module Tartan
           when ConstructNode     then translate_construct(node)
           when OpAssignNode      then translate_op_assign(node)
           when MultiAssignNode   then translate_multi_assign(node)
+          when LoopNode          then translate_loop(node)
           else                        translate_leaf(node)
           end
+        end
+
+        private def translate_loop(node : LoopNode) : IR::Expr
+          condition = translate_expr(node.condition)
+          saved = @locals.dup
+          body = translate_expr(node.body)
+          @locals = merge_locals(saved, [@locals.dup, saved])
+          IR::Loop.new(condition, body).with_span(node.span)
         end
 
         private def translate_leaf(node : Node) : IR::Expr
