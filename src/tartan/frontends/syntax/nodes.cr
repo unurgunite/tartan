@@ -129,10 +129,9 @@ module Tartan
       # A read and a write of the same slot: `@x ||= v`, `x += v`, `$x &&= v`.
       #
       # The slot keeps one of two values, the one it held or the one assigned, so
-      # the type after the statement is their union.  `||=` and `&&=` differ only
-      # in whether the right side runs, which no type records, so both leave
-      # `operator` empty.  An operator form carries the operator instead and
-      # yields what that call yields.
+      # the type after the statement is their union unless the old type decides
+      # which branch runs.  An operator form carries the operator and yields what
+      # that call yields.
       class OpAssignNode < Node
         enum Target
           Local
@@ -140,16 +139,26 @@ module Tartan
           Global
         end
 
+        # `||=` and `&&=` short-circuit differently, so the type afterwards is
+        # not the same union in both cases.
+        enum Kind
+          Or
+          And
+          Operator
+        end
+
         getter name : String
         getter target : Target
         getter value : Node
         getter operator : String?
+        getter kind : Kind
 
         def initialize(
           @name : String,
           @target : Target,
           @value : Node,
           @operator : String? = nil,
+          @kind : Kind = Kind::Operator,
           span : IR::SourceSpan? = nil,
         )
           super(span)
