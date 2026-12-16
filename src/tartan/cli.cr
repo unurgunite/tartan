@@ -145,7 +145,7 @@ module Tartan
         --declarations PATH          Read declared signatures from PATH, `-` for stdin
         -h, --help                   Show this help
 
-      The report and the baseline are the same JSON document (schema 3), so
+      The report and the baseline are the same JSON document (schema 4), so
       --write-baseline stores exactly what --format json prints.
 
       Exits 0 when the run met every gate, 2 on a parse, IO or toolchain error and

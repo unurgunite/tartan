@@ -121,7 +121,7 @@ describe Tartan::Coverage::Differ do
     diff.regressions.map(&.kind).should contain("method.removed")
   end
 
-  it "reads the schema 3 document it writes" do
+  it "reads the schema 4 document it writes" do
     report = Tartan::Coverage::Report.build([
       coverage_entry("a.cr", "A#f", "proven"),
       Tartan::Coverage::Entry.new("a.cr", "A#g", "cutoff", 0, "cutoff.unsupported_syntax"),

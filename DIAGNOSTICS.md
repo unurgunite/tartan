@@ -101,6 +101,7 @@ hint is printed under the cutoff on stderr and included in SARIF rule and result
 
 | Token | Meaning | Hint |
 | --- | --- | --- |
+| `cutoff.declared_shape` | A write widens a collection whose declared shape forbids the new value. | write a value the declared shape allows, or declare the wider shape |
 | `cutoff.dynamic_dispatch` | The receiver type is not statically known. | make the receiver's type explicit with an annotation or a declaration |
 | `cutoff.external_dependency` | The call leaves the analyzed sources. | add a declaration for the external call with `--declarations` |
 | `cutoff.metaprogramming` | The method is generated at runtime. | write the generated method out explicitly |
@@ -219,7 +220,7 @@ Every command that prints JSON carries a version field, so a consumer can reject
 | --- | --- | --- | --- |
 | `tartan verify` | `version` | 2 | this report, one object per method |
 | `tartan server` | protocol `1` in `ping`, same report as verify | 2 | [SERVER.md](SERVER.md) |
-| `tartan coverage` | `schema_version` | 3 | [COVERAGE.md](COVERAGE.md) |
+| `tartan coverage` | `schema_version` | 4 | [COVERAGE.md](COVERAGE.md) |
 | `tartan premises` | `version` | 1 | `file`, `violated`, `premises` |
 | `tartan corpus` | `version` | 1 | `total`, `matched`, `files` (`name`, `expected`, `observed`, `ok`, `detail`) |
 | `tartan doctor` | `version` | 1 | `ok`, `crystal`, `executable`, `tools` (`name`, `version`, `path`) |
