@@ -179,6 +179,16 @@ module Tartan
         end
       end
 
+      # `while cond ... end` / `until cond ... end`.
+      class LoopNode < Node
+        getter condition : Node
+        getter body : Node
+
+        def initialize(@condition : Node, @body : Node, span : IR::SourceSpan? = nil)
+          super(span)
+        end
+      end
+
       # `alias new old` gives one method body a second name.
       #
       # The alias carries no code of its own, so it is not a second method: a
