@@ -28,7 +28,11 @@ private def cert_report(verdict : Tartan::Diagnostics::Verdict, hypotheses = [] 
 end
 
 private def cert_tcb : Tartan::Certificate::Tcb
-  Tartan::Certificate::Tcb.new("0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc", "core", "contracts")
+  Tartan::Certificate::Tcb.new(
+    "0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc",
+    Tartan::Certificate::Tcb.core_sha256("."),
+    Tartan::Certificate::Tcb.contracts_sha256(".", "crystal"),
+  )
 end
 
 private def cert_bundle(
@@ -77,7 +81,11 @@ describe "Tartan::Certificate" do
 
   describe "manifest" do
     it "hashes only semantic inputs" do
-      other = Tartan::Certificate::Tcb.new("9.9.9", "crystal", "other", "def", "core", "contracts")
+      other = Tartan::Certificate::Tcb.new(
+        "9.9.9", "crystal", "other", "def",
+        Tartan::Certificate::Tcb.core_sha256("."),
+        Tartan::Certificate::Tcb.contracts_sha256(".", "crystal"),
+      )
 
       cert_bundle(tcb: other).cert_id.should eq(cert_bundle.cert_id)
     end
@@ -203,11 +211,41 @@ describe "Tartan::Certificate" do
       with_cert_dir do |root|
         dir = Tartan::Certificate::Store.write(cert_bundle, root)
         path = File.join(dir, "manifest.json")
-        File.write(path, File.read(path).sub(%("contracts_sha256":"contracts"), %("contracts_sha256":"forged")))
+        digest = cert_bundle.manifest.tcb.contracts_sha256
+        File.write(path, File.read(path).sub(%("contracts_sha256":"#{digest}"), %("contracts_sha256":"forged")))
         checker = Tartan::Certificate::Checker.new(dir, nil)
 
         checker.check.should be_false
         checker.problems.first.should contain("cert_id mismatch")
+      end
+    end
+
+    it "reports a contract table that changed since the certificate was issued" do
+      with_cert_dir do |root|
+        stale = Tartan::Certificate::Tcb.new(
+          "0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc",
+          Tartan::Certificate::Tcb.core_sha256("."), "old-contracts",
+        )
+        dir = Tartan::Certificate::Store.write(cert_bundle(tcb: stale), root)
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        checker.check.should be_false
+        checker.stale.size.should eq(1)
+        checker.stale.first.should contain("the contract table changed")
+      end
+    end
+
+    it "reports a Lean core that changed since the certificate was issued" do
+      with_cert_dir do |root|
+        stale = Tartan::Certificate::Tcb.new(
+          "0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc",
+          "old-core", Tartan::Certificate::Tcb.contracts_sha256(".", "crystal"),
+        )
+        dir = Tartan::Certificate::Store.write(cert_bundle(tcb: stale), root)
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        checker.check.should be_false
+        checker.stale.first.should contain("the Lean core changed")
       end
     end
 
@@ -364,6 +402,36 @@ describe "tartan cert" do
     end
   end
 
+  it "returns exit code 3 for a stale trust base" do
+    with_cert_dir do |root|
+      stale = Tartan::Certificate::Tcb.new(
+        "0.0.10", "crystal", "leanprover/lean4:v4.36.0", "abc",
+        Tartan::Certificate::Tcb.core_sha256("."), "old-contracts",
+      )
+      dir = Tartan::Certificate::Store.write(cert_bundle(tcb: stale), root)
+      bin = File.join(root, "bin")
+      Dir.mkdir(bin)
+      lake = File.join(bin, "lake")
+      File.write(lake, "#!/bin/sh\nexit 0\n")
+      File.chmod(lake, 0o755)
+      original = ENV["PATH"]?
+      ENV["PATH"] = "#{bin}:#{original}"
+      begin
+        code, _output, error = run_cert_cli(["--check", dir])
+
+        code.should eq(3)
+        error.should contain("tartan cert: stale:")
+        error.should contain("the contract table changed")
+      ensure
+        if original
+          ENV["PATH"] = original
+        else
+          ENV.delete("PATH")
+        end
+      end
+    end
+  end
+
   it "prints a check result as json" do
     with_cert_dir do |root|
       dir = Tartan::Certificate::Store.write(cert_bundle, root)
@@ -381,6 +449,7 @@ describe "tartan cert" do
         payload = JSON.parse(output)
         payload["version"].as_i.should eq(1)
         payload["ok"].as_bool.should be_true
+        payload["stale"].as_a.should be_empty
         payload["cert_id"].as_s.should eq(File.basename(dir))
       ensure
         if original
