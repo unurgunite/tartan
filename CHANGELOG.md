@@ -62,6 +62,10 @@ editors. No construct enters the translated subset here, so the corpus counts st
 
 ### Measured
 
+Every number in this file is a snapshot taken at its release. Repository numbers can be re-measured with
+`./scripts/measure.sh` (and checked with `--check`); numbers for external projects such as docscribe were
+taken with the `./bin/tartan coverage <path> --format text` command on the date recorded beside them.
+
 - The daemon batches better than spawning the binary. On the 76 docscribe library files (1,253 method reports) a cold
   batch after the cache schema bump took 128.426 s; a warm batch on one connection took 0.298, 0.285, 0.268 and
   0.265 s, against 0.60, 0.62 and 0.60 s per separate `tartan verify --format json` run (about 2.2 times slower). The
