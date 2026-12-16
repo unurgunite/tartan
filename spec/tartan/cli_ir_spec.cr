@@ -1,8 +1,8 @@
 require "../spec_helper"
 
-private def with_ir_source(source : String, &)
+private def with_ir_source(source : String, extension : String = "cr", &)
   dir = File.join(Dir.tempdir, "tartan-ir-#{Process.pid}-#{Random.rand(1_000_000)}")
-  path = File.join(dir, "sample.cr")
+  path = File.join(dir, "sample.#{extension}")
   Dir.mkdir(dir)
   File.write(path, source)
   yield path
@@ -77,6 +77,27 @@ describe "tartan ir" do
       error.should contain("cutoff.missing_contract")
       error.should contain("hint:")
       output.should contain(%("name":"ok"))
+    end
+  end
+
+  it "keeps the file when one method hits a translator bug" do
+    source = "def broken\n  old = wrap(1) do |arg|\n    old.call(arg)\n  end\n  old\nend\n\ndef fine\n  1 + 2\nend\n"
+    with_ir_source(source, "rb") do |path|
+      code, output, error = run_ir_cli([path, "--format", "json"])
+
+      code.should eq(2)
+      error.should contain("internal error: unknown local variable: old")
+      output.should contain(%([{"name":"fine"))
+      output.should_not contain("broken")
+    end
+  end
+
+  it "prints valid json for every corpus and sample file" do
+    Dir.glob("corpus/{crystal,ruby}/*.{cr,rb}").concat(Dir.glob("samples/crystal/*.cr")).each do |path|
+      code, output, _error = run_ir_cli([path, "--format", "json"])
+
+      {0, 2}.should contain(code)
+      JSON.parse(output).should be_a(JSON::Any)
     end
   end
 

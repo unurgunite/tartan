@@ -117,6 +117,26 @@ describe Tartan::Frontends::Ruby::Frontend do
     branch.else_branch.static_type.should eq(int_type)
   end
 
+  it "turns a translator bug into a cutoff for that method only" do
+    result = translate_source(<<-RUBY)
+      def broken
+        old = wrap(1) do |arg|
+          old.call(arg)
+        end
+        old
+      end
+
+      def fine
+        1 + 2
+      end
+      RUBY
+
+    result.methods.map(&.name).should eq(["fine"])
+    cutoff = result.cutoffs.find! { |event| event.symbol == "broken" }
+    cutoff.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    cutoff.message.should contain("internal error: unknown local variable: old")
+  end
+
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
       def split_up
@@ -1211,8 +1231,8 @@ describe Tartan::Frontends::Ruby::Frontend do
         end
       end
       RUBY
-    expected = Tartan::IR::Type::Union.new([int_type, string_type] of Tartan::IR::Type).normalize
-    method.return_type.should eq(expected)
+    # 1 is truthy, so `||=` leaves it alone and the string is never assigned.
+    method.return_type.should eq(int_type)
   end
 
   it "leaves a name top when the destructured value has no element type" do
@@ -1227,9 +1247,8 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(top_type)
   end
 
-  # `@x ||= v` keeps the old value or the new one, so the slot afterwards holds
-  # their union and a later read sees it.
-  it "keeps the old value or the new one for `||=`" do
+  # A slot known to be nil always takes the new value in `x ||= v`.
+  it "assigns the new value when `||=` starts from nil" do
     method = single_method(<<-RUBY)
       class Cache
         def fetch(key)
@@ -1241,7 +1260,7 @@ describe Tartan::Frontends::Ruby::Frontend do
       RUBY
     body = method.body.as(Tartan::IR::Seq)
     write = body.exprs[1].as(Tartan::IR::IvarWrite)
-    write.value.should be_a(Tartan::IR::Phi)
+    write.value.should be_a(Tartan::IR::Var)
     write.value.static_type.should eq(top_type)
     body.exprs.last.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
   end
@@ -1349,5 +1368,63 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.warnings.size.should eq(1)
     result.warnings.first.should contain("declaration for Calc#label")
     result.warnings.first.should contain("the body yields")
+  end
+
+  it "resolves a declared self return type to the owning class" do
+    source = <<-RUBY
+      class Builder
+        def merge
+          self
+        end
+      end
+      RUBY
+    declarations = %({"owner": "Builder", "method": "merge", "class_method": false, "params": [], "return_type": "self"})
+    result = translate_declared(source, declarations)
+    result.methods.first.return_type.should eq(nominal_type("Builder"))
+  end
+
+  it "types a method that returns a class constant" do
+    source = <<-RUBY
+      class Builder
+      end
+
+      class Uses
+        def builder
+          Builder
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    result.methods.find! { |method| method.name == "builder" }.return_type.should eq(nominal_type("Builder"))
+  end
+
+  it "types each target of a positional multiple assignment" do
+    source = <<-RUBY
+      def first
+        a, b = 1, "two"
+        a
+      end
+
+      def second
+        a, b = 1, "two"
+        b
+      end
+      RUBY
+    result = translate_source(source)
+    result.methods.find! { |method| method.name == "first" }.return_type.should eq(int_type)
+    result.methods.find! { |method| method.name == "second" }.return_type.should eq(string_type)
+  end
+
+  it "drops nil from an or-assignment the slot did not have" do
+    source = <<-RUBY
+      class Cache
+        def fetch
+          @value = nil
+          @value ||= "text"
+          @value
+        end
+      end
+      RUBY
+    single_method(source).return_type.should eq(string_type)
   end
 end

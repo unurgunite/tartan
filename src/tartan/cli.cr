@@ -19,6 +19,8 @@ module Tartan
     EXIT_COVERAGE = 4
     # Undischarged premises under `--strict` or above `--max-hypotheses`.
     EXIT_UNPROVEN_ASSUMPTIONS = 3
+    # A valid certificate whose recorded trust base differs from the checkout.
+    EXIT_STALE = 3
 
     USAGE = <<-TEXT
       Usage: tartan <command> [options]
@@ -206,7 +208,8 @@ module Tartan
       Use `-` as the input path to read the payload from stdin.
 
       Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
-      check out, 2 execution limit.
+      check out, 2 execution limit, 3 a valid bundle whose recorded Lean core or
+      contract table differs from the files on disk.
       TEXT
 
     # Parsed options for the `cert` command.
@@ -709,30 +712,34 @@ module Tartan
         return cert_ok(dir, output, format)
       end
       if format == "json"
-        output.puts cert_check_json(dir, checker.problems)
+        output.puts cert_check_json(dir, checker.problems, checker.stale)
       else
         checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+        checker.stale.each { |problem| error.puts "tartan cert: stale: #{problem}" }
       end
-      EXIT_REFUTED
+      checker.problems.empty? && !checker.stale.empty? ? EXIT_STALE : EXIT_REFUTED
     end
 
     private def self.cert_ok(dir : String, output : IO, format : String = "text") : Int32
       if format == "json"
-        output.puts cert_check_json(dir, [] of String)
+        output.puts cert_check_json(dir, [] of String, [] of String)
       else
         output.puts "certificate #{File.basename(dir)} checks out"
       end
       EXIT_OK
     end
 
-    private def self.cert_check_json(dir : String, problems : Array(String)) : String
+    private def self.cert_check_json(dir : String, problems : Array(String), stale : Array(String)) : String
       JSON.build do |json|
         json.object do
           json.field "version", 1
           json.field "cert_id", File.basename(dir)
-          json.field "ok", problems.empty?
+          json.field "ok", problems.empty? && stale.empty?
           json.field "problems" do
             json.array { problems.each { |problem| json.string(problem) } }
+          end
+          json.field "stale" do
+            json.array { stale.each { |problem| json.string(problem) } }
           end
         end
       end
@@ -996,12 +1003,33 @@ module Tartan
       verifier = Coverage::BatchVerifier.new(lake)
       files.each do |file|
         label = coverage_label(file)
-        result = translate_file(file, declarations)
-        entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
-        events.concat(result.cutoffs)
-        file_events.concat(result.file_cutoffs)
+        collect_file(file, label, declarations, timeouts, verifier, entries, events, file_events)
       end
       Coverage::Report.new(entries, events, file_events)
+    end
+
+    # A file the frontend cannot even parse still lands in the report as one
+    # cutoff entry: aborting the run would discard the verdicts of every other
+    # file, which is a much bigger loss than one unreadable file.
+    private def self.collect_file(
+      file : String,
+      label : String,
+      declarations : Contracts::Declarations::Set?,
+      timeouts : Coverage::Timeouts,
+      verifier : Coverage::BatchVerifier,
+      entries : Array(Coverage::Entry),
+      events : Array(IR::CutoffEvent),
+      file_events : Array(IR::CutoffEvent),
+    ) : Nil
+      result = translate_file(file, declarations)
+      entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
+      events.concat(result.cutoffs)
+      file_events.concat(result.file_cutoffs)
+    rescue ex : Frontends::Syntax::ParseError | Frontends::Syntax::InternalError
+      reason = IR::CutoffReason::UnsupportedSyntax
+      event = IR::CutoffEvent.new(reason, Frontends::Syntax::Frontend::FILE_SYMBOL, frontend_failure(ex))
+      file_events << event
+      entries << Coverage::Entry.new(label, event.symbol, "cutoff", 0, reason.to_token)
     end
 
     private def self.write_baseline(path : String, report : Coverage::Report, output : IO) : Nil

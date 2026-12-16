@@ -39,6 +39,8 @@ module Tartan
         end
 
         private def dispatch(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node
+          handled = mechanical(node, file, span)
+          return handled if handled
           case node
           when ::Crystal::Expressions
             convert_sequence(node, file, span)
@@ -56,6 +58,19 @@ module Tartan
             convert_call(node, file, span)
           else
             convert_leaf(node, file, span)
+          end
+        end
+
+        # Nodes with no runtime value of their own: visibility wraps the
+        # expression it modifies, requires and annotations yield nothing, and
+        # C bindings describe foreign functions rather than Crystal methods.
+        private def mechanical(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
+          case node
+          when ::Crystal::VisibilityModifier
+            convert(node.exp, file)
+          when ::Crystal::Require, ::Crystal::LibDef, ::Crystal::FunDef,
+               ::Crystal::ExternalVar, ::Crystal::Annotation
+            NopNode.new(span)
           end
         end
 
