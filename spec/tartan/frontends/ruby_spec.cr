@@ -1106,6 +1106,25 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.first.params.first.type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
     # Declining leaves the signature unused, which is how the user hears of it.
     result.unused_declarations.map(&.symbol).should eq(["Calc#label"])
+    result.declined_declarations.map(&.symbol).should eq(["Calc#label"])
+  end
+
+  it "reports a declaration whose owner is in the file but whose method is not" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "params": [], "return_type": "Int"},
+      {"owner": "Calc", "method": "missing", "params": [], "return_type": "Int"},
+      {"owner": "Other", "method": "label", "params": [], "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+
+    result.missing_declarations.map(&.symbol).should eq(["Calc#missing"])
+    usage = result.declaration_usage
+    usage.should_not be_nil
+    if usage
+      usage.unused.should eq(2)
+      usage.missing.should eq(["Calc#missing"])
+    end
   end
 
   it "records a cutoff when the source and the signature disagree on arity" do
