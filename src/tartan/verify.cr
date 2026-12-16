@@ -30,6 +30,7 @@ module Tartan
       getter entries : Array(Entry)
       getter cutoffs : Array(IR::CutoffEvent)
       getter unused_declarations : Array(Contracts::Declarations::Signature)
+      getter warnings : Array(String)
       getter missing_declarations : Array(Contracts::Declarations::Signature)
       getter declined_declarations : Array(Contracts::Declarations::Signature)
       getter declarations : Contracts::Declarations::Usage?
@@ -39,6 +40,7 @@ module Tartan
         @entries : Array(Entry) = [] of Entry,
         @cutoffs : Array(IR::CutoffEvent) = [] of IR::CutoffEvent,
         @unused_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+        @warnings : Array(String) = [] of String,
         @missing_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
         @declined_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
         @declarations : Contracts::Declarations::Usage? = nil,
@@ -156,7 +158,7 @@ module Tartan
       end
       add_declaration_entry(entries, result.missing_declarations, usage, file)
       Outcome.new(
-        file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations,
+        file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations, result.warnings,
         result.missing_declarations, result.declined_declarations, usage,
       )
     end

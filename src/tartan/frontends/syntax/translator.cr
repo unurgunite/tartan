@@ -73,6 +73,8 @@ module Tartan
         property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
         property owner : String?
+        # Fields whose type the class's `initialize` establishes.
+        property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
 
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).
@@ -923,7 +925,8 @@ module Tartan
         end
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr
-          IR::IvarRead.new(node.name, @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new).with_span(node.span)
+          type = @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new
+          IR::IvarRead.new(node.name, type).with_span(node.span)
         end
 
         # A constant written at file level has one value, so its type is known.

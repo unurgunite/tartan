@@ -1380,6 +1380,39 @@ describe Tartan::Frontends::Ruby::Frontend do
       JSON
     translate_declared(source, entries).methods.first.return_type.should eq(Tartan::IR::Type::StringTy.new)
   end
+  it "answers an attribute reader from a setter's declared parameter type" do
+    source = <<-RUBY
+      class Calc
+        attr_reader :name
+
+        def name=(value)
+          @name = value
+        end
+
+        def show
+          name
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "name=", "class_method": false,
+       "params": [{"name": "value", "type": "String", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+    result.methods.find! { |method| method.name == "show" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
+  end
+
+  it "warns when a declared return type contradicts the body" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = %({"owner": "Calc", "method": "label", "params": [], "return_type": "String"})
+    result = translate_declared(source, entries)
+    result.warnings.size.should eq(1)
+    result.warnings.first.should contain("declaration for Calc#label")
+    result.warnings.first.should contain("the body yields")
+  end
+
   it "translates while and until loops to the loop expression" do
     source = <<-RUBY
       def countdown(n)

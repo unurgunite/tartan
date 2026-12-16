@@ -406,6 +406,7 @@ module Tartan
       format = options.format
       return ir_error(error, "unknown format #{format}") unless {"json", "text", "sarif"}.includes?(format)
       result = translate_file(input, declarations(options.declarations, input_io))
+      report_warnings(result.warnings, error)
       cutoffs = result.cutoffs + result.file_cutoffs
       code = cutoffs.empty? ? EXIT_OK : EXIT_ERROR
       report_unused_declarations(result.missing_declarations, result.declined_declarations, input, error)
@@ -499,6 +500,10 @@ module Tartan
       declined.each do |signature|
         error.puts "tartan: warning: declaration for #{signature.symbol} was not used"
       end
+    end
+
+    private def self.report_warnings(warnings : Array(String), error : IO) : Nil
+      warnings.each { |warning| error.puts "tartan: warning: #{warning}" }
     end
 
     private def self.report_cutoffs(
@@ -814,6 +819,7 @@ module Tartan
       format = options.format
       return premises_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
       result = translate_file(input)
+      report_warnings(result.warnings, error)
       cutoffs = result.cutoffs + result.file_cutoffs
       report_cutoffs(cutoffs, error, "tartan premises") unless format == "sarif"
       return print_empty_premises(input, format, cutoffs, output) if result.premises.empty?
@@ -1205,6 +1211,7 @@ module Tartan
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
       outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
       report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, path, error)
+      report_warnings(outcome.warnings, error)
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
       worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }

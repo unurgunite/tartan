@@ -34,6 +34,9 @@ module Tartan
         # Open premises with the type behind them, ready to be checked against a
         # running program.
         getter premises : Array(Premises::Premise)
+        # Non-fatal contradictions noticed while translating, such as a
+        # declaration whose promised return type the body cannot produce.
+        getter warnings : Array(String)
 
         def initialize(
           @methods : Array(IR::Method),
@@ -43,6 +46,7 @@ module Tartan
           @defs : Int32,
           @unused_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
           @premises : Array(Premises::Premise) = [] of Premises::Premise,
+          @warnings : Array(String) = [] of String,
           @missing_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
           @declined_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
           @declaration_usage : Contracts::Declarations::Usage? = nil,
@@ -115,7 +119,8 @@ module Tartan
           missing, declined, usage = classify_declarations(leftover, context)
           Result.new(
             methods, cutoffs, context.file_cutoffs, contracted(context.defs), context.defs.size,
-            leftover, premises(methods, context.constants), missing, declined, usage,
+            leftover, premises(methods, context.constants), declaration_warnings(methods, declarations),
+            missing, declined, usage,
           )
         end
 
@@ -143,6 +148,25 @@ module Tartan
             file, table, scan.defs, scan.cutoffs, constants, callees, contracts, provider, untyped_params,
             declarations, global_aliases, class_constants, globals, scan.owners, scan.method_keys, scan.def_keys,
           )
+        end
+
+        # A declaration is a promise from outside, so it answers a call even
+        # when the body says something else.  When the two are visibly disjoint
+        # the reader should see the contradiction, not only the caller that
+        # trusts the promise.
+        private def declaration_warnings(
+          methods : Array(IR::Method),
+          declarations : Contracts::Declarations::Set?,
+        ) : Array(String)
+          return [] of String unless declarations
+          methods.compact_map do |method|
+            signature = declarations.lookup(method.owner, method.name, method.class_method?)
+            next unless signature && signature.bindable?
+            declared = signature.return_type.normalize
+            inferred = method.body.static_type.normalize
+            next unless IR::Type.refutable?(inferred, declared)
+            "declaration for #{signature.symbol} promises #{declared.to_lean}, the body yields #{inferred.to_lean}"
+          end
         end
 
         # The IR keeps the proposition but not the type it mentions, so the type

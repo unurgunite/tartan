@@ -193,7 +193,7 @@ describe "tartan ir --declarations" do
         code, output, error = run_ir_cli([path, "--declarations", declarations])
 
         code.should eq(0)
-        error.should be_empty
+        error.should contain("declaration for Calc#bump promises")
         output.should contain(%("params":[{"name":"value","type":{"kind":"int"}}]))
         output.should contain(%("return_type":{"kind":"string"}))
       end
@@ -206,7 +206,7 @@ describe "tartan ir --declarations" do
       code, output, error = run_ir_cli([path, "--declarations", "-"], IO::Memory.new(document))
 
       code.should eq(0)
-      error.should be_empty
+      error.should contain("declaration for Calc#bump promises")
       output.should contain(%("params":[{"name":"value","type":{"kind":"int"}}]))
       output.should contain(%("return_type":{"kind":"string"}))
     end

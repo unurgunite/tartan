@@ -117,6 +117,16 @@ construction.
 A signature is matched by owner, name and the class-method flag, so `Calc#bump` and `Calc.bump` are different
 declarations. An annotation in the source wins over an imported signature, because the source is closer to the code.
 
+When a call asks for a method's result type, the lookup order is: the source annotation, the imported declaration
+document, then the body type inferred from the source. A declaration therefore answers the caller even when the body
+would produce another type. When the declared and inferred types are visibly disjoint, translation prints a warning
+naming both types, so a stale declaration is not silent. Warnings go to stderr and change neither the verdict nor the
+exit code.
+
+A setter with a typed parameter, either from a source annotation or from a declaration document, also gives its
+attribute that type. An `attr_reader` for the same name can then answer from the field even when the body only copies
+the parameter.
+
 `required`, `optional` and `keyword` parameters are bound. A default is evaluated at call time, so inside the body an
 optional parameter already has its declared type, and a keyword parameter is passed by name. A signature carrying a
 `rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so that signature is
