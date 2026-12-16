@@ -125,4 +125,27 @@ describe Tartan::Frontends::Crystal::Frontend do
       translate_source("def f(")
     end
   end
+  it "ignores requires, annotations and lib bindings and keeps private methods" do
+    source = <<-CR
+      require "json"
+
+      @[AlwaysInline]
+      private def hidden : Int32
+        1
+      end
+
+      def public : Int32
+        hidden
+      end
+
+      lib LibC
+        fun abs(x : Int32) : Int32
+      end
+      CR
+    result = translate_source(source)
+    result.cutoffs.should be_empty
+    result.file_cutoffs.should be_empty
+    result.methods.map(&.name).should eq(["hidden", "public"])
+    result.methods.last.return_type.should eq(int_type)
+  end
 end
