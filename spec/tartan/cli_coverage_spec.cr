@@ -58,7 +58,7 @@ describe "tartan coverage" do
         code, output, _error = run_coverage_cli([path, "--format", "json"])
 
         code.should eq(0)
-        output.should contain(%("schema_version":3))
+        output.should contain(%("schema_version":4))
         output.should contain(%("cutoff.missing_contract":1))
       end
     end
@@ -73,7 +73,7 @@ describe "tartan coverage" do
         document = JSON.parse(output)
         document["version"].as_s.should eq("2.1.0")
         run = document["runs"].as_a.first
-        run["properties"]["schema_version"].as_s.should eq("3")
+        run["properties"]["schema_version"].as_s.should eq("4")
         rules = run["tool"]["driver"]["rules"].as_a.map(&.["id"].as_s)
         rules.should contain("cutoff.missing_contract")
         results = run["results"].as_a.select { |item| item["ruleId"].as_s == "cutoff.missing_contract" }
@@ -131,7 +131,7 @@ describe "tartan coverage" do
 
         code.should eq(0)
         output.should contain("Wrote coverage baseline")
-        File.read(baseline).should contain(%("schema_version": 3))
+        File.read(baseline).should contain(%("schema_version": 4))
       end
       File.delete(baseline) if File.exists?(baseline)
     end
@@ -141,7 +141,7 @@ describe "tartan coverage" do
     with_coverage_source("def f(x) : Int32\n  x\nend") do |path|
       baseline = File.join(Dir.tempdir, "tartan-baseline-#{Process.pid}-#{Random.rand(1_000_000)}.json")
       entry = %({"file":"#{path}","symbol":"f","verdict":"proven","unproven_hypotheses":0,"cutoff_reason":null})
-      File.write(baseline, %({"schema_version":3,"summary":{},"methods":[#{entry}]}))
+      File.write(baseline, %({"schema_version":4,"summary":{},"methods":[#{entry}]}))
       with_fake_lake(0) do
         code, _output, error = run_coverage_cli([path, "--baseline", baseline])
 

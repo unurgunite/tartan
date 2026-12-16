@@ -1318,4 +1318,36 @@ describe Tartan::Frontends::Ruby::Frontend do
       JSON
     translate_declared(source, entries).methods.first.return_type.should eq(Tartan::IR::Type::StringTy.new)
   end
+  it "widens a hash through an index chain" do
+    source = <<-RUBY
+      def build
+        h = {}
+        h[:a][:b] = 1
+        h
+      end
+      RUBY
+    result = translate_source(source)
+    method = result.methods.first
+    method.return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]])
+    )
+  end
+
+  it "reports a write against a declared collection shape" do
+    source = <<-RUBY
+      def fill(h)
+        h[:x] = "str"
+        h
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": null, "method": "fill", "class_method": false,
+       "params": [{"name": "h", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Hash(Symbol, Integer)"}
+      JSON
+    result = translate_declared(source, declarations)
+    result.cutoffs.map(&.reason).should contain(Tartan::IR::CutoffReason::DeclaredShape)
+    result.cutoffs.first.message.should contain("widens declared h")
+    result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]))
+  end
 end

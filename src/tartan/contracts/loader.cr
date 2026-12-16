@@ -76,7 +76,7 @@ module Tartan
         if (open = text.index('(')) && text.ends_with?(')')
           name = text[0, open]
           inner = text[(open + 1)..-2]
-          return IR::Type::Nominal.new(name, split_union(inner).map { |arg| parse_atom(arg) })
+          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_atom(arg) })
         end
         IR::Type::Nominal.new(text)
       end

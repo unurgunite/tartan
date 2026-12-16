@@ -39,6 +39,7 @@ module Tartan
           @constants : Hash(String, IR::Type) = {} of String => IR::Type,
         )
           @locals = Hash(String, IR::Type).new
+          @declared_locals = Set(String).new # typed by annotation or declaration
           # Instance variables written by this method, so a write followed by a
           # read is typed.  A call that may mutate the receiver clears it.
           @ivars = Hash(String, IR::Type).new
@@ -49,8 +50,7 @@ module Tartan
           @cutoffs = [] of IR::CutoffEvent
           @hypotheses = [] of IR::Hypothesis
           @parameters = [] of IR::Parameter
-          @symbol = ""
-          @declared = nil.as(IR::Type?)
+          @symbol = ""; @declared = nil.as(IR::Type?)
           # Whether the expression being translated is the body itself, where a
           # promise from the signature answers for an unresolved call.
           @tail_call = false
@@ -161,7 +161,9 @@ module Tartan
           reject_stale_kinds(node)
           positional = 0
           node.params.each do |param|
-            type = param.type || declared_param(param, positional) || untyped_param(param)
+            declared = param.type || declared_param(param, positional)
+            type = declared || untyped_param(param)
+            @declared_locals << param.name if declared
             positional += 1 unless param.keyword?
             @locals[param.name] = type
             @parameters << IR::Parameter.new(param.name, type)
@@ -603,24 +605,112 @@ module Tartan
           result : IR::Type,
         ) : IR::Type
           return result unless WRITES.includes?(node.name)
-          slot = node.receiver
-          return result unless slot.is_a?(VarNode) || slot.is_a?(IvarReadNode)
-          # The receiver was typed before the call, which is the type the
-          # collection has at the moment of the write; a stateful call clears the
-          # slot map on the way here, so it cannot be asked again.
-          current = receiver.static_type.normalize
-          return result unless current.is_a?(IR::Type::Nominal) && COLLECTIONS.includes?(current.name)
-          return result if current.name == "String"
-          element = written_element(node.name, args)
-          # A value the frontend could not type says nothing about what the
-          # collection holds; the write is already a cutoff, so a later read must
-          # not quietly keep the narrower element type and call it a proof.
-          return result unless element
-          return result if element.is_a?(IR::Type::Top)
-          widened = widened_collection(current, element, written_key(node.name, args))
-          return result unless widened
-          store_slot(slot, widened)
+          found = widened_write(node, receiver, args)
+          return result unless found
+          chain, current, widened = found
+          report_shape_write(chain.first, current, widened, node)
+          store_slot(chain.first, rewrite_chain(slot_type(chain.first) || current, widened, chain[1..]))
           node.name == "[]=" || node.name == "store" ? result : widened
+        end
+
+        # The chain a write reaches and the collection type it widens to, or nil
+        # when the write says nothing about what the collection holds.
+        private def widened_write(
+          node : CallNode,
+          receiver : IR::Expr,
+          args : Array(IR::Expr),
+        ) : Tuple(Array(Node), IR::Type::Nominal, IR::Type::Nominal)?
+          chain = write_chain(node)
+          return unless chain
+          element = written_element(node.name, args)
+          # An untyped value says nothing about what the collection holds, and a
+          # later read must not keep the narrower type and call it a proof.
+          return unless element
+          return if element.is_a?(IR::Type::Top)
+          key = written_key(node.name, args)
+          current = collection_type(receiver.static_type.normalize) ||
+                    inferred_chain_collection(node, chain, key)
+          return unless current && COLLECTIONS.includes?(current.name)
+          return if current.name == "String"
+          widened = widened_collection(current, element, key)
+          return unless widened
+          {chain, current, widened}
+        end
+
+        # A write through a read whose type is unknown still tells us what the
+        # collection at that key becomes: the write's key decides hash or list,
+        # and the collection started empty from the type system's point of view.
+        private def inferred_chain_collection(node : CallNode, chain : Array(Node), key : IR::Type?) : IR::Type::Nominal?
+          return unless chain.size > 1
+          if key.is_a?(IR::Type::IntTy) && (node.name == "[]=" || node.name == "store")
+            return IR::Type::Nominal.new("Array", [] of IR::Type)
+          end
+          return unless node.name == "[]=" || node.name == "store" || node.name == "<<"
+          IR::Type::Nominal.new("Hash", [] of IR::Type)
+        end
+
+        # A declared parameter is a promise about what the collection holds.
+        # Widening it is sound for the body, but it means the promise is false,
+        # which no verdict would otherwise show when the method does not return
+        # the collection.
+        private def report_shape_write(slot : Node, current : IR::Type, widened : IR::Type, node : CallNode) : Nil
+          return unless slot.is_a?(VarNode) && @declared_locals.includes?(slot.name)
+          return if current == widened
+          @cutoffs << IR::CutoffEvent.new(
+            IR::CutoffReason::DeclaredShape, @symbol,
+            "write widens declared #{slot.name} from #{current.to_lean} to #{widened.to_lean}", node.span,
+          )
+        end
+
+        private def slot_type(slot : Node) : IR::Type?
+          case slot
+          when VarNode      then @locals[slot.name]?
+          when IvarReadNode then @ivars[slot.name]?
+          end
+        end
+
+        # A read of a hash key is `T | Nil`, and a write through that read is
+        # still a write to the hash when it is there.  A union with more than one
+        # non-nil member says nothing about which collection was written.
+        private def collection_type(type : IR::Type) : IR::Type::Nominal?
+          return type if type.is_a?(IR::Type::Nominal)
+          return unless type.is_a?(IR::Type::Union)
+          members = type.members.reject(IR::Type::NilTy)
+          only = members.first?
+          only if members.size == 1 && only.is_a?(IR::Type::Nominal)
+        end
+
+        # The slots a write reaches: the base variable or ivar and every `[]`
+        # step between it and the write, outermost last.  A call on something
+        # that is not a slot, such as `obj.items[:k] = v`, stays an accepted
+        # limit.
+        private def write_chain(node : CallNode) : Array(Node)?
+          chain = [] of Node
+          cursor : Node? = node.receiver
+          while cursor.is_a?(CallNode) && cursor.name == "[]" && cursor.receiver && cursor.args.size == 1
+            chain << cursor
+            cursor = cursor.receiver
+          end
+          return unless cursor.is_a?(VarNode) || cursor.is_a?(IvarReadNode)
+          chain << cursor
+          chain.reverse!
+        end
+
+        # Rebuilds the collection type after a write at the end of the chain:
+        # descend into the hash value at each literal index, replace the leaf
+        # with the widened type, and put each level back together.
+        private def rewrite_chain(base : IR::Type, widened : IR::Type::Nominal, steps : Array(Node)) : IR::Type
+          return widened if steps.empty?
+          step = steps.first
+          return base unless base.is_a?(IR::Type::Nominal) && base.name == "Hash" && step.is_a?(CallNode)
+          key = step.args.first?.try { |arg| arg.is_a?(LitNode) ? IR::Literal.new(arg.value).static_type.normalize : nil }
+          return base unless key
+          keys = hash_key_or_nil(base) || key
+          value = hash_value_or_nil(base)
+          return IR::Type::Nominal.new("Hash", [keys, widened]) unless value
+          inner = rewrite_chain(value, widened, steps[1..])
+          return base if inner == value
+          IR::Type::Nominal.new("Hash", [keys, inner])
         end
 
         private def store_slot(slot : Node, type : IR::Type) : Nil
