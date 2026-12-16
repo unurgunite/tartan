@@ -19,6 +19,8 @@ module Tartan
     EXIT_COVERAGE = 4
     # Undischarged premises under `--strict` or above `--max-hypotheses`.
     EXIT_UNPROVEN_ASSUMPTIONS = 3
+    # A valid certificate whose recorded trust base differs from the checkout.
+    EXIT_STALE = 3
 
     USAGE = <<-TEXT
       Usage: tartan <command> [options]
@@ -206,7 +208,8 @@ module Tartan
       Use `-` as the input path to read the payload from stdin.
 
       Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
-      check out, 2 execution limit.
+      check out, 2 execution limit, 3 a valid bundle whose recorded Lean core or
+      contract table differs from the files on disk.
       TEXT
 
     # Parsed options for the `cert` command.
@@ -704,30 +707,34 @@ module Tartan
         return cert_ok(dir, output, format)
       end
       if format == "json"
-        output.puts cert_check_json(dir, checker.problems)
+        output.puts cert_check_json(dir, checker.problems, checker.stale)
       else
         checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+        checker.stale.each { |problem| error.puts "tartan cert: stale: #{problem}" }
       end
-      EXIT_REFUTED
+      checker.problems.empty? && !checker.stale.empty? ? EXIT_STALE : EXIT_REFUTED
     end
 
     private def self.cert_ok(dir : String, output : IO, format : String = "text") : Int32
       if format == "json"
-        output.puts cert_check_json(dir, [] of String)
+        output.puts cert_check_json(dir, [] of String, [] of String)
       else
         output.puts "certificate #{File.basename(dir)} checks out"
       end
       EXIT_OK
     end
 
-    private def self.cert_check_json(dir : String, problems : Array(String)) : String
+    private def self.cert_check_json(dir : String, problems : Array(String), stale : Array(String)) : String
       JSON.build do |json|
         json.object do
           json.field "version", 1
           json.field "cert_id", File.basename(dir)
-          json.field "ok", problems.empty?
+          json.field "ok", problems.empty? && stale.empty?
           json.field "problems" do
             json.array { problems.each { |problem| json.string(problem) } }
+          end
+          json.field "stale" do
+            json.array { stale.each { |problem| json.string(problem) } }
           end
         end
       end
