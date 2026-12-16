@@ -40,7 +40,7 @@ file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "summary": {
     "total_methods": 2,
     "proven": 1,
@@ -51,6 +51,7 @@ file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
     "proven_ratio": 0.5,
     "effective_proven_ratio": 1.0,
     "cutoffs_by_reason": {
+      "cutoff.declared_shape": 0,
       "cutoff.dynamic_dispatch": 0,
       "cutoff.external_dependency": 0,
       "cutoff.metaprogramming": 0,
@@ -88,6 +89,19 @@ proof and a cutoff recorded inside the same body are two facts about one method,
 
 When a baseline is loaded, `summary` is recomputed from `methods`. A stale or hand-edited summary cannot skew a gate.
 
+## State model
+
+Translation is single-threaded and follows the order the files are given. A
+global written by one file is visible to the files after it; a union keeps two
+methods that write one name from narrowing each other. The order is the order of
+arguments to `tartan coverage`, so pass files in the order the program loads
+them. A stateful call clears the globals the current method saw, because it may
+run code that writes them; globals recorded by earlier files stay as they were.
+
+An instance variable read in a method that does not write it gets the type the
+class's `initialize` gave it. A write in any other method does not establish the
+field for every object, so it does not change that answer.
+
 ## Cutoff reasons
 
 A cutoff names one method and carries exactly one reason from a closed set. A site that needs a seventh reason means
@@ -95,6 +109,7 @@ the taxonomy is wrong, not that the site is special.
 
 | Reason | Cause |
 | --- | --- |
+| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration, so the declared promise is no longer true. |
 | `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. |
 | `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. |
 | `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |
@@ -144,8 +159,12 @@ be cut off, it may not be refuted.
 
 ## What the numbers look like on real code
 
-Over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 305 proven, 10 conditional, 0 refuted, 18 open
-premises, `proven_ratio` 0.2212 and `effective_proven_ratio` 0.2284. The rate is low because Ruby writes down almost no
+As a snapshot taken 2026-12-15 with `./bin/tartan coverage /path/to/docscribe/lib --format text`,
+over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 305 proven, 10 conditional,
+0 refuted, 18 open premises, `proven_ratio` 0.2212 and `effective_proven_ratio` 0.2284. The declaration
+document run (`--declarations DECL3`) reported 370 proven and ratio 0.2683 on the same date. These are
+external snapshots; repository numbers are re-measured by `./scripts/measure.sh` and checked with
+`./scripts/measure.sh --check` against `scripts/measurements.txt`. The rate is low because Ruby writes down almost no
 types: a method whose goal is `Top`
 proves nothing and is counted as `cutoff.missing_contract`, so the ratio measures how many methods carry a type an
 obligation can be built on, not how much of the code was read.

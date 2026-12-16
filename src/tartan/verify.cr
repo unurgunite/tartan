@@ -30,12 +30,20 @@ module Tartan
       getter entries : Array(Entry)
       getter cutoffs : Array(IR::CutoffEvent)
       getter unused_declarations : Array(Contracts::Declarations::Signature)
+      getter warnings : Array(String)
+      getter missing_declarations : Array(Contracts::Declarations::Signature)
+      getter declined_declarations : Array(Contracts::Declarations::Signature)
+      getter declarations : Contracts::Declarations::Usage?
 
       def initialize(
         @file : String,
         @entries : Array(Entry) = [] of Entry,
         @cutoffs : Array(IR::CutoffEvent) = [] of IR::CutoffEvent,
         @unused_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+        @warnings : Array(String) = [] of String,
+        @missing_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+        @declined_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+        @declarations : Contracts::Declarations::Usage? = nil,
       )
       end
 
@@ -143,10 +151,42 @@ module Tartan
       lake : String?,
       workspace : String,
     ) : Outcome
+      usage = result.declaration_usage
       entries = result.methods.map do |method|
-        Entry.new(method.symbol, method_report(method, lake, workspace))
+        report = method_report(method, lake, workspace)
+        Entry.new(method.symbol, usage ? report.with_declarations(usage) : report)
       end
-      Outcome.new(file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations)
+      add_declaration_entry(entries, result.missing_declarations, usage, file)
+      Outcome.new(
+        file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations, result.warnings,
+        result.missing_declarations, result.declined_declarations, usage,
+      )
+    end
+
+    # A declaration for a method the file's own class does not define is a
+    # warning about this file, not a verdict on any one method.  It rides in a
+    # `<file>` report, and only appears when such a declaration exists (or
+    # when an empty file has declarations to report at all).
+    private def add_declaration_entry(
+      entries : Array(Entry),
+      missing : Array(Contracts::Declarations::Signature),
+      usage : Contracts::Declarations::Usage?,
+      file : String,
+    ) : Nil
+      return unless usage
+      diagnostics = missing.map { |signature| declaration_diagnostic(signature.symbol, file) }
+      return if diagnostics.empty? && (!entries.empty? || usage.unused.zero? && usage.declined.empty?)
+      entries << Entry.new(
+        Frontends::Syntax::Frontend::FILE_SYMBOL,
+        Diagnostics::Report.new(diagnostics, verdict: Diagnostics::Verdict::Proven, declarations: usage),
+      )
+    end
+
+    private def declaration_diagnostic(symbol : String, file : String) : Diagnostics::Diagnostic
+      Diagnostics::Diagnostic.new(
+        "tartan.declaration_missing", "warning",
+        "declaration for #{symbol} has no method in #{file}", file,
+      )
     end
   end
 end

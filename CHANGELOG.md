@@ -8,6 +8,105 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.13] — 2026-12-16
+
+This release follows the program further before it guesses. A field is read from the constructor that establishes it,
+a global from the file that wrote it, `self` from the class that owns the method, a class constant as the class it
+names, and a write through an index chain back to the collection it widens. Ruby `while` and `until` reach the IR, the
+Crystal frontend stops refusing a file for declarations that say nothing about a method's body, and a translator bug
+costs one method instead of the whole file. No false proof is introduced: the corpus gate keeps `refuted` at 0.
+
+### Added
+
+- A field is answered from the class's `initialize`. `@count` read in `report` used to be `Top` when only the
+  constructor wrote it; the constructor is the method that establishes every object's fields, so its writes seed a
+  class-wide table and a later reader answers from it. A write in the reading method still wins.
+- A global crosses files. `tartan coverage` threads one globals table through the file list in argument order, so a
+  `$level` written in one file answers a read in the next. Repeated writes union instead of narrowing each other, and a
+  stateful call still clears what the current method learned.
+- `self` has a type. A declaration may say `return_type: "self"`, and the frontend resolves it to the owning nominal
+  (`Set#merge` means `Set`) before Lean sees it; the kernel type algebra needs no new constructor.
+- A method that returns a class constant is typed. A file-defined class or module read as a value answers its own
+  nominal name instead of `Top`, so `def builder; Builder; end` is `Builder`.
+- Each target of a positional multiple assignment gets its own type. `a, b = 1, "two"` is `a : Int, b : String` rather
+  than both `Int | String`.
+- `while` and `until` are translated. Both lower to `IR::Loop`, with the nil-or-body static type and the loop's local
+  assignments merged back into the method.
+- A write through an index chain widens the base collection. `h[:a][:b] = v` walks the chain down to the slot and
+  rebuilds the hash bottom-up, including an empty literal; `obj.items[:k] = v` stays a documented limit.
+- A write against a declared shape is reported. Widening a parameter declared `Hash(Symbol, Integer)` emits
+  `cutoff.declared_shape` with the old and new shape in the message, and coverage gains that reason key.
+- `cert --check` verifies freshness. The checker re-reads `lean/Tartan` and `contracts/<language>/core.json` and
+  compares them with the stored TCB hashes; a mismatch exits `3` and prints the stale hashes, while structural damage
+  stays exit `1`.
+- Declaration usage is visible in every format. A verify report carries an optional `declarations` object with the
+  unused count and the missing and declined symbols; a declaration whose owner is in the file but whose method is
+  absent becomes `tartan.declaration_missing` on a synthetic `<file>` report.
+- The Ruby `while` and `until` nodes leave the unsupported subset, and the Crystal adapter ignores `require`,
+  annotations, `lib`/`fun`/external variable bindings and visibility modifiers instead of cutting the file.
+- `scripts/measure.sh` prints every repository number quoted in the docs with the command that produced it,
+  `scripts/measurements.txt` stores the expected values, `--check` names the row to update, and CI runs that check.
+
+### Changed
+
+- A declaration that visibly contradicts the body warns. When the inferred type is disjoint from the declared return
+  type, the CLI prints both types; the verdict and exit code do not change. An ordinary widening stays silent.
+- A typed setter teaches its reader. `def name=(value : String)` or a declaration signature for the setter gives
+  `attr_reader :name` the parameter's type even though the body is not a literal assignment.
+- The declaration lookup order is documented: source annotation, then imported declaration, then the body's inferred
+  type. A declaration answers callers even when the body would produce another type.
+- A translator bug costs one method. An `InternalError` while translating a `def` becomes a cutoff on that symbol with
+  the detail in its message, and the rest of the file still reaches the IR. In `tartan coverage`, a file that cannot be
+  parsed or translated becomes one `<file>` cutoff entry and the other files are still reported.
+- Coverage schema moves from `3` to `4` for the new cutoff reason. The repository baseline and the documents are
+  migrated; `from_json` still reads an older baseline because it recomputes the summary from the methods array.
+- The prism decoder has a reference again. A Ruby fixture compares the serialized tree with Prism 2.2.0's own parse
+  output over the corpus and sample files, filtered through a schema generated from the decoder's node table, and CI
+  installs Ruby 3.4 with `prism` 2.2.0 for it.
+
+### Fixed
+
+- An `||=` whose slot was `nil` no longer keeps `nil` in the result. `@value = nil; @value ||= "text"` is `String`,
+  because the branch that skips the assignment can only be taken when the old value was `nil`. A truthy old value keeps
+  its own type instead of joining the new one.
+- A declaration for a method that becomes a cutoff is no longer reported unused; the signature was read before the
+  cutoff, and the report now remembers it.
+- A generic declaration parses every argument. `Hash(Symbol, Integer)` used to become a `Hash` with one comma-joined
+  argument; the parser now splits the argument list on commas.
+- A translator failure on sorbet-runtime no longer ends the file. `old_included = ...replace_method(...) do |arg|
+  old_included.bind_call(self, arg) end` read the name before the assignment bound it; the translator now pre-binds
+  assignment targets and converts the failure into a per-method cutoff.
+
+### Limitations
+
+- The state model is single-threaded and ordered by the file list given to `tartan coverage`. A global assigned at file
+  top level rather than inside a method is not exported, and a class field is learned only from the same file's
+  `initialize`.
+- A declared shape is checked only for method parameters typed by annotation or declaration; other declared locals are
+  not tracked. Chain writes need literal index keys and prefer local-variable chains, because an opaque call clears
+  instance-variable types before the write is recorded.
+- Only `while` and `until` are translated in the Ruby frontend. `next`, `break`, splat arguments, `yield`, `super`,
+  class variables and regexp back-references stay cutoffs whose message names the construct.
+- The Crystal frontend gains only the mechanical declarations; macros, type declarations and path assignments remain
+  cutoffs.
+- A certificate says nothing about the compiler binary or the Ruby runtime, only about the core and contract files it
+  hashed. `cert --check` must run in a checkout that still has `lean/` and `contracts/`.
+- The prism comparison needs Ruby with `prism` 2.2.0; a machine without it skips the comparison through the spec's
+  guard.
+
+### Measured
+
+Repository numbers are re-measurable with `./scripts/measure.sh` and checked by `--check` in CI. External numbers are
+dated snapshots taken with `./bin/tartan coverage <path> --format text` on the date beside them.
+
+- The repository gate holds: 12 methods, 8 proven, 0 conditional, 2 refuted, 2 cutoff, ratio 0.6667, with
+  `cutoff.missing_contract` 1 and `cutoff.unsupported_syntax` 1. The new `cutoff.declared_shape` key is present at 0.
+- The corpus matches: `corpus/crystal` 7/7 and `corpus/ruby` 3/3.
+- The Crystal stdlib sweep keeps 1,308 methods and 19,980 cutoff lines: the newly ignored nodes were file-level
+  cutoffs, not lost methods, so the method count does not move.
+- Reading the failing sorbet-runtime file now yields 21 methods instead of aborting the run; the remaining cutoffs are
+  legitimate `missing_contract` refusals.
+
 ## [0.1.12] — 2026-12-15
 
 This release changes how an answer leaves the tool rather than how it is reached. Three changes: the proof cache can
@@ -61,6 +160,10 @@ editors. No construct enters the translated subset here, so the corpus counts st
 - `tartan cache --format json` is accepted by the `stats` and `prune` subcommands, not before the subcommand.
 
 ### Measured
+
+Every number in this file is a snapshot taken at its release. Repository numbers can be re-measured with
+`./scripts/measure.sh` (and checked with `--check`); numbers for external projects such as docscribe were
+taken with the `./bin/tartan coverage <path> --format text` command on the date recorded beside them.
 
 - The daemon batches better than spawning the binary. On the 76 docscribe library files (1,253 method reports) a cold
   batch after the cache schema bump took 128.426 s; a warm batch on one connection took 0.298, 0.285, 0.268 and

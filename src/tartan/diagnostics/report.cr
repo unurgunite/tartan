@@ -1,6 +1,7 @@
 require "json"
 require "./diagnostic"
 require "../ir"
+require "../contracts/declarations"
 
 module Tartan
   module Diagnostics
@@ -43,13 +44,19 @@ module Tartan
       getter diagnostics : Array(Diagnostic)
       getter hypotheses : Array(IR::Hypothesis)
       getter verdict : Verdict
+      getter declarations : Contracts::Declarations::Usage?
 
       def initialize(
         @diagnostics : Array(Diagnostic) = [] of Diagnostic,
         @hypotheses : Array(IR::Hypothesis) = [] of IR::Hypothesis,
         verdict : Verdict? = nil,
+        @declarations : Contracts::Declarations::Usage? = nil,
       )
         @verdict = verdict || derive
+      end
+
+      def with_declarations(usage : Contracts::Declarations::Usage) : Report
+        Report.new(@diagnostics, @hypotheses, @verdict, usage)
       end
 
       def error? : Bool
@@ -82,6 +89,7 @@ module Tartan
                   @hypotheses.each { |hypothesis| write_hypothesis(json, hypothesis) }
                 end
               end
+              write_declarations(json)
             end
           end
         end
@@ -96,10 +104,17 @@ module Tartan
       end
 
       private def derive : Verdict
-        return Verdict::Cutoff if @diagnostics.any?(&.code.starts_with?("tartan."))
+        return Verdict::Cutoff if @diagnostics.any? { |diagnostic| diagnostic.error? && diagnostic.code.starts_with?("tartan.") }
         return Verdict::Refuted if error?
         return Verdict::Conditional unless @hypotheses.empty?
         Verdict::Proven
+      end
+
+      private def write_declarations(json : JSON::Builder) : Nil
+        return unless usage = @declarations
+        json.field "declarations" do
+          usage.to_json(json)
+        end
       end
 
       private def write_verdict(io : IO) : Nil

@@ -104,9 +104,7 @@ module Tartan
           "SplatNode"                         => "a splat argument is not modelled",
           "SuperNode"                         => "`super` is not modelled",
           "UndefNode"                         => "`undef` is not modelled",
-          "UntilNode"                         => "`until` is not modelled",
           "WhenNode"                          => "a `when` clause is read through its `case`",
-          "WhileNode"                         => "`while` is not modelled",
           "XStringNode"                       => "a command string is not modelled",
           "YieldNode"                         => "`yield` is not modelled",
         }

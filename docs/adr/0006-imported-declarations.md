@@ -70,7 +70,8 @@ Negative:
 - correctness now depends on someone else's mapping, so a bad producer shows up as a false finding. The experiment
   that measures this (compare declared and inferred types over a stdlib sample, hand-check the first mismatches) is the
   way to find out how often that happens;
-- an unmatched or stale declaration is silently unused, so a renamed method quietly loses its obligation;
+- an unmatched declaration is reported unused rather than failing the run, so a renamed method loses its obligation
+  unless the producer notices the warning;
 - the type language has to keep growing as producers meet more of RBS. It is deliberately smaller than RBS and has no
   intersection types, no type variables and no variance.
 

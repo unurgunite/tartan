@@ -1,0 +1,16 @@
+corpus_crystal	7/7
+corpus_ruby	3/3
+coverage_total_methods	12
+coverage_proven	8
+coverage_conditional	0
+coverage_refuted	2
+coverage_cutoff	2
+coverage_unproven_hypotheses	0
+coverage_proven_ratio	0.6667
+coverage_effective_ratio	0.6667
+cutoff_dynamic_dispatch	0
+cutoff_external_dependency	0
+cutoff_metaprogramming	0
+cutoff_missing_contract	1
+cutoff_search_limit_exceeded	0
+cutoff_unsupported_syntax	1

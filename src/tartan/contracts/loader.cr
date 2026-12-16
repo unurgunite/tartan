@@ -8,8 +8,9 @@ module Tartan
     # and nothing more: the primitive names, unions joined with `|`, a nilable
     # suffix, generics written with parentheses, and tuples.  Two names carry a
     # weaker claim than they look like they do, and say so here rather than in a
-    # comment at the call site: `untyped`, `void` and `self` all become `Top`,
-    # because none of them promises a type the body must satisfy.
+    # comment at the call site: `untyped` and `void` become `Top`, because they
+    # promise nothing the body must satisfy, while `self` keeps a marker that
+    # translation resolves to the enclosing class.
     #
     # A name the language does not know becomes a nominal type, which is right
     # for a class name and wrong for a typo.  Nothing here can tell the two
@@ -31,7 +32,7 @@ module Tartan
         "nil"     => IR::Type::NilTy.new,
         "untyped" => IR::Type::Top.new,
         "void"    => IR::Type::Top.new,
-        "self"    => IR::Type::Top.new,
+        "self"    => IR::Type::SelfTy.new,
       }
 
       NILABLE = '?'
@@ -76,7 +77,7 @@ module Tartan
         if (open = text.index('(')) && text.ends_with?(')')
           name = text[0, open]
           inner = text[(open + 1)..-2]
-          return IR::Type::Nominal.new(name, split_union(inner).map { |arg| parse_atom(arg) })
+          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_atom(arg) })
         end
         IR::Type::Nominal.new(text)
       end

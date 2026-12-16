@@ -117,6 +117,26 @@ describe Tartan::Frontends::Ruby::Frontend do
     branch.else_branch.static_type.should eq(int_type)
   end
 
+  it "turns a translator bug into a cutoff for that method only" do
+    result = translate_source(<<-RUBY)
+      def broken
+        old = wrap(1) do |arg|
+          old.call(arg)
+        end
+        old
+      end
+
+      def fine
+        1 + 2
+      end
+      RUBY
+
+    result.methods.map(&.name).should eq(["fine"])
+    cutoff = result.cutoffs.find! { |event| event.symbol == "broken" }
+    cutoff.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    cutoff.message.should contain("internal error: unknown local variable: old")
+  end
+
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
       def split_up
@@ -269,8 +289,32 @@ describe Tartan::Frontends::Ruby::Frontend do
 
   it "leaves a read with no preceding write at Top" do
     method = single_method("class Counter\n  def peek\n    @count\n  end\nend")
-    # Nothing in this method says what the instance variable holds.
+    # No constructor and no write in this method says what the field holds.
     method.body.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "reads an instance variable the constructor establishes" do
+    source = <<-RUBY
+      class Counter
+        def initialize
+          @count = 1
+        end
+
+        def report
+          @count
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    report = result.methods.find! { |method| method.name == "report" }
+    report.body.as(Tartan::IR::IvarRead).static_type.should eq(int_type)
+  end
+
+  it "reads a global written by an earlier file" do
+    globals = Hash(String, Tartan::IR::Type).new
+    Tartan::Frontends.translate("def set_level\n  $level = 5\nend", "a.rb", globals: globals)
+    result = Tartan::Frontends.translate("def read_level\n  $level\nend", "b.rb", globals: globals)
+    result.methods.first.body.static_type.should eq(int_type)
   end
 
   it "forgets a write when a call that may mutate intervenes" do
@@ -1086,6 +1130,25 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.first.params.first.type.to_lean.should eq(%(Tartan.Ty.nominal "Array" []))
     # Declining leaves the signature unused, which is how the user hears of it.
     result.unused_declarations.map(&.symbol).should eq(["Calc#label"])
+    result.declined_declarations.map(&.symbol).should eq(["Calc#label"])
+  end
+
+  it "reports a declaration whose owner is in the file but whose method is not" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "label", "params": [], "return_type": "Int"},
+      {"owner": "Calc", "method": "missing", "params": [], "return_type": "Int"},
+      {"owner": "Other", "method": "label", "params": [], "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+
+    result.missing_declarations.map(&.symbol).should eq(["Calc#missing"])
+    usage = result.declaration_usage
+    usage.should_not be_nil
+    if usage
+      usage.unused.should eq(2)
+      usage.missing.should eq(["Calc#missing"])
+    end
   end
 
   it "records a cutoff when the source and the signature disagree on arity" do
@@ -1211,8 +1274,8 @@ describe Tartan::Frontends::Ruby::Frontend do
         end
       end
       RUBY
-    expected = Tartan::IR::Type::Union.new([int_type, string_type] of Tartan::IR::Type).normalize
-    method.return_type.should eq(expected)
+    # 1 is truthy, so `||=` leaves it alone and the string is never assigned.
+    method.return_type.should eq(int_type)
   end
 
   it "leaves a name top when the destructured value has no element type" do
@@ -1227,9 +1290,8 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(top_type)
   end
 
-  # `@x ||= v` keeps the old value or the new one, so the slot afterwards holds
-  # their union and a later read sees it.
-  it "keeps the old value or the new one for `||=`" do
+  # A slot known to be nil always takes the new value in `x ||= v`.
+  it "assigns the new value when `||=` starts from nil" do
     method = single_method(<<-RUBY)
       class Cache
         def fetch(key)
@@ -1241,7 +1303,7 @@ describe Tartan::Frontends::Ruby::Frontend do
       RUBY
     body = method.body.as(Tartan::IR::Seq)
     write = body.exprs[1].as(Tartan::IR::IvarWrite)
-    write.value.should be_a(Tartan::IR::Phi)
+    write.value.should be_a(Tartan::IR::Var)
     write.value.static_type.should eq(top_type)
     body.exprs.last.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
   end
@@ -1317,5 +1379,147 @@ describe Tartan::Frontends::Ruby::Frontend do
       {"owner": "Calc", "method": "build", "class_method": true, "params": [], "return_type": "String"}
       JSON
     translate_declared(source, entries).methods.first.return_type.should eq(Tartan::IR::Type::StringTy.new)
+  end
+  it "answers an attribute reader from a setter's declared parameter type" do
+    source = <<-RUBY
+      class Calc
+        attr_reader :name
+
+        def name=(value)
+          @name = value
+        end
+
+        def show
+          name
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "name=", "class_method": false,
+       "params": [{"name": "value", "type": "String", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    result = translate_declared(source, entries)
+    result.methods.find! { |method| method.name == "show" }.return_type.should eq(string_type)
+    result.cutoffs.should be_empty
+  end
+
+  it "warns when a declared return type contradicts the body" do
+    source = "class Calc\n  def label\n    1\n  end\nend"
+    entries = %({"owner": "Calc", "method": "label", "params": [], "return_type": "String"})
+    result = translate_declared(source, entries)
+    result.warnings.size.should eq(1)
+    result.warnings.first.should contain("declaration for Calc#label")
+    result.warnings.first.should contain("the body yields")
+  end
+
+  it "translates while and until loops to the loop expression" do
+    source = <<-RUBY
+      def countdown(n)
+        while n > 1
+          n = n - 1
+        end
+        until n == 0
+          n = 0
+        end
+        n
+      end
+      RUBY
+    method = single_method(source)
+    body = method.body.as(Tartan::IR::Seq)
+    body.exprs[0].should be_a(Tartan::IR::Loop)
+    body.exprs[1].should be_a(Tartan::IR::Loop)
+    body.exprs[0].as(Tartan::IR::Loop).static_type.normalize.should eq(top_type)
+  end
+
+  it "widens a hash through an index chain" do
+    source = <<-RUBY
+      def build
+        h = {}
+        h[:a][:b] = 1
+        h
+      end
+      RUBY
+    result = translate_source(source)
+    method = result.methods.first
+    method.return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]])
+    )
+  end
+
+  it "reports a write against a declared collection shape" do
+    source = <<-RUBY
+      def fill(h)
+        h[:x] = "str"
+        h
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": null, "method": "fill", "class_method": false,
+       "params": [{"name": "h", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Hash(Symbol, Integer)"}
+      JSON
+    result = translate_declared(source, declarations)
+    result.cutoffs.map(&.reason).should contain(Tartan::IR::CutoffReason::DeclaredShape)
+    result.cutoffs.first.message.should contain("widens declared h")
+    result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]))
+  end
+
+  it "resolves a declared self return type to the owning class" do
+    source = <<-RUBY
+      class Builder
+        def merge
+          self
+        end
+      end
+      RUBY
+    declarations = %({"owner": "Builder", "method": "merge", "class_method": false, "params": [], "return_type": "self"})
+    result = translate_declared(source, declarations)
+    result.methods.first.return_type.should eq(nominal_type("Builder"))
+  end
+
+  it "types a method that returns a class constant" do
+    source = <<-RUBY
+      class Builder
+      end
+
+      class Uses
+        def builder
+          Builder
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    result.methods.find! { |method| method.name == "builder" }.return_type.should eq(nominal_type("Builder"))
+  end
+
+  it "types each target of a positional multiple assignment" do
+    source = <<-RUBY
+      def first
+        a, b = 1, "two"
+        a
+      end
+
+      def second
+        a, b = 1, "two"
+        b
+      end
+      RUBY
+    result = translate_source(source)
+    result.methods.find! { |method| method.name == "first" }.return_type.should eq(int_type)
+    result.methods.find! { |method| method.name == "second" }.return_type.should eq(string_type)
+  end
+
+  it "drops nil from an or-assignment the slot did not have" do
+    source = <<-RUBY
+      class Cache
+        def fetch
+          @value = nil
+          @value ||= "text"
+          @value
+        end
+      end
+      RUBY
+    single_method(source).return_type.should eq(string_type)
   end
 end

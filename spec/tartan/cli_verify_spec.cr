@@ -489,6 +489,36 @@ describe "tartan verify --declarations" do
     end
   end
 
+  it "puts unused declarations in the report and stays quiet about other files" do
+    entries_with_other = <<-JSON
+      #{entries},
+      {"owner":"Other","method":"ghost","params":[],"return_type":"String"}
+      JSON
+    with_verify_source("calc.rb", source) do |path|
+      with_declaration_file(entries_with_other) do |declarations|
+        code, output, error = run_verify_declared(path, declarations)
+
+        code.should eq(1)
+        output.should contain(%("declarations":{"unused":1,"missing":[],"declined":[]}))
+        error.should_not contain("Other#ghost")
+        error.should_not contain("was not used")
+      end
+    end
+  end
+
+  it "reports a declaration whose method is absent from the file" do
+    with_verify_source("empty.rb", "class Calc\nend\n") do |path|
+      with_declaration_file(%({"owner":"Calc","method":"missing","params":[],"return_type":"Int"})) do |declarations|
+        code, output, error = run_verify_declared(path, declarations)
+
+        code.should eq(0)
+        output.should contain("tartan.declaration_missing")
+        output.should contain(%("missing":["Calc#missing"]))
+        error.should contain("declaration for Calc#missing has no method")
+      end
+    end
+  end
+
   # Without a declaration the goal is the type inferred from the body, which for
   # a method whose body the frontend cannot type is `Top`.  `Subtype x top` holds
   # however wrong the method is, so it is reported as a cutoff rather than a

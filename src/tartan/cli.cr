@@ -19,6 +19,8 @@ module Tartan
     EXIT_COVERAGE = 4
     # Undischarged premises under `--strict` or above `--max-hypotheses`.
     EXIT_UNPROVEN_ASSUMPTIONS = 3
+    # A valid certificate whose recorded trust base differs from the checkout.
+    EXIT_STALE = 3
 
     USAGE = <<-TEXT
       Usage: tartan <command> [options]
@@ -143,7 +145,7 @@ module Tartan
         --declarations PATH          Read declared signatures from PATH, `-` for stdin
         -h, --help                   Show this help
 
-      The report and the baseline are the same JSON document (schema 3), so
+      The report and the baseline are the same JSON document (schema 4), so
       --write-baseline stores exactly what --format json prints.
 
       Exits 0 when the run met every gate, 2 on a parse, IO or toolchain error and
@@ -206,7 +208,8 @@ module Tartan
       Use `-` as the input path to read the payload from stdin.
 
       Exit codes: 0 proven or conditional, 1 refuted or a bundle that does not
-      check out, 2 execution limit.
+      check out, 2 execution limit, 3 a valid bundle whose recorded Lean core or
+      contract table differs from the files on disk.
       TEXT
 
     # Parsed options for the `cert` command.
@@ -403,9 +406,10 @@ module Tartan
       format = options.format
       return ir_error(error, "unknown format #{format}") unless {"json", "text", "sarif"}.includes?(format)
       result = translate_file(input, declarations(options.declarations, input_io))
+      report_warnings(result.warnings, error)
       cutoffs = result.cutoffs + result.file_cutoffs
       code = cutoffs.empty? ? EXIT_OK : EXIT_ERROR
-      report_unused_declarations(result.unused_declarations, error)
+      report_unused_declarations(result.missing_declarations, result.declined_declarations, input, error)
       report_cutoffs(cutoffs, error) unless format == "sarif"
       payload = case format
                 when "json" then ir_json(result)
@@ -448,8 +452,9 @@ module Tartan
     private def self.translate_file(
       path : String,
       declarations : Contracts::Declarations::Set? = nil,
+      globals : Hash(String, IR::Type)? = nil,
     ) : Frontends::Syntax::Result
-      Frontends.translate_file(path, declarations)
+      Frontends.translate_file(path, declarations, globals)
     end
 
     # Declared signatures are optional: without them a language with no
@@ -480,15 +485,25 @@ module Tartan
       end
     end
 
-    # A declarations document may cover several files, so a signature this run
-    # did not use is a warning.  It never changes the verdict or the exit code.
+    # A declarations document may cover several files.  Warn only about the
+    # signatures that name this file's own types, not about the rest of the
+    # project document.  It never changes the verdict or the exit code.
     private def self.report_unused_declarations(
-      unused : Array(Contracts::Declarations::Signature),
+      missing : Array(Contracts::Declarations::Signature),
+      declined : Array(Contracts::Declarations::Signature),
+      file : String,
       error : IO,
     ) : Nil
-      unused.each do |signature|
+      missing.each do |signature|
+        error.puts "tartan: warning: [tartan.declaration_missing] declaration for #{signature.symbol} has no method in #{file}"
+      end
+      declined.each do |signature|
         error.puts "tartan: warning: declaration for #{signature.symbol} was not used"
       end
+    end
+
+    private def self.report_warnings(warnings : Array(String), error : IO) : Nil
+      warnings.each { |warning| error.puts "tartan: warning: #{warning}" }
     end
 
     private def self.report_cutoffs(
@@ -704,30 +719,34 @@ module Tartan
         return cert_ok(dir, output, format)
       end
       if format == "json"
-        output.puts cert_check_json(dir, checker.problems)
+        output.puts cert_check_json(dir, checker.problems, checker.stale)
       else
         checker.problems.each { |problem| error.puts "tartan cert: #{problem}" }
+        checker.stale.each { |problem| error.puts "tartan cert: stale: #{problem}" }
       end
-      EXIT_REFUTED
+      checker.problems.empty? && !checker.stale.empty? ? EXIT_STALE : EXIT_REFUTED
     end
 
     private def self.cert_ok(dir : String, output : IO, format : String = "text") : Int32
       if format == "json"
-        output.puts cert_check_json(dir, [] of String)
+        output.puts cert_check_json(dir, [] of String, [] of String)
       else
         output.puts "certificate #{File.basename(dir)} checks out"
       end
       EXIT_OK
     end
 
-    private def self.cert_check_json(dir : String, problems : Array(String)) : String
+    private def self.cert_check_json(dir : String, problems : Array(String), stale : Array(String)) : String
       JSON.build do |json|
         json.object do
           json.field "version", 1
           json.field "cert_id", File.basename(dir)
-          json.field "ok", problems.empty?
+          json.field "ok", problems.empty? && stale.empty?
           json.field "problems" do
             json.array { problems.each { |problem| json.string(problem) } }
+          end
+          json.field "stale" do
+            json.array { stale.each { |problem| json.string(problem) } }
           end
         end
       end
@@ -800,6 +819,7 @@ module Tartan
       format = options.format
       return premises_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
       result = translate_file(input)
+      report_warnings(result.warnings, error)
       cutoffs = result.cutoffs + result.file_cutoffs
       report_cutoffs(cutoffs, error, "tartan premises") unless format == "sarif"
       return print_empty_premises(input, format, cutoffs, output) if result.premises.empty?
@@ -988,14 +1008,37 @@ module Tartan
       events = [] of IR::CutoffEvent
       file_events = [] of IR::CutoffEvent
       verifier = Coverage::BatchVerifier.new(lake)
+      globals = Hash(String, IR::Type).new
       files.each do |file|
         label = coverage_label(file)
-        result = translate_file(file, declarations)
-        entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
-        events.concat(result.cutoffs)
-        file_events.concat(result.file_cutoffs)
+        collect_file(file, label, declarations, timeouts, verifier, entries, events, file_events, globals)
       end
       Coverage::Report.new(entries, events, file_events)
+    end
+
+    # A file the frontend cannot even parse still lands in the report as one
+    # cutoff entry: aborting the run would discard the verdicts of every other
+    # file, which is a much bigger loss than one unreadable file.
+    private def self.collect_file(
+      file : String,
+      label : String,
+      declarations : Contracts::Declarations::Set?,
+      timeouts : Coverage::Timeouts,
+      verifier : Coverage::BatchVerifier,
+      entries : Array(Coverage::Entry),
+      events : Array(IR::CutoffEvent),
+      file_events : Array(IR::CutoffEvent),
+      globals : Hash(String, IR::Type),
+    ) : Nil
+      result = translate_file(file, declarations, globals)
+      entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
+      events.concat(result.cutoffs)
+      file_events.concat(result.file_cutoffs)
+    rescue ex : Frontends::Syntax::ParseError | Frontends::Syntax::InternalError
+      reason = IR::CutoffReason::UnsupportedSyntax
+      event = IR::CutoffEvent.new(reason, Frontends::Syntax::Frontend::FILE_SYMBOL, frontend_failure(ex))
+      file_events << event
+      entries << Coverage::Entry.new(label, event.symbol, "cutoff", 0, reason.to_token)
     end
 
     private def self.write_baseline(path : String, report : Coverage::Report, output : IO) : Nil
@@ -1167,7 +1210,8 @@ module Tartan
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
       outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
-      report_unused_declarations(outcome.unused_declarations, error)
+      report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, path, error)
+      report_warnings(outcome.warnings, error)
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
       worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }

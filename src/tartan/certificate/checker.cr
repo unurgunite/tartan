@@ -14,9 +14,14 @@ module Tartan
     class Checker
       getter dir : String
       getter problems : Array(String)
+      # Places where the bundle is internally sound but the trust base on disk
+      # is not the one it recorded.  Kept apart from `problems` so a caller can
+      # tell an invalid bundle from a stale one.
+      getter stale : Array(String)
 
-      def initialize(@dir : String, @lake : String? = nil)
+      def initialize(@dir : String, @lake : String? = nil, @root : String = ".")
         @problems = [] of String
+        @stale = [] of String
       end
 
       def check : Bool
@@ -24,9 +29,26 @@ module Tartan
         return false unless stored
         verify_id(stored)
         verify_digest(stored)
+        verify_freshness(stored)
         method = verify_reproduction(stored)
         verify_compiles(stored) if method
-        @problems.empty?
+        @problems.empty? && @stale.empty?
+      end
+
+      # A certificate records the trust base it was derived from.  Comparing it
+      # with the files in the checkout says whether the proof still describes
+      # the system on disk; it does not re-run the proof against the new core.
+      private def verify_freshness(stored : StoredManifest) : Nil
+        current_core = Tcb.core_sha256(@root)
+        if current_core != stored.tcb.core_sha256
+          @stale << "the Lean core changed since the certificate was issued: manifest records #{stored.tcb.core_sha256}, current files hash to #{current_core}"
+        end
+        current_contracts = Tcb.contracts_sha256(@root, stored.tcb.frontend_adapter)
+        if current_contracts != stored.tcb.contracts_sha256
+          @stale << "the contract table changed since the certificate was issued: manifest records #{stored.tcb.contracts_sha256}, current files hash to #{current_contracts}"
+        end
+      rescue ex : Error | Contracts::Error | IO::Error
+        @problems << "cannot compare the recorded trust base with #{@root}: #{ex.message}"
       end
 
       private def read_manifest : StoredManifest?
@@ -141,6 +163,7 @@ module Tartan
     private struct StoredTcb
       include JSON::Serializable
 
+      getter frontend_adapter : String
       getter core_sha256 : String
       getter contracts_sha256 : String
     end

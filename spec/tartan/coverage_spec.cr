@@ -62,13 +62,12 @@ describe Tartan::Coverage::Report do
     result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::Metaprogramming)
   end
 
-  it "reports a top-level require as a file cutoff outside the method total" do
+  it "ignores a top-level require without losing the method" do
     result = coverage_translate("require \"json\"\n\ndef f : Int32\n  1 + 2\nend")
 
     result.defs.should eq(1)
     result.cutoffs.should be_empty
-    result.file_cutoffs.size.should eq(1)
-    result.file_cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::ExternalDependency)
+    result.file_cutoffs.should be_empty
   end
 
   it "keeps a conditional method apart from a proven one" do
@@ -101,7 +100,7 @@ describe Tartan::Coverage::Report do
       [cutoff_entry("sample.cr", coverage_translate("def f(x) : Int32\n  x\nend").cutoffs.first)],
     ).to_json
 
-    json.should contain(%("schema_version":3))
+    json.should contain(%("schema_version":4))
     json.should contain(%("summary":{"total_methods":1))
     json.should contain(%("cutoff.missing_contract":1))
     json.should contain(%("methods":[{"file":"sample.cr","symbol":"f","verdict":"cutoff"))

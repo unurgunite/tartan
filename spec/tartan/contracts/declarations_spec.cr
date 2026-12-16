@@ -128,6 +128,12 @@ describe Tartan::Contracts::TypeParser do
     Tartan::Contracts::TypeParser.parse("Array(Int)").to_lean.should eq("Tartan.Ty.nominal \"Array\" [Tartan.Ty.intTy]")
   end
 
+  it "reads every argument of a generic type" do
+    Tartan::Contracts::TypeParser.parse("Hash(Symbol, Integer)").to_lean.should eq(
+      "Tartan.Ty.nominal \"Hash\" [Tartan.Ty.symbolTy, Tartan.Ty.intTy]"
+    )
+  end
+
   it "reads a tuple" do
     Tartan::Contracts::TypeParser.parse("Tuple(Int, String)").to_lean.should eq(
       "Tartan.Ty.tuple [Tartan.Ty.intTy, Tartan.Ty.stringTy]"
@@ -141,9 +147,13 @@ describe Tartan::Contracts::TypeParser do
   end
 
   it "treats the names that promise nothing as top" do
-    %w[untyped void self].each do |name|
+    %w[untyped void].each do |name|
       Tartan::Contracts::TypeParser.parse(name).should eq(Tartan::IR::Type::Top.new)
     end
+  end
+
+  it "keeps self as a marker the frontend resolves" do
+    Tartan::Contracts::TypeParser.parse("self").should be_a(Tartan::IR::Type::SelfTy)
   end
 
   it "makes an unknown name a nominal type" do

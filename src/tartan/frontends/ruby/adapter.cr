@@ -50,6 +50,7 @@ module Tartan
 
         def convert(node : Serializer::Node) : Syntax::Node
           span = span_of(node)
+          return convert_loop(node, span).as(Syntax::Node) if node.name.in?("WhileNode", "UntilNode")
           declaration(node, span) || statement(node, span) || expression(node, span) ||
             unsupported(Subset.reason(node.name), span)
         end
@@ -197,6 +198,14 @@ module Tartan
         # `case x when ... else ... end`.  `when` is a `===` call, which the IR
         # does not model, so the adapter keeps the subject as the test and the
         # arms as branches.
+        # Both loop forms may run the body zero or more times, so the value is
+        # the body's type or nil either way.  `next`/`break` stay unsupported.
+        private def convert_loop(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          condition = convert(node.fetch_node("predicate"))
+          body = branch(node.node?("statements"), span)
+          Syntax::LoopNode.new(condition, body, span)
+        end
+
         # `left && right` and `left || right` yield one side or the other, so the
         # value is a branch whose sides are the two operands.  Nothing is
         # narrowed: the operands are not tests the IR can model.
@@ -268,6 +277,7 @@ module Tartan
             op_assign_target(node),
             convert(node.fetch_node("value")),
             operator,
+            op_assign_kind(node),
             span,
           )
         end
@@ -283,6 +293,12 @@ module Tartan
         private def op_assign_operator(node : Serializer::Node) : String?
           return unless node.name.ends_with?("OperatorWriteNode")
           node.string?("binary_operator") || ""
+        end
+
+        private def op_assign_kind(node : Serializer::Node) : Syntax::OpAssignNode::Kind
+          return Syntax::OpAssignNode::Kind::Or if node.name.includes?("OrWriteNode")
+          return Syntax::OpAssignNode::Kind::And if node.name.includes?("AndWriteNode")
+          Syntax::OpAssignNode::Kind::Operator
         end
 
         # `a, b = 1, 2`.  Only plain names are targets: a splat, a nested group or

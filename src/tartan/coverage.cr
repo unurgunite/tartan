@@ -11,11 +11,11 @@ module Tartan
   # runs and a coverage regression fails CI the same way a proof regression
   # does.
   #
-  # The report and the baseline are the same document (`schema_version` 3):
+  # The report and the baseline are the same document (`schema_version` 4):
   # `--write-baseline` stores exactly what `--format json` prints, so there is
   # one format to keep honest.
   module Coverage
-    SCHEMA_VERSION = 3
+    SCHEMA_VERSION = 4
 
     # One method's verdict.  The unit of the report and of the baseline diff.
     struct Entry

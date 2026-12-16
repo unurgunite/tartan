@@ -117,11 +117,21 @@ construction.
 A signature is matched by owner, name and the class-method flag, so `Calc#bump` and `Calc.bump` are different
 declarations. An annotation in the source wins over an imported signature, because the source is closer to the code.
 
+When a call asks for a method's result type, the lookup order is: the source annotation, the imported declaration
+document, then the body type inferred from the source. A declaration therefore answers the caller even when the body
+would produce another type. When the declared and inferred types are visibly disjoint, translation prints a warning
+naming both types, so a stale declaration is not silent. Warnings go to stderr and change neither the verdict nor the
+exit code.
+
+A setter with a typed parameter, either from a source annotation or from a declaration document, also gives its
+attribute that type. An `attr_reader` for the same name can then answer from the field even when the body only copies
+the parameter.
+
 `required`, `optional` and `keyword` parameters are bound. A default is evaluated at call time, so inside the body an
 optional parameter already has its declared type, and a keyword parameter is passed by name. A signature carrying a
 `rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so that signature is
 declined and the method is translated from the source instead, with the parameter typed the way the source binder types
-it. A declined signature is reported as unused, so nothing is dropped quietly.
+it. A declined signature is reported as unused and named in `declined`, so nothing is dropped quietly.
 
 The signature must also agree with the source on how many parameters there are. A stale signature with the wrong
 count is a cutoff naming both numbers, because binding it would line the declared list up against the wrong locals.
@@ -133,11 +143,19 @@ writes it as a keyword (or the other way round) describes a different method, so
 a cutoff rather than taking a type the caller never passes.
 `--declarations` is accepted by `tartan ir`, `tartan verify` and `tartan coverage`.
 
-Declarations are matched against the source, so a stale file is not an error: a signature for a method the class does
-not define is simply unused, and a method with no signature keeps the weaker treatment. Because one document often
-describes several files, every signature a run did not use is reported as a warning naming the symbol. A warning, not a
-diagnostic: it changes neither the verdict nor the exit code, and it goes to stderr so `--format json` output stays a
-clean stream of reports.
+Declarations are matched against the source, so a stale file is not an error: a method with no signature keeps the
+weaker treatment. Because one document often describes several files, a run distinguishes the signatures that belong
+to the file from the rest of the document:
+
+- A signature whose owner is defined in the file but whose method is absent is a `missing` declaration. It produces a
+  `tartan.declaration_missing` warning in the report and on stderr, so a stale document is not silent.
+- A signature a method in the file matched but could not bind (for example a `rest` parameter) is `declined` and is
+  warned about on stderr.
+- Every other signature the run did not use is only counted in the report's `declarations.unused` field. On a
+  project-wide document that count is the useful number; printing every unrelated signature for every file was noise.
+
+These warnings change neither the verdict nor the exit code. `--format json` reports the `declarations` object inside
+each report, so a JSON client sees the same usage as stderr.
 
 `--declarations -` reads the document from stdin, so a producer can pipe it straight in:
 
@@ -155,8 +173,8 @@ The result type is a small language, not a general expression:
 - A nilable suffix, so `String?` is `String | Nil`.
 - Generics written with parentheses, for example `Array(Int)`.
 - Tuples written as `Tuple(Int, String)`, split on commas at the top level only.
-- `untyped`, `void` and `self` all become `Top`: none of them promises a type the body has to satisfy, so claiming
-  anything more would be a false obligation.
+- `untyped` and `void` become `Top`: they promise nothing the body has to satisfy. `self` is kept as a marker and
+  translation resolves it to the class that owns the method, so `self` in `Set#merge` means `Set`.
 - Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.
 
 The grammar has no escaping and no nesting beyond parentheses, so a manifest cannot express anything the IR cannot hold.
