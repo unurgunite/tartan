@@ -1318,4 +1318,22 @@ describe Tartan::Frontends::Ruby::Frontend do
       JSON
     translate_declared(source, entries).methods.first.return_type.should eq(Tartan::IR::Type::StringTy.new)
   end
+  it "translates while and until loops to the loop expression" do
+    source = <<-RUBY
+      def countdown(n)
+        while n > 1
+          n = n - 1
+        end
+        until n == 0
+          n = 0
+        end
+        n
+      end
+      RUBY
+    method = single_method(source)
+    body = method.body.as(Tartan::IR::Seq)
+    body.exprs[0].should be_a(Tartan::IR::Loop)
+    body.exprs[1].should be_a(Tartan::IR::Loop)
+    body.exprs[0].as(Tartan::IR::Loop).static_type.normalize.should eq(top_type)
+  end
 end
