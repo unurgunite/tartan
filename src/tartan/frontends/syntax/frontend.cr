@@ -192,6 +192,13 @@ module Tartan
           cutoffs << IR::CutoffEvent.new(ex.reason, symbol, ex.detail, ex.span || node.span)
           # The signature may have been read before the method became a cutoff.
           translator.try(&.used_declaration)
+        rescue ex : InternalError
+          # A translator bug costs the method it happened in, not the file: the
+          # rest of the file still reaches the IR, and the report names the
+          # method rather than aborting the run.
+          symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
+          cutoffs << IR::CutoffEvent.new(InternalError::REASON, symbol, "internal error: #{ex.detail}", ex.span || node.span)
+          translator.try(&.used_declaration)
         end
 
         private def translator_for(context : Context) : Translator
@@ -202,6 +209,7 @@ module Tartan
           translator.callee_types = context.callees
           translator.global_aliases = context.global_aliases
           translator.class_constants = context.class_constants
+          translator.class_names = context.owners
           translator
         end
 
@@ -421,6 +429,26 @@ module Tartan
           when String            then value
           when IR::SymbolLiteral then value.name
           when Symbol            then value.to_s
+          end
+        end
+
+        private def file_owners(tree : Node) : Set(String)
+          owners = Set(String).new
+          collect_classes(tree, owners)
+          owners
+        end
+
+        # Every class or module the file opens, nested names qualified.
+        private def collect_classes(node : Node?, owners : Set(String), owner : String? = nil) : Nil
+          case node
+          when Nil, DefNode
+            nil
+          when ModuleNode, ClassNode
+            name = qualify(owner, node.name)
+            owners << name
+            collect_classes(node.body, owners, name)
+          when SeqNode
+            node.nodes.each { |child| collect_classes(child, owners, owner) }
           end
         end
 

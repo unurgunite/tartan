@@ -152,9 +152,12 @@ branch produced this obligation" when Lean only names a line of generated code.
 | `tartan.internal_error` | An unexpected failure. | 2 |
 | `tartan.declaration_missing` | A declaration names a method whose owner is present in the source but whose method is not. | unchanged (warning) |
 
-`tartan.internal_error` is a bug in a frontend or the translator, not a property of the source. It aborts the whole file
-with exit code `2` instead of becoming a cutoff on one method: a cutoff says "the source is outside the supported
-subset", and reporting a TARTAN bug in that vocabulary would hide it among legitimate gaps.
+`tartan.internal_error` is a bug in a frontend or the translator, not a property of the source. When it happens while
+translating one method, that method becomes a cutoff whose message starts with `internal error:` and names the method;
+the rest of the file still reaches the IR, and `tartan coverage` keeps the other files' verdicts. A failure that stops
+the file before any method can be translated (a parse error or an undecodable tree) is reported as `tartan.internal_error`
+or `tartan.parse_error` with exit code `2`; in `tartan coverage` such a file becomes one `<file>` cutoff entry instead of
+ending the run.
 
 ## Exit codes
 

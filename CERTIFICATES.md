@@ -54,12 +54,20 @@ The check does not trust the tool that produced the bundle. It:
 
 1. recomputes `cert_id` from the stored inputs and compares it with the manifest;
 2. recomputes `ir_sha256` and `lean_sha256` from the stored files;
-3. re-emits the module from `ir.json` and compares it byte for byte, which catches an emitter that drifted;
-4. compiles the module with `lake env lean`;
-5. requires the compiled result to agree with the recorded verdict: a module that compiles cannot back a refutation.
+3. compares the recorded `core_sha256` and `contracts_sha256` with the files in the current checkout, so a
+   certificate is also a statement about the trust base on disk;
+4. re-emits the module from `ir.json` and compares it byte for byte, which catches an emitter that drifted;
+5. compiles the module with `lake env lean`;
+6. requires the compiled result to agree with the recorded verdict: a module that compiles cannot back a refutation.
 
-Exit code `0` means the bundle checks out, `1` means it does not and every problem is printed on stderr, `2` means the
-check could not run.
+A certificate promises freshness as well as provenance: if the Lean core or the contract table for its adapter changed
+after it was issued, the bundle is valid for the trust base it recorded but stale for the checkout on disk. The checker
+prints which digest differs and reports it separately from a broken bundle (`stale` in `--format json`).
+
+Exit code `0` means the bundle checks out against the current files, `1` means the bundle itself is invalid (or both
+invalid and stale), `2` means the check could not run, and `3` means the bundle is valid but its recorded trust base
+differs from the current Lean core or contract table. `--check` must run from a TARTAN checkout (or a working tree with
+`lean/` and `contracts/`); missing files are reported as a check problem.
 
 ## What goes into `cert_id`
 

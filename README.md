@@ -327,6 +327,29 @@ exits `1`, because the claim the theorem rests on is false. Only constant premis
 once the file is loaded, while a call premise would need a receiver and arguments. The constant is looked up the way Ruby
 looks it up, innermost scope first, so a read inside `A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
 
+## Measuring the numbers
+
+`./scripts/measure.sh` re-measures the repository numbers quoted in README.md, COVERAGE.md and
+CHANGELOG.md. It needs a built `bin/tartan` and a built Lean project (`cd lean && lake build`), and exits
+2 with a message when either is missing. `./scripts/measure.sh --check` compares the result with
+`scripts/measurements.txt` and fails with the metric and file to update; CI runs it in the coverage job.
+
+The current repository snapshot measured by that script is:
+
+| Metric | Value |
+|---|---|
+| Crystal corpus (`./bin/tartan corpus corpus/crystal`) | 7/7 files match |
+| Ruby corpus (`./bin/tartan corpus corpus/ruby`) | 3/3 files match |
+| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 12 total, 8 proven, 0 conditional, 2 refuted, 2 cutoff |
+| Coverage ratios (same command) | proven 0.6667, effective 0.6667 |
+| Cutoffs by reason (same command) | 1 `cutoff.missing_contract`, 1 `cutoff.unsupported_syntax`, the other four 0 |
+
+Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers
+(76 files, 1,379 methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without
+declarations; 370 proven with the declaration document, ratio 0.2683; recorded 2026-12-15) came from
+`./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with
+`--declarations DECL3`. They are marked with their date and are not checked by `--check`.
+
 ## Output formats
 
 Every command has `--help` and `--format`. Commands that report diagnostics or findings (`verify`, `ir`, `coverage`,
