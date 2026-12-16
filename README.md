@@ -441,7 +441,7 @@ A file passed with `--declarations PATH` supplies the declared types, which turn
 parse RBS or Sorbet itself: a producer outside this repository turns them into the document described in
 [CONTRACTS.md](CONTRACTS.md), and the declared return type becomes the goal. A body that returns `Int` where the
 signature says `String` is then a refutation instead of a tautology. `--declarations` is accepted by `tartan ir`,
-`tartan verify` and `tartan coverage`.
+`tartan verify` and `tartan coverage`. Reports include a `declarations` object when a document is supplied: an `unused` count for the whole document, plus `missing` and `declined` symbol lists for this file.
 
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
