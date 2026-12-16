@@ -90,6 +90,31 @@ describe "tartan coverage" do
     error.should contain("missing input path")
   end
 
+  it "reports every file when one file fails to parse" do
+    with_coverage_source("def ok : Int32\n  1 + 2\nend") do |good|
+      bad = File.join(File.dirname(good), "broken.rb")
+      File.write(bad, "class Broken\n  def x(\n    1 + 2\nend\n")
+      begin
+        with_fake_lake(0) do
+          code, output, _error = run_coverage_cli([good, bad, "--format", "json"])
+
+          code.should eq(0)
+          payload = JSON.parse(output)
+          entries = payload["methods"].as_a
+          entries.size.should eq(2)
+          broken = entries.find!(&.["file"].as_s.ends_with?("broken.rb"))
+          broken["symbol"].as_s.should eq("<file>")
+          broken["verdict"].as_s.should eq("cutoff")
+          broken["cutoff_reason"].as_s.should eq("cutoff.unsupported_syntax")
+          payload["summary"]["total_methods"].as_i.should eq(2)
+          payload["summary"]["cutoff"].as_i.should eq(1)
+        end
+      ensure
+        File.delete(bad) if File.exists?(bad)
+      end
+    end
+  end
+
   it "rejects an unknown format" do
     with_coverage_source("def ok : Int32\n  1 + 2\nend") do |path|
       code, _output, error = run_coverage_cli([path, "--format", "xml"])

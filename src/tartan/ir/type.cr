@@ -148,6 +148,19 @@ module Tartan
         end
       end
 
+      # `self` in a declaration: the receiver's own class.  Translation replaces
+      # it with the enclosing class name before a theorem is emitted, so it
+      # never reaches Lean as an unresolved type.
+      class SelfTy < Type
+        def normalize : Type
+          self
+        end
+
+        def to_lean : String
+          "Tartan.Ty.top"
+        end
+      end
+
       # A nominal type such as `Array(Int32)`.
       class Nominal < Type
         getter name : String

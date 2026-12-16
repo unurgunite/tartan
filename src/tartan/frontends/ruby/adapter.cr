@@ -268,6 +268,7 @@ module Tartan
             op_assign_target(node),
             convert(node.fetch_node("value")),
             operator,
+            op_assign_kind(node),
             span,
           )
         end
@@ -283,6 +284,12 @@ module Tartan
         private def op_assign_operator(node : Serializer::Node) : String?
           return unless node.name.ends_with?("OperatorWriteNode")
           node.string?("binary_operator") || ""
+        end
+
+        private def op_assign_kind(node : Serializer::Node) : Syntax::OpAssignNode::Kind
+          return Syntax::OpAssignNode::Kind::Or if node.name.includes?("OrWriteNode")
+          return Syntax::OpAssignNode::Kind::And if node.name.includes?("AndWriteNode")
+          Syntax::OpAssignNode::Kind::Operator
         end
 
         # `a, b = 1, 2`.  Only plain names are targets: a splat, a nested group or

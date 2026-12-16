@@ -146,8 +146,12 @@ be cut off, it may not be refuted.
 
 ## What the numbers look like on real code
 
-Over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 305 proven, 10 conditional, 0 refuted, 18 open
-premises, `proven_ratio` 0.2212 and `effective_proven_ratio` 0.2284. The rate is low because Ruby writes down almost no
+As a snapshot taken 2026-12-15 with `./bin/tartan coverage /path/to/docscribe/lib --format text`,
+over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 305 proven, 10 conditional,
+0 refuted, 18 open premises, `proven_ratio` 0.2212 and `effective_proven_ratio` 0.2284. The declaration
+document run (`--declarations DECL3`) reported 370 proven and ratio 0.2683 on the same date. These are
+external snapshots; repository numbers are re-measured by `./scripts/measure.sh` and checked with
+`./scripts/measure.sh --check` against `scripts/measurements.txt`. The rate is low because Ruby writes down almost no
 types: a method whose goal is `Top`
 proves nothing and is counted as `cutoff.missing_contract`, so the ratio measures how many methods carry a type an
 obligation can be built on, not how much of the code was read.
