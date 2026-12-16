@@ -67,6 +67,8 @@ module Tartan
         property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
         property owner : String?
+        # Fields whose type the class's `initialize` establishes.
+        property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
 
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).
@@ -800,7 +802,16 @@ module Tartan
         end
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr
-          IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new).with_span(node.span)
+          type = @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new
+          IR::IvarRead.new(node.name, type).with_span(node.span)
+        end
+
+        # A write in this method wins; otherwise the constructor's type is the
+        # field's type for any object the class creates.
+        private def class_ivar(name : String) : IR::Type?
+          owner = @owner
+          return unless owner
+          @class_ivars["#{owner}/@#{name.lchop('@')}"]?
         end
 
         # A constant written at file level has one value, so its type is known.
@@ -878,7 +889,7 @@ module Tartan
         private def op_assign_read(node : OpAssignNode) : IR::Expr
           case node.target
           when .ivar?
-            IR::IvarRead.new(node.name, @ivars[node.name]? || IR::Type::Top.new)
+            IR::IvarRead.new(node.name, @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new)
           when .global?
             name = global_name(node.name)
             IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new)

@@ -30,12 +30,14 @@ module Tartan
       getter entries : Array(Entry)
       getter cutoffs : Array(IR::CutoffEvent)
       getter unused_declarations : Array(Contracts::Declarations::Signature)
+      getter warnings : Array(String)
 
       def initialize(
         @file : String,
         @entries : Array(Entry) = [] of Entry,
         @cutoffs : Array(IR::CutoffEvent) = [] of IR::CutoffEvent,
         @unused_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
+        @warnings : Array(String) = [] of String,
       )
       end
 
@@ -146,7 +148,7 @@ module Tartan
       entries = result.methods.map do |method|
         Entry.new(method.symbol, method_report(method, lake, workspace))
       end
-      Outcome.new(file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations)
+      Outcome.new(file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations, result.warnings)
     end
   end
 end
