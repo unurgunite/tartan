@@ -452,8 +452,9 @@ module Tartan
     private def self.translate_file(
       path : String,
       declarations : Contracts::Declarations::Set? = nil,
+      globals : Hash(String, IR::Type)? = nil,
     ) : Frontends::Syntax::Result
-      Frontends.translate_file(path, declarations)
+      Frontends.translate_file(path, declarations, globals)
     end
 
     # Declared signatures are optional: without them a language with no
@@ -1007,9 +1008,10 @@ module Tartan
       events = [] of IR::CutoffEvent
       file_events = [] of IR::CutoffEvent
       verifier = Coverage::BatchVerifier.new(lake)
+      globals = Hash(String, IR::Type).new
       files.each do |file|
         label = coverage_label(file)
-        collect_file(file, label, declarations, timeouts, verifier, entries, events, file_events)
+        collect_file(file, label, declarations, timeouts, verifier, entries, events, file_events, globals)
       end
       Coverage::Report.new(entries, events, file_events)
     end
@@ -1026,8 +1028,9 @@ module Tartan
       entries : Array(Coverage::Entry),
       events : Array(IR::CutoffEvent),
       file_events : Array(IR::CutoffEvent),
+      globals : Hash(String, IR::Type),
     ) : Nil
-      result = translate_file(file, declarations)
+      result = translate_file(file, declarations, globals)
       entries.concat(verifier.verify(label, result.methods, result.cutoffs, timeouts))
       events.concat(result.cutoffs)
       file_events.concat(result.file_cutoffs)

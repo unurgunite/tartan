@@ -20,8 +20,12 @@ module Tartan
 
         # `Contracts.ruby` holds the same entries as the Crystal manifest but is
         # a separate file, so the claims stay tied to the runtime they describe.
-        def translate_file(path : String, declarations : Contracts::Declarations::Set? = nil) : Result
-          translate(File.read(path), path, declarations: declarations)
+        def translate_file(
+          path : String,
+          declarations : Contracts::Declarations::Set? = nil,
+          globals : Hash(String, IR::Type)? = nil,
+        ) : Result
+          translate(File.read(path), path, declarations: declarations, globals: globals)
         end
 
         def translate(
@@ -29,6 +33,7 @@ module Tartan
           file : String,
           contracts : Contracts::Registry = Contracts.ruby,
           declarations : Contracts::Declarations::Set? = nil,
+          globals : Hash(String, IR::Type)? = nil,
         ) : Result
           Syntax::Frontend.translate(
             Adapter.parse(source, file),
@@ -37,6 +42,7 @@ module Tartan
             provider: "ruby",
             untyped_params: true,
             declarations: declarations,
+            globals: globals,
           )
         end
       end

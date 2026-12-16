@@ -65,6 +65,10 @@ module Tartan
 
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # Globals written by files translated earlier in the same run.
+        property shared_globals : Hash(String, IR::Type)? = nil
+        # Fields whose type the class's `initialize` establishes.
+        property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
         # `alias $new $old`: a second name for the same global slot.
         property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
@@ -99,10 +103,28 @@ module Tartan
           expr = translate_expr(body)
           @tail_call = false
           declared = @declared || expr.static_type.normalize
+          export_globals
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
             owner, node.class_method?,
           )
+        end
+
+        private def class_ivar(name : String) : IR::Type?
+          owner = @owner
+          return unless owner
+          @class_ivars["#{owner}/@#{name.lchop('@')}"]?
+        end
+
+        # A global written here is visible to files translated later.  A union
+        # keeps two methods that write one name from narrowing each other.
+        private def export_globals : Nil
+          shared = @shared_globals
+          return unless shared
+          @globals.each do |name, type|
+            old = shared[name]?
+            shared[name] = old.nil? ? type : IR::Type::Union.new([old, type]).normalize
+          end
         end
 
         # Types a file-level constant initializer.  A value the translator
@@ -292,8 +314,17 @@ module Tartan
           when ConstructNode     then translate_construct(node)
           when OpAssignNode      then translate_op_assign(node)
           when MultiAssignNode   then translate_multi_assign(node)
+          when LoopNode          then translate_loop(node)
           else                        translate_leaf(node)
           end
+        end
+
+        private def translate_loop(node : LoopNode) : IR::Expr
+          condition = translate_expr(node.condition)
+          saved = @locals.dup
+          body = translate_expr(node.body)
+          @locals = merge_locals(saved, [@locals.dup, saved])
+          IR::Loop.new(condition, body).with_span(node.span)
         end
 
         private def translate_leaf(node : Node) : IR::Expr
@@ -898,14 +929,6 @@ module Tartan
           IR::IvarRead.new(node.name, type).with_span(node.span)
         end
 
-        # A write in this method wins; otherwise the constructor's type is the
-        # field's type for any object the class creates.
-        private def class_ivar(name : String) : IR::Type?
-          owner = @owner
-          return unless owner
-          @class_ivars["#{owner}/@#{name.lchop('@')}"]?
-        end
-
         # A constant written at file level has one value, so its type is known.
         # That the value survives until the read is not proved here: it becomes
         # a named premise of the generated theorem instead of a silent guess.
@@ -948,7 +971,7 @@ module Tartan
 
         private def translate_global_read(node : GlobalReadNode) : IR::Expr
           name = global_name(node.name)
-          IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new).with_span(node.span)
+          IR::GlobalRead.new(name, @globals[name]? || @shared_globals.try(&.[name]?) || IR::Type::Top.new).with_span(node.span)
         end
 
         private def translate_global_write(node : GlobalWriteNode) : IR::Expr
@@ -991,7 +1014,7 @@ module Tartan
             IR::IvarRead.new(node.name, @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new)
           when .global?
             name = global_name(node.name)
-            IR::GlobalRead.new(name, @globals[name]? || IR::Type::Top.new)
+            IR::GlobalRead.new(name, @globals[name]? || @shared_globals.try(&.[name]?) || IR::Type::Top.new)
           else
             IR::Var.new(node.name, @locals[node.name]? || IR::Type::Top.new)
           end.with_span(node.span)

@@ -289,8 +289,32 @@ describe Tartan::Frontends::Ruby::Frontend do
 
   it "leaves a read with no preceding write at Top" do
     method = single_method("class Counter\n  def peek\n    @count\n  end\nend")
-    # Nothing in this method says what the instance variable holds.
+    # No constructor and no write in this method says what the field holds.
     method.body.as(Tartan::IR::IvarRead).static_type.should eq(top_type)
+  end
+
+  it "reads an instance variable the constructor establishes" do
+    source = <<-RUBY
+      class Counter
+        def initialize
+          @count = 1
+        end
+
+        def report
+          @count
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    report = result.methods.find! { |method| method.name == "report" }
+    report.body.as(Tartan::IR::IvarRead).static_type.should eq(int_type)
+  end
+
+  it "reads a global written by an earlier file" do
+    globals = Hash(String, Tartan::IR::Type).new
+    Tartan::Frontends.translate("def set_level\n  $level = 5\nend", "a.rb", globals: globals)
+    result = Tartan::Frontends.translate("def read_level\n  $level\nend", "b.rb", globals: globals)
+    result.methods.first.body.static_type.should eq(int_type)
   end
 
   it "forgets a write when a call that may mutate intervenes" do
@@ -1387,6 +1411,25 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.warnings.size.should eq(1)
     result.warnings.first.should contain("declaration for Calc#label")
     result.warnings.first.should contain("the body yields")
+  end
+
+  it "translates while and until loops to the loop expression" do
+    source = <<-RUBY
+      def countdown(n)
+        while n > 1
+          n = n - 1
+        end
+        until n == 0
+          n = 0
+        end
+        n
+      end
+      RUBY
+    method = single_method(source)
+    body = method.body.as(Tartan::IR::Seq)
+    body.exprs[0].should be_a(Tartan::IR::Loop)
+    body.exprs[1].should be_a(Tartan::IR::Loop)
+    body.exprs[0].as(Tartan::IR::Loop).static_type.normalize.should eq(top_type)
   end
 
   it "widens a hash through an index chain" do
