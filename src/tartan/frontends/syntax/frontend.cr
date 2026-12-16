@@ -170,6 +170,13 @@ module Tartan
           symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           cutoffs << IR::CutoffEvent.new(ex.reason, symbol, ex.detail, ex.span || node.span)
           nil
+        rescue ex : InternalError
+          # A translator bug costs the method it happened in, not the file: the
+          # rest of the file still reaches the IR, and the report names the
+          # method rather than aborting the run.
+          symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
+          cutoffs << IR::CutoffEvent.new(InternalError::REASON, symbol, "internal error: #{ex.detail}", ex.span || node.span)
+          nil
         end
 
         private def translator_for(context : Context) : Translator

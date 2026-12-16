@@ -21,9 +21,14 @@ module Tartan
 
       # Raised when the frontend contradicts itself on the supported subset.
       #
-      # This is a frontend bug, not a legitimate cutoff: the CLI reports it as
-      # an internal error and exits with the execution-error code.
+      # This is a frontend bug, not a legitimate cutoff: it is reported as a
+      # cutoff for the method it happened in, naming the method, so one such
+      # failure cannot take the rest of the file or the coverage run with it.
       class InternalError < Exception
+        # The closed cutoff reason set has no member for a translator bug, so
+        # the event keeps the generic reason and its message spells the bug out.
+        REASON = IR::CutoffReason::UnsupportedSyntax
+
         getter detail : String
         getter span : IR::SourceSpan?
 
