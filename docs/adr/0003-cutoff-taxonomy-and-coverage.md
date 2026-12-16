@@ -18,6 +18,7 @@ the exhaustive spec, which is the point: the vocabulary cannot drift.
 
 | Code | Meaning |
 | :--- | :------ |
+| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration. |
 | `cutoff.missing_contract` | A required signature or annotation is absent. |
 | `cutoff.dynamic_dispatch` | Dynamic `send`, or dispatch on a receiver that cannot be resolved to a contract. |
 | `cutoff.metaprogramming` | `define_method`, `method_missing`, `eval`, `class_eval`, `instance_eval`. |
@@ -50,7 +51,7 @@ the same document:
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "summary": {
     "total_methods": 42,
     "proven": 31,
@@ -61,6 +62,7 @@ the same document:
     "proven_ratio": 0.7381,
     "effective_proven_ratio": 0.8810,
     "cutoffs_by_reason": {
+      "cutoff.declared_shape": 0,
       "cutoff.dynamic_dispatch": 0,
       "cutoff.external_dependency": 0,
       "cutoff.metaprogramming": 1,
