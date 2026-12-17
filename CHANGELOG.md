@@ -8,6 +8,30 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.15] — 2026-12-17
+
+This release makes the daemon answer for the resources a client spends on it. A request line is capped, and a
+verification that runs too long ends as an error the client can recognize instead of a socket it has to abandon.
+
+### Added
+
+- A request line is capped at 8 MiB. A longer line is drained to its newline and answered with JSON-RPC error
+  `-32600`, and the connection stays open for the next request.
+- `verify` takes an optional `timeout_ms`. When the deadline passes the daemon answers error `-32000` naming the
+  limit, through `Server.run_with_deadline`, which is public so the path can be tested without Lean.
+
+### Limitations
+
+- The deadline bounds the wait, not the work: a Lean run cannot be cancelled, so the check keeps going after the
+  error is sent and its proof still reaches the cache.
+- The line cap is a constant, not a setting.
+- The Lean subprocess still inherits the daemon's environment, and the proof cache paths are not yet confined.
+
+### Measured
+
+`crystal spec` reports 512 examples with 0 failures, `./bin/ameba` 103 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.1.13]`.
+
 ## [0.1.14] — 2026-12-17
 
 This release lets a socket client annotate a file from the answer that proved it. The daemon's verification result
