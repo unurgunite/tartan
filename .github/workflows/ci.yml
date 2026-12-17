@@ -26,9 +26,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A macOS runner takes ten minutes where Ubuntu takes three, so waiting for it
-  # would hold up a release.  macOS is a separate job: outside `ci`, allowed to
-  # fail, and limited to the refs that land on master.
+  # A macOS runner takes ten minutes where Ubuntu takes three, and hosted arm64
+  # runners can sit in the queue until the job is cancelled, so waiting for one
+  # on every push to a release branch only turns checks red for no result.  The
+  # job stays available but runs only when a manual dispatch asks for it.
   select:
     name: Select runners
     runs-on: ubuntu-latest
@@ -38,18 +39,10 @@ jobs:
       - name: Select runners
         id: select
         env:
-          EVENT: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          REF_NAME: ${{ github.ref_name }}
           INPUT_MACOS: ${{ inputs.macos }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = "pull_request" ]; then ref="$HEAD_REF"; else ref="$REF_NAME"; fi
           macos=false
-          case "$ref" in
-            master|system/*|v[0-9]*.[0-9]*.[0-9]*) macos=true ;;
-          esac
-          # A manual run can ask for macOS on any ref.
           if [ "$INPUT_MACOS" = "true" ]; then macos=true; fi
           echo "macos=$macos" >> "$GITHUB_OUTPUT"
 
