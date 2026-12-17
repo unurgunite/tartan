@@ -258,6 +258,59 @@ describe Tartan::Server do
     end
   end
 
+  it "answers verify_method with one method's report and types" do
+    with_server_source("class Calc\n  def wrong : String\n    1 + 2\n  end\n\n  def right : Int32\n    1 + 2\n  end\nend\n") do |path|
+      request = {
+        "jsonrpc" => "2.0", "id" => 3, "method" => "verify_method",
+        "params" => {"path" => path, "symbol" => "Calc#wrong"},
+      }.to_json
+      response = server_json(request)
+      result = response["result"]
+      reports = result["reports"].as_a
+
+      reports.size.should eq(1)
+      reports.first["symbol"].as_s.should eq("Calc#wrong")
+      reports.first["types"]["return_type"]["kind"].as_s.should eq("string")
+      reports.first["types"]["inferred_return_type"]["kind"].as_s.should eq("int")
+      result["exit_code"].as_i.should eq(1)
+    end
+  end
+
+  it "answers infer_method without running Lean" do
+    with_server_source("class Calc\n  def self.build(label : String) : String\n    label\n  end\nend\n") do |path|
+      request = {
+        "jsonrpc" => "2.0", "id" => 4, "method" => "infer_method",
+        "params" => {"path" => path, "symbol" => "Calc.build"},
+      }.to_json
+      response = server_json(request)
+      result = response["result"]
+
+      result["symbol"].as_s.should eq("Calc.build")
+      result["types"]["params"].as_a.first["name"].as_s.should eq("label")
+      result["types"]["inferred_return_type"]["kind"].as_s.should eq("string")
+    end
+  end
+
+  it "rejects verify_method and infer_method requests for unknown methods" do
+    with_server_source("def known : Int32\n  1\nend\n") do |path|
+      verify = server_json({
+        "jsonrpc" => "2.0", "id" => 5, "method" => "verify_method",
+        "params" => {"path" => path, "symbol" => "missing"},
+      }.to_json)
+      verify["error"]["code"].as_i.should eq(-32602)
+      verify["error"]["message"].as_s.should contain("no method missing")
+
+      infer = server_json({
+        "jsonrpc" => "2.0", "id" => 6, "method" => "infer_method",
+        "params" => {"path" => path, "symbol" => "missing"},
+      }.to_json)
+      infer["error"]["code"].as_i.should eq(-32602)
+
+      no_symbol = server_json({"jsonrpc" => "2.0", "id" => 7, "method" => "infer_method", "params" => {"path" => path}}.to_json)
+      no_symbol["error"]["code"].as_i.should eq(-32602)
+    end
+  end
+
   it "takes a repeated verification from the cache" do
     with_server_cache do |workspace, counter|
       with_server_source("def refl : Int32\n  1 + 2\nend\n") do |path|
