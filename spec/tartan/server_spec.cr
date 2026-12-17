@@ -169,7 +169,45 @@ describe Tartan::Server do
     language = server_json(%({"jsonrpc":"2.0","id":1,"method":"verify","params":{"source":"1","language":"go"}}))
     language["error"]["code"].as_i.should eq(-32602)
 
+    zero = server_json(%({"jsonrpc":"2.0","id":1,"method":"verify","params":{"source":"1","language":"ruby","timeout_ms":0}}))
+    zero["error"]["code"].as_i.should eq(-32602)
+
+    word = server_json(%({"jsonrpc":"2.0","id":1,"method":"verify","params":{"source":"1","language":"ruby","timeout_ms":"soon"}}))
+    word["error"]["code"].as_i.should eq(-32602)
+
     Tartan::Server.dispatch(%({"jsonrpc":"2.0","method":"ping"})).should be_nil
+  end
+
+  it "answers work that runs past the deadline with a timeout error" do
+    started = Time.instant
+    error = expect_raises(Tartan::Server::RpcError, /timed out after 5 ms/) do
+      Tartan::Server.run_with_deadline(5) do
+        sleep 100.milliseconds
+        "late"
+      end
+    end
+    error.code.should eq(-32000)
+    (Time.instant - started).should be < 5.seconds
+  end
+
+  it "passes timeout_ms through to verification" do
+    response = server_json(%({"jsonrpc":"2.0","id":1,"method":"verify","params":{"source":"def fresh\\n  1 + 2\\nend\\n","language":"ruby","timeout_ms":60000}}))
+    response["id"].as_i.should eq(1)
+    response.as_h.has_key?("result").should be_true
+  end
+
+  it "rejects a request line over the byte cap and keeps the connection" do
+    with_daemon do |socket_path, _|
+      socket = UNIXSocket.new(socket_path)
+      socket.puts "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"verify\",\"params\":{\"source\":\"" + "a" * Tartan::Server::MAX_REQUEST_BYTES + "\"}}"
+      rejected = JSON.parse(socket.gets || raise "no response")
+      rejected["error"]["code"].as_i.should eq(-32600)
+      rejected["error"]["message"].as_s.should contain("request exceeds")
+
+      ping = JSON.parse(server_ask(socket, %({"jsonrpc":"2.0","id":2,"method":"ping"})))
+      ping["result"]["protocol"].as_i.should eq(Tartan::Server::PROTOCOL_VERSION)
+      socket.close
+    end
   end
 
   it "serves requests over a socket and removes the socket on close" do
