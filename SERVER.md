@@ -41,6 +41,7 @@ Params is an object with either a file or source text:
 | `language` | string | `ruby` or `crystal`; required with `source` and used when `file` carries no extension. |
 | `file` | string | Name diagnostics report for `source`. Defaults to `source.rb` or `source.cr` by language. |
 | `declarations` | string | Path to a declarations document, the same one `tartan verify --declarations` reads. |
+| `timeout_ms` | integer | Optional positive deadline for the answer. When it expires the reply is a JSON-RPC error with code `-32000`. |
 
 The result is the file's verification outcome:
 
@@ -73,10 +74,20 @@ failure. JSON-RPC errors are reserved for the protocol itself:
 | Code | Meaning |
 | --- | --- |
 | `-32700` | The line is not JSON. |
-| `-32600` | The request is not a JSON-RPC request object. |
+| `-32600` | The request is not a JSON-RPC request object, or its line is over 8 MiB. |
 | `-32601` | Unknown method. |
-| `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, or `params` not an object. |
+| `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, or a `timeout_ms` that is not a positive integer. |
+| `-32000` | The request ran past `timeout_ms`. |
 | `-32603` | Unexpected server failure. |
+
+## Limits
+
+A request line is capped at `MAX_REQUEST_BYTES` (8 MiB); a longer line is discarded up to its newline and answered
+with `-32600`, and the connection stays open for the next request.
+
+`timeout_ms` bounds how long the daemon waits, not how long the check runs. Fibers are cooperative and a Lean run
+cannot be interrupted, so the check keeps going after the error is sent and its proof still lands in the cache. A
+client that retries the same request therefore usually gets the answer on the second try.
 
 ## Caching and batching
 
