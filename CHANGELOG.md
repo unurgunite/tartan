@@ -8,6 +8,32 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.14] — 2026-12-17
+
+This release lets a socket client annotate a file from the answer that proved it. The daemon's verification result
+now carries the types behind each verdict, so a client such as `docscribe-tartan` can replace a fallback `Object`
+from the same response that proved the method, without a second `tartan ir` call. What is proved does not change, and
+the report schema stays at `version: 2`.
+
+### Added
+
+- A verification result carries the method's types. Each entry in `reports` from `tartan server` gains a `types`
+  object: `params` as `name` and `type` pairs, `return_type`, and `inferred_return_type` from the body, all in the type
+  encoding `tartan ir --format json` uses. `IR::Serializer.dump_types` writes it from the translated method, and a verify
+  entry keeps that method beside its report. The synthetic `<file>` entry has no `types`, so a client can tell a file
+  that never parsed from a method that was translated. `SERVER.md` documents the field.
+
+### Limitations
+
+- The types are socket-only. `tartan verify --format json` is unchanged: a client that runs the CLI still pairs `ir`
+  output with the report by symbol.
+- A cutoff symbol has a report and no `types`, because no method reached the IR to name a type.
+
+### Measured
+
+No new measurement is taken here. The repository numbers quoted in `[0.1.13]` stand, and
+`./scripts/measure.sh --check` still matches them.
+
 ## [0.1.13] — 2026-12-16
 
 This release follows the program further before it guesses. A field is read from the constructor that establishes it,
