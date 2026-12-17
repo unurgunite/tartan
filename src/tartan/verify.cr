@@ -18,8 +18,9 @@ module Tartan
     struct Entry
       getter symbol : String
       getter report : Diagnostics::Report
+      getter method : IR::Method?
 
-      def initialize(@symbol : String, @report : Diagnostics::Report)
+      def initialize(@symbol : String, @report : Diagnostics::Report, @method : IR::Method? = nil)
       end
     end
 
@@ -154,7 +155,7 @@ module Tartan
       usage = result.declaration_usage
       entries = result.methods.map do |method|
         report = method_report(method, lake, workspace)
-        Entry.new(method.symbol, usage ? report.with_declarations(usage) : report)
+        Entry.new(method.symbol, usage ? report.with_declarations(usage) : report, method)
       end
       add_declaration_entry(entries, result.missing_declarations, usage, file)
       Outcome.new(
