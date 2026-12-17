@@ -43,6 +43,30 @@ module Tartan
         Digest::SHA256.hexdigest(method_payload(method))
       end
 
+      # The parameter, declared and inferred return types a client needs to turn
+      # a verification report into source-level annotations.  The daemon sends
+      # this beside the report so a socket client never has to run `tartan ir`.
+      def dump_types(method : Method) : String
+        String.build do |io|
+          JSON.build(io) do |json|
+            json.object do
+              json.field "params" do
+                json.array do
+                  method.params.each do |param|
+                    json.object do
+                      json.field "name", param.name
+                      write_type_field(json, "type", param.type)
+                    end
+                  end
+                end
+              end
+              write_type_field(json, "return_type", method.return_type)
+              write_type_field(json, "inferred_return_type", method.inferred_return_type)
+            end
+          end
+        end
+      end
+
       def load_method(payload : String) : Method
         object = JSON.parse(payload)
         name = field(object, "name").as_s

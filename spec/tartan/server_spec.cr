@@ -114,6 +114,8 @@ describe Tartan::Server do
 
       result["exit_code"].as_i.should eq(1)
       report["symbol"].as_s.should eq("wrong")
+      report["types"]["return_type"]["kind"].as_s.should eq("string")
+      report["types"]["inferred_return_type"]["kind"].as_s.should eq("int")
 
       output = IO::Memory.new
       code = Tartan::CLI.run(["verify", path, "--format", "json"], output, IO::Memory.new)

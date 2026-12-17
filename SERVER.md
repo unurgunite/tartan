@@ -49,7 +49,8 @@ The result is the file's verification outcome:
   "file":"lib/calc.rb",
   "exit_code":2,
   "reports":[
-    {"symbol":"Calc#doubled","report":{"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}}
+    {"symbol":"Calc#doubled","report":{"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]},
+     "types":{"params":[],"return_type":{"kind":"int"},"inferred_return_type":{"kind":"int"}}}
   ],
   "cutoffs":[
     {"reason":"missing_contract","symbol":"Calc#add","message":"...","span":{"file":"lib/calc.rb","start_line":8,"start_column":3,"end_line":8,"end_column":12}}
@@ -59,8 +60,11 @@ The result is the file's verification outcome:
 
 Each `reports[i].report` is the same object `tartan verify --format json` writes for that method (schema version `2`,
 documented in [DIAGNOSTICS.md](DIAGNOSTICS.md)), with the method symbol beside it; `version` is not repeated at the top
-level. `cutoffs` lists every cutoff event, method and file cutoffs together. `exit_code` follows the CLI's rules for a
-source run: the worst report exit code, or `2` when the file produced cutoffs and no reports.
+level. A report for a translated method also carries `types`: the method's `params` (`name` and `type`), its
+`return_type`, and `inferred_return_type` from the body, in the same type encoding `tartan ir --format json` uses.
+The field is absent on the synthetic `<file>` entry. `cutoffs` lists every cutoff event, method and file cutoffs
+together. `exit_code` follows the CLI's rules for a source run: the worst report exit code, or `2` when the file
+produced cutoffs and no reports.
 
 A failure that stopped the whole file (missing file, parse error, internal error) is still a result, with one report
 whose `symbol` is the file name and whose diagnostic code is the one `tartan verify --format json` prints for the same

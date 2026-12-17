@@ -141,11 +141,23 @@ module Tartan
       JSON::Any.new({
         "file"      => JSON::Any.new(outcome.file),
         "exit_code" => JSON::Any.new(outcome.exit_code.to_i64),
-        "reports"   => JSON::Any.new(outcome.entries.map do |entry|
-          JSON::Any.new({"symbol" => JSON::Any.new(entry.symbol), "report" => report_any(entry.report)})
-        end),
-        "cutoffs" => JSON::Any.new(outcome.cutoffs.map { |cutoff| cutoff_any(cutoff) }),
+        "reports"   => JSON::Any.new(outcome.entries.map { |entry| report_entry_any(entry) }),
+        "cutoffs"   => JSON::Any.new(outcome.cutoffs.map { |cutoff| cutoff_any(cutoff) }),
       })
+    end
+
+    # A report entry carries the method's types beside the verdict when the
+    # entry came from a method, so a client can name the inferred type without
+    # a second `tartan ir` call.  Synthetic file-level entries have no types.
+    private def report_entry_any(entry : Verify::Entry) : JSON::Any
+      fields = {
+        "symbol" => JSON::Any.new(entry.symbol),
+        "report" => report_any(entry.report),
+      }
+      if method = entry.method
+        fields["types"] = JSON.parse(IR::Serializer.dump_types(method))
+      end
+      JSON::Any.new(fields)
     end
 
     private def cutoff_any(cutoff : IR::CutoffEvent) : JSON::Any
