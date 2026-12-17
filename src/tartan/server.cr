@@ -15,6 +15,11 @@ module Tartan
 
     PROTOCOL_VERSION = 1
 
+    # A request line is one JSON document, so a client that sends a megabyte of
+    # source is normal and one that streams without a newline is not.  The cap
+    # keeps a single connection from growing the daemon without bound.
+    MAX_REQUEST_BYTES = 8 * 1024 * 1024
+
     class Error < Exception
     end
 
@@ -79,21 +84,46 @@ module Tartan
 
     # `params` is a path to a file, or the source text plus the language whose
     # extension names the frontend.  Either way the answer carries the same
-    # report objects `tartan verify --format json` prints.
+    # report objects `tartan verify --format json` prints.  `timeout_ms` bounds
+    # how long the daemon waits before answering; the check itself keeps running
+    # in the background and warms the cache.
     private def verify_result(params : JSON::Any?, workspace : String) : JSON::Any
       object = params.try(&.as_h?) || raise RpcError.new(-32602, "params must be an object")
       path = object["path"]?.try(&.as_s?)
       source = object["source"]?.try(&.as_s?)
       language = object["language"]?.try(&.as_s?)
       name = path || object["file"]?.try(&.as_s?) || (language ? source_name("source", language) : "source")
-      begin
+      timeout_ms = object["timeout_ms"]?.try { |raw| raw.as_i64? || raise RpcError.new(-32602, "timeout_ms must be a positive integer") }
+      raise RpcError.new(-32602, "timeout_ms must be a positive integer") if timeout_ms && timeout_ms <= 0
+      check = -> do
         declarations = object["declarations"]?.try(&.as_s?).try { |decl_path| Contracts::Declarations.load(decl_path) }
-        outcome = verify_outcome(path, source, language, name, declarations, workspace)
-        outcome_json(outcome)
+        verify_outcome(path, source, language, name, declarations, workspace)
+      end
+      outcome = begin
+        timeout_ms ? run_with_deadline(timeout_ms) { check.call } : check.call
       rescue ex : RpcError
         raise ex
       rescue ex
-        failure_json(name, ex)
+        return failure_json(name, ex)
+      end
+      outcome_json(outcome)
+    end
+
+    # Fibers are cooperative, so the work has to be spawned for the deadline to
+    # be noticed; it cannot be cancelled, and keeps running after the timeout.
+    def run_with_deadline(timeout_ms : Int64, &block : -> T) : T forall T
+      results = Channel(T | Exception).new(1)
+      spawn do
+        results.send(block.call)
+      rescue ex
+        results.send(ex)
+      end
+      select
+      when value = results.receive
+        raise value if value.is_a?(Exception)
+        value
+      when timeout(timeout_ms.milliseconds)
+        raise RpcError.new(-32000, "request timed out after #{timeout_ms} ms")
       end
     end
 
@@ -168,7 +198,7 @@ module Tartan
       JSON.parse(report.to_json)
     end
 
-    private def error_response(id : JSON::Any?, code : Int32, message : String) : String
+    def error_response(id : JSON::Any?, code : Int32, message : String) : String
       error_object(id, code, message).to_json
     end
 
@@ -242,7 +272,12 @@ module Tartan
       end
 
       private def handle_client(client : UNIXSocket) : Nil
-        while line = client.gets
+        while line = client.gets(chomp: false, limit: Server::MAX_REQUEST_BYTES)
+          if !line.ends_with?('\n') && line.bytesize == Server::MAX_REQUEST_BYTES
+            drain_line(client)
+            client.puts Server.error_response(nil, -32600, "request exceeds #{Server::MAX_REQUEST_BYTES} bytes")
+            next
+          end
           next if line.strip.empty?
           response = Server.dispatch(line, @workspace)
           client.puts response if response
@@ -250,6 +285,14 @@ module Tartan
       rescue IO::Error
       ensure
         client.close rescue nil
+      end
+
+      # An oversized line is discarded to its newline so the next request on the
+      # same connection is read from the right place.
+      private def drain_line(client : UNIXSocket) : Nil
+        while chunk = client.gets(chomp: false, limit: 65_536)
+          break if chunk.ends_with?('\n')
+        end
       end
     end
   end
