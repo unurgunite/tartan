@@ -721,6 +721,42 @@ Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
 toolchain and exits 2.
 
+## CRuby C audit
+
+`tartan c-audit` reads CRuby C sources through Clang's JSON AST and reports
+array and string payload accesses (`RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN`,
+`RSTRING_PTR`) that are not preceded by `RB_TYPE_P` or `Check_Type` on the same
+variable.
+
+```shell
+tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/unsafe.c
+```
+
+It exits 0 when every access is guarded, 1 when a missing guard is found, and
+2 when Clang or an option fails. `--format json` emits each finding with its
+file, function and source span. The audit is deliberately narrow: guards are
+tracked through function bodies and `if` branches, and constructs outside that
+slice stay visible in the LowIR instead of being claimed as proved.
+
+Guard tracking follows negated conditions, early-return guards and loop
+conditions: `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after
+the `if`, a `while` or `for` condition protects its body, and a `do` body is
+checked before its condition. The C fixtures are also checked with
+`clang -fsyntax-only -Wall -Wextra -Werror`
+by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries adapted
+bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`,
+`vm_insnhelper.c`) so the parser is exercised on real CRuby shapes; unsupported
+statements such as `goto` and switches become per-function cutoffs instead of
+crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus
+fixture to CRuby 3.4.5. `--declarations PATH` links C function symbols to
+RBS-derived declarations, so `c-audit --format json` reports each function's
+linked return type and `tartan ir`/`verify` on a `.c` file uses linked
+parameter and return types instead of `Top`. A signature is linked only when
+its parameter count matches the C function, so a stale declaration cannot
+shift types onto the wrong arguments. Clang-Tidy and Cppcheck are left
+for full CRuby sources once pinned Ruby headers are available; linting the stub
+declarations alone would not exercise them meaningfully.
+
 ## Static tooling
 
 ```shell

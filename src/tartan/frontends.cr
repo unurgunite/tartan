@@ -1,6 +1,7 @@
 require "./contracts"
 require "./frontends/crystal"
 require "./frontends/ruby"
+require "./frontends/cruby_c"
 
 module Tartan
   # The frontends, picked by what the caller named.
@@ -15,7 +16,8 @@ module Tartan
       globals : Hash(String, IR::Type)? = nil,
     ) : Syntax::Result
       return Ruby::Frontend.translate_file(path, declarations, globals) if path.ends_with?(".rb")
-      Crystal::Frontend.translate_file(path, declarations, globals)
+      return Crystal::Frontend.translate_file(path, declarations, globals) unless path.ends_with?(".c")
+      CrubyC::Frontend.translate_file(path, declarations, globals)
     end
 
     # The same translation for source that has no file on disk, so a daemon can
@@ -28,7 +30,8 @@ module Tartan
       globals : Hash(String, IR::Type)? = nil,
     ) : Syntax::Result
       return Ruby::Frontend.translate(source, path, declarations: declarations, globals: globals) if path.ends_with?(".rb")
-      Crystal::Frontend.translate(source, path, declarations: declarations, globals: globals)
+      return Crystal::Frontend.translate(source, path, declarations: declarations, globals: globals) unless path.ends_with?(".c")
+      CrubyC::Frontend.translate(source, path, declarations: declarations, globals: globals)
     end
   end
 end

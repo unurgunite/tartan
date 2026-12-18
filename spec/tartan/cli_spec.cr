@@ -98,7 +98,7 @@ describe Tartan::CLI do
     error.to_s.should be_empty
     payload = JSON.parse(output.to_s)
     payload["version"].as_i.should eq(1)
-    payload["tools"].as_a.map(&.["name"].as_s).should eq(["lean", "lake", "elan", "cc", "prism"])
+    payload["tools"].as_a.map(&.["name"].as_s).should eq(["lean", "lake", "elan", "cc", "clang", "prism"])
     payload["ok"].as_bool.should eq(code == 0)
   end
 
@@ -114,7 +114,7 @@ describe Tartan::CLI do
   end
 
   it "prints help for every command" do
-    %w[verify ir coverage corpus cert premises lean server cache doctor].each do |command|
+    %w[verify ir coverage corpus cert premises lean server cache c-audit doctor].each do |command|
       output = IO::Memory.new
       error = IO::Memory.new
       code = Tartan::CLI.run([command, "--help"], output, error)

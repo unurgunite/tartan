@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "rbs 3.4.5",
+  "methods": [
+    {
+      "owner": null,
+      "method": "safe_array",
+      "class_method": false,
+      "params": [
+        { "name": "ary", "type": "Array(Integer)", "kind": "required" },
+        { "name": "extra", "type": "Integer", "kind": "required" }
+      ],
+      "return_type": "String"
+    }
+  ]
+}

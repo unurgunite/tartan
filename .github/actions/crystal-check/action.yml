@@ -78,3 +78,22 @@ runs:
     - name: Smoke test
       shell: bash
       run: ./bin/tartan --version
+
+    - name: Install pinned clang
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
+
+    - name: Lint the CRuby C fixtures
+      shell: bash
+      env:
+        TARTAN_CLANG: ${{ runner.os == 'Linux' && 'clang-14' || 'clang' }}
+      run: ./scripts/lint_c.sh
+
+    - name: Audit the CRuby C fixture
+      shell: bash
+      env:
+        TARTAN_CLANG: ${{ runner.os == 'Linux' && 'clang-14' || 'clang' }}
+      run: |
+        ./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
+        ./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/cruby_subset.c > /dev/null || test $? -eq 1
