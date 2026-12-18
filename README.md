@@ -99,7 +99,8 @@ flowchart TB
     subgraph Planned["Planned frontends and runtime"]
         RBS["RBS/Sorbet contracts<br/>JSON manifests"]
         CFE["CRuby C frontend<br/>libclang"]
-        YJIT["YJIT HIR frontend"]
+        YJIT["YJIT abstract types frontend<br/>guards · block versions"]
+        ZJIT["ZJIT HIR frontend"]
         Runner["Runner<br/>cache reuse of certificates"]
         Server["JSON-RPC daemon<br/>Unix socket"]
     end
@@ -160,12 +161,13 @@ flowchart TB
     RBS -.-> Translator
     CFE -.-> Method
     YJIT -.-> Method
+    ZJIT -.-> Method
     Runner -.-> Emitter
     Runner -.-> Server
     Server -.-> Serializer
 
     classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
-    class RBS,CFE,YJIT,Runner,Server planned
+    class RBS,CFE,YJIT,ZJIT,Runner,Server planned
 ```
 
 Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly; `bash assets/diagrams/render.sh` produces SVG files for viewers without Mermaid support.
