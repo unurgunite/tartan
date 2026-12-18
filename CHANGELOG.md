@@ -26,7 +26,8 @@ with a `Top` goal as a cutoff rather than a proof.
   and a do-while body is checked before its condition.
 - `tartan c-audit --declarations PATH` links C function symbols to RBS-derived
   declarations; JSON output exposes the linked contract return type, and the C
-  frontend uses linked parameter and return types instead of `Top`.
+  frontend uses linked parameter and return types instead of `Top`. A signature
+  whose parameter count does not match the C function is not linked.
 
 ## [0.2.0] — 2026-12-18
 
