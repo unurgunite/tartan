@@ -351,6 +351,27 @@ declarations; 370 proven with the declaration document, ratio 0.2683; recorded 2
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with
 `--declarations DECL3`. They are marked with their date and are not checked by `--check`.
 
+## Benchmarking the wall clock
+
+`./scripts/benchmark.sh` times the paths a user waits on: a cold `lake env lean` compile, a cold and a
+cached `tartan verify`, a plain translation, and a cold `tartan coverage` over the Crystal corpus.
+Every metric is the median of `BENCHMARK_REPEATS` (default 5) runs after one warm-up, and the cold
+metrics set `TARTAN_NO_CACHE=1`, so the number follows Lean startup and translation, not a stored
+verdict. `./scripts/benchmark.sh --check` compares each median with the budget in
+`scripts/benchmarks.txt` and fails naming the metric that went over; budgets are upper bounds, not
+records, and CI runs the check in the coverage job. A number on a different machine moves, so a
+failure there means re-measuring and raising a budget with a reason, not a revert.
+
+The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 2026-12-18):
+
+| Metric | Median |
+|---|---|
+| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 33 ms |
+| Cold `tartan verify samples/crystal/demo.cr` | 777 ms |
+| Cached `tartan verify samples/crystal/demo.cr` | 6 ms |
+| Translation alone (`tartan ir samples/crystal/demo.cr`) | 6 ms |
+| Cold `tartan coverage corpus/crystal` | 1194 ms |
+
 ## Output formats
 
 Every command has `--help` and `--format`. Commands that report diagnostics or findings (`verify`, `ir`, `coverage`,
