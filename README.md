@@ -207,6 +207,7 @@ Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mm
 - Crystal 1.22.3 or newer
 - Lean 4.36.0 via elan, required by `tartan doctor` and `tartan verify --format` compilation steps
 - `lake` on `PATH`
+- A C compiler and `.cache/prism/2.2.0` when building from source (`tartan doctor` reports both)
 
 The release binary does not bundle Lean. `tartan doctor` reports `missing` and `tartan verify` reports a
 `tartan.toolchain_error` diagnostic with exit code `2` when Lean or Lake is absent.
