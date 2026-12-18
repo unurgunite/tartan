@@ -107,15 +107,15 @@ field for every object, so it does not change that answer.
 A cutoff names one method and carries exactly one reason from a closed set. A site that needs a seventh reason means
 the taxonomy is wrong, not that the site is special.
 
-| Reason | Cause |
-| --- | --- |
-| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration, so the declared promise is no longer true. |
-| `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. |
-| `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. |
-| `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. |
-| `cutoff.unsupported_syntax` | A construct with no IR shape yet, such as a block or `self`. |
-| `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. |
-| `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation, or Lean rejected a module TARTAN expected to hold. |
+| Reason | Cause | Example |
+| --- | --- | --- |
+| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration, so the declared promise is no longer true. | `def add(x : Array(Int32)); x << "s"; end` |
+| `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. | a method whose inferred goal is `Top` |
+| `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. | a method call on a value whose type is `Top` |
+| `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. | `macro` or `def method_missing` |
+| `cutoff.unsupported_syntax` | A construct with no IR shape yet. | `abstract def f` without a body |
+| `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. | `require "json"` |
+| `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation, or Lean rejected a module TARTAN expected to hold. | a recursive union that exceeds the search limit |
 
 A method is also counted here rather than as conditional when every premise it carries only restates its own goal: such
 a theorem assumes what it proves. A promise from the signature answers only for the call the body itself is; a step
