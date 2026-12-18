@@ -18,7 +18,36 @@ module Tartan
     # A request line is one JSON document, so a client that sends a megabyte of
     # source is normal and one that streams without a newline is not.  The cap
     # keeps a single connection from growing the daemon without bound.
-    MAX_REQUEST_BYTES = 8 * 1024 * 1024
+    DEFAULT_MAX_REQUEST_BYTES = 8 * 1024 * 1024
+
+    # A cap below this cannot carry any real source, so a mistyped value falls
+    # back to the default instead of rejecting every request.
+    MIN_REQUEST_BYTES = 1024
+
+    # Each verification starts a Lean process, so a daemon that runs unlimited
+    # work at once competes with itself for memory and CPU.  A request that
+    # finds no slot is refused rather than queued, so the client learns it is
+    # over capacity instead of waiting for a check it cannot see.
+    DEFAULT_MAX_INFLIGHT = 8
+
+    # The limits live in the environment so a deployment can raise them without
+    # a rebuild, and an unparsable value keeps the safe default rather than
+    # turning the daemon off.
+    def max_request_bytes : Int32
+      value = ENV["TARTAN_MAX_REQUEST_BYTES"]?
+      return DEFAULT_MAX_REQUEST_BYTES unless value
+      bytes = value.to_i?
+      return DEFAULT_MAX_REQUEST_BYTES unless bytes && bytes >= MIN_REQUEST_BYTES
+      bytes
+    end
+
+    def max_inflight : Int32
+      value = ENV["TARTAN_MAX_INFLIGHT"]?
+      return DEFAULT_MAX_INFLIGHT unless value
+      count = value.to_i?
+      return DEFAULT_MAX_INFLIGHT unless count && count > 0
+      count
+    end
 
     class Error < Exception
     end
@@ -317,6 +346,29 @@ module Tartan
       })
     end
 
+    # The requests a daemon will run at once.  It is a channel so a fiber that
+    # finds no slot does not spin, and `try_acquire` never blocks, so a full
+    # daemon answers on the connection it already holds.
+    class Slots
+      def initialize(capacity : Int32)
+        @slots = Channel(Nil).new(capacity)
+        capacity.times { @slots.send(nil) }
+      end
+
+      def try_acquire : Bool
+        select
+        when @slots.receive
+          true
+        else
+          false
+        end
+      end
+
+      def release : Nil
+        @slots.send(nil)
+      end
+    end
+
     # A bound unix socket answering requests until it is closed.
     class Daemon
       getter path : String
@@ -325,6 +377,7 @@ module Tartan
       @closed = false
 
       def initialize(@path : String, @workspace : String = Diagnostics::Verifier.project_dir)
+        @slots = Slots.new(Server.max_inflight)
       end
 
       def bind : Nil
@@ -379,19 +432,32 @@ module Tartan
       end
 
       private def handle_client(client : UNIXSocket) : Nil
-        while line = client.gets(chomp: false, limit: Server::MAX_REQUEST_BYTES)
-          if !line.ends_with?('\n') && line.bytesize == Server::MAX_REQUEST_BYTES
+        max_bytes = Server.max_request_bytes
+        while line = client.gets(chomp: false, limit: max_bytes)
+          if !line.ends_with?('\n') && line.bytesize == max_bytes
             drain_line(client)
-            client.puts Server.error_response(nil, -32600, "request exceeds #{Server::MAX_REQUEST_BYTES} bytes")
+            client.puts Server.error_response(nil, -32600, "request exceeds #{max_bytes} bytes")
             next
           end
           next if line.strip.empty?
-          response = Server.dispatch(line, @workspace)
-          client.puts response if response
+          answer(client, line)
         end
       rescue IO::Error
       ensure
         client.close rescue nil
+      end
+
+      private def answer(client : UNIXSocket, line : String) : Nil
+        unless @slots.try_acquire
+          client.puts Server.error_response(nil, -32005, "server busy: #{Server.max_inflight} requests in flight")
+          return
+        end
+        begin
+          response = Server.dispatch(line, @workspace)
+          client.puts response if response
+        ensure
+          @slots.release
+        end
       end
 
       # An oversized line is discarded to its newline so the next request on the
