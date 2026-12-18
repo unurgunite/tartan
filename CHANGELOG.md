@@ -8,6 +8,38 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.18] — 2026-12-18
+
+This release makes the daemon usable from a project outside the TARTAN checkout: the Lean project can be named
+explicitly, and a check that would need Lean without a project reports a toolchain error instead of letting `lake`
+fetch a toolchain.
+
+### Added
+
+- `tartan server --workspace DIR` names the Lean project root. The directory is validated before the daemon binds,
+  and `SERVER.md` records that a relative `path` parameter still resolves against the daemon's start directory.
+- `spec/tartan/cli_spec.cr` and `spec/tartan/diagnostics/verifier_spec.cr` cover the workspace flag and the
+  fail-fast report; existing test workspaces now carry a `lakefile.lean` marker.
+
+### Changed
+
+- `Diagnostics::Verifier` checks the workspace for `lakefile.lean` or `lakefile.toml` after the proof cache lookup
+  and before starting `lake`. A directory without a project produces one `tartan.toolchain_error` that names the
+  directory and exits with code 2. A method settled without Lean still reports its own cutoff first.
+- `README.md` documents `--workspace`, absolute `path` values and the fail-fast behavior.
+
+### Limitations
+
+- `--workspace` names the Lean project directory, not the checkout root; omitting it keeps the previous detection
+  order (`lean/` when it holds `lakefile.lean`, otherwise the working directory).
+- A workspace without a lakefile is refused even when a user arranged `LEAN_PATH` by hand, because the runner
+  clears the environment before invoking Lean.
+
+### Measured
+
+`crystal spec` reports 536 examples with 0 failures, `./bin/ameba` 106 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.1.17]`.
+
 ## [0.1.17] — 2026-12-18
 
 This release closes the cross-cutting set: the hot paths have a recorded budget the CI checks, the daemon's two
