@@ -294,6 +294,8 @@ module Tartan
       Options:
         --socket PATH    Listen on PATH (default: $TARTAN_SOCKET, else
                          $XDG_CACHE_HOME/tartan/tartan.sock)
+        --workspace DIR  Lean project root for every check (default: the
+                         same project detection as `tartan verify`)
         --format FORMAT  json, the protocol format (default: json)
         -h, --help       Show this help
 
@@ -1412,41 +1414,60 @@ module Tartan
         output.print SERVER_USAGE
         return EXIT_OK
       end
-      path = parse_server_args(args, error)
-      return EXIT_ERROR unless path
-      daemon = Server::Daemon.new(path, Diagnostics::Verifier.project_dir)
+      options = parse_server_args(args, error)
+      return EXIT_ERROR unless options
+      daemon = Server::Daemon.new(options[:path], options[:workspace])
       begin
         daemon.bind
       rescue ex : Server::Error | Socket::BindError | File::Error | IO::Error
-        server_error(error, "cannot listen on #{path}: #{ex.message}")
+        server_error(error, "cannot listen on #{options[:path]}: #{ex.message}")
         return EXIT_ERROR
       end
       at_exit { daemon.close }
       Process.on_terminate { daemon.stop }
-      output.puts "tartan server: listening on #{path}"
+      output.puts "tartan server: listening on #{options[:path]}"
       output.flush
       daemon.serve
       daemon.close
       EXIT_OK
     end
 
-    # Returns the socket path, or nil after printing the error.
-    private def self.parse_server_args(args : Array(String), error : IO) : String?
-      path = nil
+    # Returns the socket and workspace options, or nil after printing the error.
+    private def self.parse_server_args(args : Array(String), error : IO) : NamedTuple(path: String, workspace: String)?
+      values = parse_server_values(args, error)
+      return unless values
+      workspace = server_workspace(values[1], error)
+      return unless workspace
+      {path: values[0] || Server.default_socket, workspace: workspace}
+    end
+
+    private def self.parse_server_values(args : Array(String), error : IO) : Tuple(String?, String?)?
+      path = workspace = nil
       index = 0
       while index < args.size
         arg = args[index]
-        return server_error(error, "unknown option #{arg}") unless arg == "--socket" || arg == "--format"
+        unless arg == "--socket" || arg == "--workspace" || arg == "--format"
+          return server_error(error, "unknown option #{arg}")
+        end
         return server_error(error, "#{arg} requires a value") if index + 1 >= args.size
         value = args[index + 1]
-        if arg == "--socket"
+        case arg
+        when "--socket"
           path = value
-        elsif value != "json"
-          return server_error(error, "unknown format #{value}")
+        when "--workspace"
+          workspace = value
+        when "--format"
+          return server_error(error, "unknown format #{value}") if value != "json"
         end
         index += 2
       end
-      path || Server.default_socket
+      {path, workspace}
+    end
+
+    private def self.server_workspace(value : String?, error : IO) : String?
+      return Diagnostics::Verifier.project_dir unless value
+      return server_error(error, "workspace #{value} is not a directory") unless Dir.exists?(value)
+      File.expand_path(value)
     end
 
     private def self.server_error(error : IO, message : String) : Nil

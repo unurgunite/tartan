@@ -49,6 +49,7 @@ describe Tartan::CLI do
 
     code.should eq(0)
     output.to_s.should contain("Usage: tartan server")
+    output.to_s.should contain("--workspace")
   end
 
   it "rejects a bad server option" do
@@ -57,6 +58,24 @@ describe Tartan::CLI do
 
     code.should eq(2)
     error.to_s.should contain("unknown option --sockett")
+  end
+
+  it "requires a value for the server workspace" do
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["server", "--workspace"], STDOUT, error)
+
+    code.should eq(2)
+    error.to_s.should contain("--workspace requires a value")
+  end
+
+  it "rejects a server workspace that is not a directory" do
+    File.tempfile("tartan-workspace") do |file|
+      error = IO::Memory.new
+      code = Tartan::CLI.run(["server", "--workspace", file.path], STDOUT, error)
+
+      code.should eq(2)
+      error.to_s.should contain("is not a directory")
+    end
   end
 
   it "reports the local toolchain" do

@@ -81,6 +81,10 @@ module Tartan
         cache_key = Cache.key(method, workspace, lake) if probe.empty? && Cache.enabled?
         cached = Cache.fetch(cache_key) if cache_key
         return Outcome.new(cached, LeanResult.new("", "cached", true, 0)) if cached
+        unless lean_project?(workspace)
+          message = missing_project_message(workspace)
+          return Outcome.new(missing_project_report(method, message), LeanResult.new("", message, false, 2))
+        end
         compile(method, lake, workspace, lean, probe, timeout, cache_key)
       end
 
@@ -105,6 +109,30 @@ module Tartan
           return Outcome.new(report, result)
         end
         raise IO::Error.new("could not write a temporary Lean module")
+      end
+
+      # A Lean project is the directory that holds a `lakefile`, so `lake env
+      # lean` has a toolchain and the Tartan library.  Without one the compiler
+      # would start a toolchain download in a directory that has no pin.
+      private def lean_project?(workspace : String) : Bool
+        File.exists?(File.join(workspace, "lakefile.lean")) || File.exists?(File.join(workspace, "lakefile.toml"))
+      end
+
+      private def missing_project_message(workspace : String) : String
+        "no Lean project in #{workspace}: expected lakefile.lean or lakefile.toml"
+      end
+
+      private def missing_project_report(method : IR::Method, message : String) : Report
+        span = method.span
+        diagnostic = Diagnostic.new(
+          "tartan.toolchain_error",
+          "error",
+          message,
+          span.try(&.file),
+          span.try(&.start_line),
+          span.try(&.start_column),
+        )
+        Report.new([diagnostic], method.hypotheses)
       end
 
       # A method that cannot say anything is settled without Lean: either the goal
