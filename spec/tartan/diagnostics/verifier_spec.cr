@@ -1,4 +1,5 @@
 require "../../spec_helper"
+require "file_utils"
 
 private def tartan_vacuous_method : Tartan::IR::Method
   Tartan::IR::Method.new("opaque", [] of Tartan::IR::Parameter, Tartan::IR::Type::Top.new, Tartan::IR::Literal.new(nil))
@@ -98,5 +99,25 @@ describe Tartan::Diagnostics::Verifier do
     outcome.report.exit_code.should eq(2)
     outcome.report.diagnostics.map(&.code).should eq(["tartan.tautological_premises"])
     outcome.result.success?.should be_false
+  end
+
+  # A directory without a lakefile has no toolchain to run and no Tartan
+  # library to import, so lake would spend the deadline downloading a Lean
+  # release instead of proving anything.
+  it "reports a workspace without a Lean project without starting lake" do
+    workspace = File.tempname("tartan-no-project")
+    Dir.mkdir_p(workspace)
+    begin
+      outcome = Tartan::Diagnostics::Verifier.verify_detailed(tartan_typed_method, "lake-does-not-exist", workspace)
+
+      outcome.report.verdict.should eq(Tartan::Diagnostics::Verdict::Cutoff)
+      outcome.report.exit_code.should eq(2)
+      outcome.report.diagnostics.map(&.code).should eq(["tartan.toolchain_error"])
+      outcome.report.diagnostics.first.message.should contain("no Lean project")
+      outcome.report.diagnostics.first.message.should contain(workspace)
+      outcome.result.success?.should be_false
+    ensure
+      FileUtils.rm_rf(workspace)
+    end
   end
 end

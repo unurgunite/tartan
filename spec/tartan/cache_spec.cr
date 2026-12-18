@@ -71,6 +71,7 @@ private def tartan_built_workspace(&)
   olean = File.join(root, ".lake", "build", "lib", "lean", "Tartan.olean")
   Dir.mkdir_p(File.dirname(olean))
   File.write(olean, "")
+  File.write(File.join(root, "lakefile.lean"), "")
   begin
     yield root
   ensure

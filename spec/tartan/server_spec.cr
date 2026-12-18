@@ -61,6 +61,7 @@ private def write_server_cache(root : String) : Tuple(String, String)
   Dir.mkdir_p(File.join(root, "cache"))
   Dir.mkdir_p(File.dirname(olean))
   File.write(olean, "")
+  File.write(File.join(workspace, "lakefile.lean"), "")
   File.write(lake, "#!/bin/sh\necho run >> #{counter}\nexit 0\n")
   File.chmod(lake, 0o755)
   {workspace, counter}

@@ -319,7 +319,9 @@ exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises st
 `tartan server` serves `tartan verify` over JSON-RPC 2.0 on a unix socket, one request or a batch array per line of
 JSON, so another process checks many files over one connection without spawning the binary. The report objects and
 exit codes are the same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from
-the proof cache. The protocol and socket path live in [SERVER.md](SERVER.md).
+the proof cache. `--workspace DIR` points the daemon at a Lean project outside its working directory, and clients
+outside the TARTAN checkout should send absolute file paths. The protocol, socket path and workspace rules live in
+[SERVER.md](SERVER.md).
 
 `tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
 script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,

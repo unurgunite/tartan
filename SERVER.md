@@ -18,6 +18,14 @@ on exit, so a client can tell a live daemon from a stale file. A bind over a liv
 stale socket file is replaced. No pid file is written. `--format json` is accepted for symmetry with the other
 commands; `json` is the only output format the server speaks, and any other value exits `2`.
 
+`--workspace DIR` names the Lean project root every check uses, which is how a client outside the TARTAN checkout
+reaches the built library. Without it the daemon detects the project the same way `tartan verify` does: `lean` when
+`lean/lakefile.lean` exists, otherwise the working directory. The daemon does not change its working directory, so a
+relative `path` parameter resolves against the directory the daemon was started in, not against `--workspace`; a
+client with a different working directory should send an absolute path. Before starting Lean in a workspace without
+`lakefile.lean` or `lakefile.toml`, the daemon reports `tartan.toolchain_error` at once instead of letting `lake`
+download a toolchain that the generated imports cannot use.
+
 ## Methods
 
 ### `ping`
