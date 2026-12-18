@@ -8,6 +8,49 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.17] — 2026-12-18
+
+This release closes the cross-cutting set: the hot paths have a recorded budget the CI checks, the daemon's two
+resource limits can be configured and refuse work over capacity, and the emitter no longer lets a hostile method or
+parameter name break out of the generated Lean.
+
+### Added
+
+- `scripts/benchmark.sh` times a cold `lake env lean` compile, cold and cached `tartan verify`, plain translation and
+  a cold `tartan coverage` over the Crystal corpus, each the median of `BENCHMARK_REPEATS` (default 5) runs after one
+  warm-up. `--check` compares the medians against `scripts/benchmarks.txt` and runs in the coverage CI job; the README
+  and `spec/tartan/benchmark_spec.cr` carry the measured numbers and the budget shape.
+- `TARTAN_MAX_REQUEST_BYTES` and `TARTAN_MAX_INFLIGHT` let a deployment change the daemon's request-line cap and
+  in-flight limit without a rebuild; unusable values keep the defaults (8 MiB, 8). A request that finds no slot is
+  answered with `-32005` and the connection stays open.
+- `spec/tartan/backends/lean4/emitter_identifiers_spec.cr` emits hostile method and parameter names, checks every
+  identifier against Lean's grammar and keyword list, and compiles the hostile module through `lake env lean` when
+  lake is on PATH.
+
+### Changed
+
+- The emitter header breaks both `/-` and `-/` in the source method name so a name cannot close the block comment and
+  inject commands. Identifiers now start with a letter or `_`, a bare `_` maps to `__`, colliding parameters get a
+  numeric suffix, and a parameter named `_h1` no longer collides with the first premise binder.
+- `SERVER.md` documents the two environment variables and the `-32005` code; `THREAT-MODEL.md` records the in-flight
+  cap and the slot release on timeout.
+
+### Limitations
+
+- The Lean process still has no memory limit and no filesystem or network isolation.
+- A timed-out verification releases its daemon slot while the Lean process keeps running, so live Lean processes can
+  exceed `TARTAN_MAX_INFLIGHT` by the number of timed-out checks.
+- Header sanitization covers the single-method emitter header only; contract and hypothesis text still reaches the
+  theorem statement through the contracts layer.
+- Benchmarks are wall-clock budgets calibrated on a laptop, so a slower runner means re-measuring with the reason
+  recorded in `scripts/benchmarks.txt`.
+
+### Measured
+
+`crystal spec` reports 533 examples with 0 failures, `./bin/ameba` 106 files with 0 failures,
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.1.13]`, and `./scripts/benchmark.sh --check`
+passes with every metric within budget.
+
 ## [0.1.16] — 2026-12-18
 
 This release lets a socket client ask about one method instead of a whole file, closes the paths where a bundle or a
