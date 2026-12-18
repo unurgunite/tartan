@@ -34,6 +34,7 @@ module Tartan
         premises Check the open premises against a running program
         lean     Emit a Lean module from method JSON
         server   Serve verification over JSON-RPC on a unix socket
+        c-audit  Audit CRuby C payload accesses for type checks
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -304,11 +305,27 @@ module Tartan
       Exit codes: 0 clean shutdown, 2 execution limit.
       TEXT
 
+    C_AUDIT_USAGE = <<-TEXT
+      Usage: tartan c-audit [options] PATH...
+
+      Audit CRuby C sources for array and string payload accesses that lack a
+      preceding RB_TYPE_P or Check_Type guard.  Clang's JSON AST is the input;
+      a missing guard names the file, line and function to fix.
+
+      Options:
+        --include DIR    Add an include directory for Clang (repeatable)
+        --format FORMAT  text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 every access was guarded, 1 a missing guard was found,
+      2 a clang or option error.
+      TEXT
+
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
       Check that the local toolchain (Crystal, Lean, lake, elan, a C compiler,
-      the pinned prism cache) is complete.
+      clang, the pinned prism cache) is complete.
 
       Options:
         --format FORMAT  text or json (default: text)
@@ -335,6 +352,7 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
+      when "c-audit"  then c_audit(argv[1..], output, error)
       when "doctor"   then doctor(argv[1..], output, error)
       when "lean"     then lean(argv[1..], output, error, input)
       when "verify"   then verify(argv[1..], output, error, input)
@@ -1638,6 +1656,100 @@ module Tartan
       EXIT_ERROR
     end
 
+    class CAuditOptions
+      getter paths = [] of String
+      getter includes = [] of String
+      property format = "text"
+    end
+
+    private def self.c_audit(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print C_AUDIT_USAGE
+        return EXIT_OK
+      end
+      options = parse_c_audit_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan c-audit: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan c-audit: no input paths"
+        return EXIT_ERROR
+      end
+      report = Tartan::Frontends::CrubyC.audit(options.paths, options.includes)
+      if options.format == "json"
+        output.puts JSON.build { |json| json_c_audit(json, report) }
+      else
+        c_audit_text(report, output)
+      end
+      report.findings? ? EXIT_REFUTED : EXIT_OK
+    end
+
+    private def self.parse_c_audit_args(args : Array(String), error : IO) : CAuditOptions?
+      options = CAuditOptions.new
+      index = 0
+      while index < args.size
+        consumed = parse_c_audit_flag(args, index, options, error)
+        return unless consumed
+        if consumed == 0
+          arg = args[index]
+          if arg.starts_with?("-")
+            error.puts "tartan c-audit: unknown option #{arg}"
+            return
+          end
+          options.paths << arg
+          index += 1
+        else
+          index += consumed
+        end
+      end
+      options
+    end
+
+    private def self.parse_c_audit_flag(args : Array(String), index : Int32, options : CAuditOptions, error : IO) : Int32?
+      arg = args[index]
+      case arg
+      when "--format"
+        value = c_audit_value(args, index, arg, error) || return
+        options.format = value
+        2
+      when "--include"
+        value = c_audit_value(args, index, arg, error) || return
+        options.includes << value
+        2
+      else
+        0
+      end
+    end
+
+    private def self.c_audit_value(args : Array(String), index : Int32, flag : String, error : IO) : String?
+      value = args[index + 1]?
+      error.puts "tartan c-audit: #{flag} requires a value" unless value
+      value
+    end
+
+    private def self.json_c_audit(json : JSON::Builder, report : Tartan::Frontends::CrubyC::Report) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "findings" do
+          json.array { report.findings.each(&.to_json(json)) }
+        end
+        json.field "cutoffs" do
+          json.array { report.files.each { |file| file.cutoffs.each(&.to_json(json)) } }
+        end
+      end
+    end
+
+    private def self.c_audit_text(report : Tartan::Frontends::CrubyC::Report, output : IO) : Nil
+      report.findings.each do |finding|
+        output.puts "#{finding.span}: #{finding.function}: #{finding.message}"
+      end
+      report.files.each do |file|
+        file.cutoffs.each { |cutoff| output.puts "#{file.path}: #{cutoff.reason.to_token}: #{cutoff.message}" }
+      end
+      output.puts "No missing type checks." if report.findings.empty? && report.files.all?(&.cutoffs.empty?)
+    end
+
     private def self.doctor(args : Array(String), output : IO, error : IO) : Int32
       if args.includes?("--help") || args.includes?("-h")
         output.print DOCTOR_USAGE
@@ -1688,6 +1800,8 @@ module Tartan
       end
       compiler = COMPILERS.compact_map { |name| Process.find_executable(name) }.first?
       tools << {"cc", compiler, compiler ? tool_version(compiler) : nil}
+      clang = Process.find_executable("clang")
+      tools << {"clang", clang, clang ? tool_version(clang) : nil}
       prism = prism_archive
       tools << {"prism", prism, prism ? PRISM_VERSION : nil}
       tools

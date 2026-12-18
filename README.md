@@ -721,6 +721,23 @@ Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
 toolchain and exits 2.
 
+## CRuby C audit
+
+`tartan c-audit` reads CRuby C sources through Clang's JSON AST and reports
+array and string payload accesses (`RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN`,
+`RSTRING_PTR`) that are not preceded by `RB_TYPE_P` or `Check_Type` on the same
+variable.
+
+```shell
+tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/unsafe.c
+```
+
+It exits 0 when every access is guarded, 1 when a missing guard is found, and
+2 when Clang or an option fails. `--format json` emits each finding with its
+file, function and source span. The audit is deliberately narrow: guards are
+tracked through function bodies and `if` branches, and constructs outside that
+slice stay visible in the LowIR instead of being claimed as proved.
+
 ## Static tooling
 
 ```shell

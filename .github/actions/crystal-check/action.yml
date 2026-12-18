@@ -78,3 +78,7 @@ runs:
     - name: Smoke test
       shell: bash
       run: ./bin/tartan --version
+
+    - name: Audit the CRuby C fixture
+      shell: bash
+      run: ./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
