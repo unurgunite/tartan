@@ -121,6 +121,7 @@ module Tartan
           case kind
           when "IfStmt"                                     then visit_if(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "CallExpr"                                   then visit_call(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          when "CompoundStmt"                               then visit_compound(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "ForStmt", "WhileStmt", "DoStmt"             then visit_loop(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "SwitchStmt", "GotoStmt", "IndirectGotoStmt" then visit_unsupported(node, object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           else                                                   each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
@@ -143,6 +144,40 @@ module Tartan
           each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup) }
         end
 
+        private def visit_compound(
+          node : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          current = guards.dup
+          each_child(node) do |child|
+            visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, current)
+          end
+        end
+
+        private def visit_with_post_guard(
+          node : JSON::Any,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          visit(node, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          post_guard(node).try { |guard| apply_guard(guards, guard) }
+        end
+
+        # While and for conditions protect the body; a do-while body runs
+        # before its condition, so it is checked without that guard.
         private def visit_loop(
           node : Hash(String, JSON::Any),
           function : String,
@@ -155,9 +190,37 @@ module Tartan
           guards : Hash(String, String),
         ) : Nil
           children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
-          children.each do |child|
-            next unless child.as_h?
-            visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup)
+          kind = node["kind"]?.try(&.as_s?)
+          condition, body = loop_parts(kind, children)
+          guard = loop_condition_guard(condition, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          body_guards = guards.dup
+          apply_guard(body_guards, guard) if guard && kind != "DoStmt"
+          body.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, body_guards) }
+          (children - [condition, body].compact).each { |child| visit_optional(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+        end
+
+        private def loop_condition_guard(
+          condition : JSON::Any?,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : {String, String, Bool}?
+          return unless condition
+          visit(condition, function, path, calls, checks, accesses, findings, cutoffs, guards.dup)
+          guard_for(condition)
+        end
+
+        private def loop_parts(kind : String?, children : Array(JSON::Any)) : {JSON::Any?, JSON::Any?}
+          case kind
+          when "WhileStmt" then {children[0]?, children[1]?}
+          when "DoStmt"    then {children[1]?, children[0]?}
+          when "ForStmt"   then {children[2]?, children.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }}
+          else                  {nil, nil}
           end
         end
 
@@ -190,12 +253,31 @@ module Tartan
         ) : Nil
           children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
           condition = children[0]?
-          condition.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
-          guard = condition.try { |child| guard_for(child) }
+          condition.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup) }
+          then_guards, else_guards = branch_guards(condition, guards)
+          visit_optional(children[1]?, function, path, calls, checks, accesses, findings, cutoffs, then_guards)
+          visit_optional(children[2]?, function, path, calls, checks, accesses, findings, cutoffs, else_guards)
+        end
+
+        private def branch_guards(condition : JSON::Any?, guards : Hash(String, String)) : {Hash(String, String), Hash(String, String)}
           then_guards = guards.dup
-          then_guards[guard[1]] = guard[0] if guard
-          children[1]?.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, then_guards) }
-          children[2]?.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+          else_guards = guards.dup
+          condition.try { |child| guard_for(child).try { |guard| apply_guard(guard[2] ? then_guards : else_guards, guard) } }
+          {then_guards, else_guards}
+        end
+
+        private def visit_optional(
+          node : JSON::Any?,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          node.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
         end
 
         private def visit_call(
@@ -282,20 +364,77 @@ module Tartan
           nil
         end
 
-        private def guard_for(node : JSON::Any) : {String, String}?
-          object = node.as_h?
-          return unless object
-          name = if object["kind"]?.try(&.as_s?) == "CallExpr"
-                   call_for(object, "")
-                 end
-          if name && guard_name?(name.name) && (variable = name.variable)
-            return {name.name, variable}
+        # A guard is {check name, variable, holds when the condition is true}.
+        # Negation flips the holds flag so `if (!RB_TYPE_P(x, T_ARRAY))` only
+        # protects the else branch, and `&&` keeps a guard that is true in both
+        # operands.
+        private def guard_for(node : JSON::Any, positive : Bool = true) : {String, String, Bool}?
+          object = node.as_h? || return
+          case object["kind"]?.try(&.as_s?)
+          when "UnaryOperator"  then negated_guard(object, positive)
+          when "ParenExpr"      then first_guard(object, positive)
+          when "BinaryOperator" then conjunction_guard(object, positive)
+          when "CallExpr"       then call_guard(object, positive)
           end
+        end
+
+        private def negated_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          return unless object["opcode"]?.try(&.as_s?) == "!"
+          child = object["inner"]?.try(&.as_a?).try(&.first?)
+          child.try { |value| guard_for(value, !positive) }
+        end
+
+        private def first_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          child = object["inner"]?.try(&.as_a?).try(&.first?)
+          child.try { |value| guard_for(value, positive) }
+        end
+
+        private def conjunction_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          return unless object["opcode"]?.try(&.as_s?) == "&&"
           object["inner"]?.try(&.as_a?).try &.each do |child|
-            found = guard_for(child)
+            found = guard_for(child, positive)
             return found if found
           end
           nil
+        end
+
+        private def call_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          call = call_for(object, "")
+          return unless call && guard_name?(call.name) && (variable = call.variable)
+          {call.name, variable, positive}
+        end
+
+        private def apply_guard(guards : Hash(String, String), guard : {String, String, Bool}) : Nil
+          if guard[2]
+            guards[guard[1]] = guard[0]
+          else
+            guards.delete(guard[1])
+          end
+        end
+
+        # An `if` whose branch returns can leave its condition's guard in force
+        # for the statements that follow: `if (!guard) return;` protects the
+        # rest of the function.
+        private def post_guard(node : JSON::Any) : {String, String, Bool}?
+          object = node.as_h? || return
+          return unless object["kind"]?.try(&.as_s?) == "IfStmt"
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          guard = children[0]?.try { |child| guard_for(child) }
+          return unless guard
+          if children[1]?.try { |child| terminates?(child) }
+            {guard[0], guard[1], !guard[2]}
+          elsif children[2]?.try { |child| terminates?(child) }
+            guard
+          end
+        end
+
+        private def terminates?(node : JSON::Any) : Bool
+          object = node.as_h? || return false
+          kind = object["kind"]?.try(&.as_s?)
+          return true if kind.in?({"ReturnStmt", "BreakStmt", "ContinueStmt", "GotoStmt"})
+          return false unless kind == "CompoundStmt"
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.last?.try { |child| terminates?(child) } || false
         end
 
         GUARDS   = {"rb_type_p", "check_type", "RB_TYPE_P", "Check_Type"}

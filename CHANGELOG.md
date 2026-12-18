@@ -22,6 +22,8 @@ with a `Top` goal as a cutoff rather than a proof.
   `goto`, indirect `goto`) as per-function `cutoff.unsupported_syntax` events.
   A CRuby 3.4.5 subset fixture covers real bodies from `array.c`, `string.c`,
   `hash.c`, `numeric.c` and `vm_insnhelper.c`, and CI pins `clang-14` on Linux.
+  Guard tracking follows negated conditions, early returns and loop conditions,
+  and a do-while body is checked before its condition.
 
 ## [0.2.0] — 2026-12-18
 
