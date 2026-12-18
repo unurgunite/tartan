@@ -738,7 +738,11 @@ file, function and source span. The audit is deliberately narrow: guards are
 tracked through function bodies and `if` branches, and constructs outside that
 slice stay visible in the LowIR instead of being claimed as proved.
 
-The C fixtures are also checked with `clang -fsyntax-only -Wall -Wextra -Werror`
+Guard tracking follows negated conditions, early-return guards and loop
+conditions: `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after
+the `if`, a `while` or `for` condition protects its body, and a `do` body is
+checked before its condition. The C fixtures are also checked with
+`clang -fsyntax-only -Wall -Wextra -Werror`
 by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries adapted
 bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`,
 `vm_insnhelper.c`) so the parser is exercised on real CRuby shapes; unsupported

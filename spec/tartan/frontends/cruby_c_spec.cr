@@ -72,4 +72,16 @@ describe Tartan::Frontends::CrubyC do
     report.files.first.cutoffs.map(&.symbol).should contain("rb_num2long")
     report.files.first.cutoffs.first.message.should contain("GotoStmt")
   end
+  it "tracks guards through negated conditions, early returns and loops" do
+    report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("control_flow.c"), [File.dirname(cruby_fixture("control_flow.c"))])
+    functions = report.files.first.functions
+    findings = report.findings.map(&.function)
+    findings.should_not contain("early_return")
+    findings.should contain("negated_guard")
+    findings.should_not contain("while_guard")
+    findings.should_not contain("while_condition_guard")
+    findings.should contain("do_while_unguarded")
+    findings.should_not contain("for_condition_guard")
+    functions.size.should eq(6)
+  end
 end
