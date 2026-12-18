@@ -8,7 +8,11 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.1] — 2026-12-19
+
+This release adds the first CRuby C frontend: an audit of the type guards CRuby
+requires before touching array and string payloads, built from Clang's JSON AST
+and linked to RBS-derived declarations.
 
 ### Added
 
@@ -22,12 +26,27 @@ with a `Top` goal as a cutoff rather than a proof.
   `goto`, indirect `goto`) as per-function `cutoff.unsupported_syntax` events.
   A CRuby 3.4.5 subset fixture covers real bodies from `array.c`, `string.c`,
   `hash.c`, `numeric.c` and `vm_insnhelper.c`, and CI pins `clang-14` on Linux.
-  Guard tracking follows negated conditions, early returns and loop conditions,
-  and a do-while body is checked before its condition.
 - `tartan c-audit --declarations PATH` links C function symbols to RBS-derived
   declarations; JSON output exposes the linked contract return type, and the C
   frontend uses linked parameter and return types instead of `Top`. A signature
   whose parameter count does not match the C function is not linked.
+
+### Changed
+
+- Guard tracking follows negated conditions, early returns and loop
+  conditions. `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements
+  after the `if`, `while` and `for` conditions protect their bodies, and a
+  `do-while` body is checked before its condition.
+
+### Limitations
+
+- The C audit is a static guard check, not a Lean proof: a missing guard
+  becomes a `cutoff.unsupported_syntax` event and the C frontend never turns a
+  finding into a proved obligation.
+- The CRuby corpus is an adapted standalone subset with stub headers rather
+  than full CRuby translation units.
+- Parsing uses the Clang driver's JSON AST rather than an in-process FFI to
+  `libclang`; the driver and `libclang-14-dev` are pinned on Linux CI.
 
 ## [0.2.0] — 2026-12-18
 
@@ -66,10 +85,10 @@ headers and corrects the roadmap wording around the two planned JIT frontends.
 
 ### Measured
 
-`crystal spec` reports 536 examples with 0 failures, `./bin/ameba` 106 files with
+`crystal spec` reports 549 examples with 0 failures, `./bin/ameba` 110 files with
 0 failures, and `./scripts/measure.sh --check` still matches the numbers quoted
-in `[0.1.17]`. `lake build` and `lake lint` pass, and the new Lean theorems use
-only the standard allowed axioms.
+in `[0.1.17]`. `lake build` and `lake lint` pass, and the C audit adds no Lean
+axioms.
 
 ## [0.1.18] — 2026-12-18
 
