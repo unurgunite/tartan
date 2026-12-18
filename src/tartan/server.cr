@@ -66,9 +66,11 @@ module Tartan
         method = object["method"]?.try(&.as_s?)
         return error_object(id, -32600, "invalid request") unless method
         result = case method
-                 when "ping"   then ping_result
-                 when "verify" then verify_result(object["params"]?, workspace)
-                 else               return error_object(id, -32601, "unknown method: #{method}")
+                 when "ping"          then ping_result
+                 when "verify"        then verify_result(object["params"]?, workspace)
+                 when "verify_method" then verify_method_result(object["params"]?, workspace)
+                 when "infer_method"  then infer_method_result(object["params"]?, workspace)
+                 else                      return error_object(id, -32601, "unknown method: #{method}")
                  end
         JSON::Any.new({"jsonrpc" => JSON::Any.new("2.0"), "id" => id, "result" => result})
       rescue ex : RpcError
@@ -89,15 +91,10 @@ module Tartan
     # in the background and warms the cache.
     private def verify_result(params : JSON::Any?, workspace : String) : JSON::Any
       object = params.try(&.as_h?) || raise RpcError.new(-32602, "params must be an object")
-      path = object["path"]?.try(&.as_s?)
-      source = object["source"]?.try(&.as_s?)
-      language = object["language"]?.try(&.as_s?)
-      name = path || object["file"]?.try(&.as_s?) || (language ? source_name("source", language) : "source")
-      timeout_ms = object["timeout_ms"]?.try { |raw| raw.as_i64? || raise RpcError.new(-32602, "timeout_ms must be a positive integer") }
-      raise RpcError.new(-32602, "timeout_ms must be a positive integer") if timeout_ms && timeout_ms <= 0
+      timeout_ms = parse_timeout_ms(object)
+      name = request_name(object)
       check = -> do
-        declarations = object["declarations"]?.try(&.as_s?).try { |decl_path| Contracts::Declarations.load(decl_path) }
-        verify_outcome(path, source, language, name, declarations, workspace)
+        verify_outcome_for(object, name, workspace)
       end
       outcome = begin
         timeout_ms ? run_with_deadline(timeout_ms) { check.call } : check.call
@@ -107,6 +104,116 @@ module Tartan
         return failure_json(name, ex)
       end
       outcome_json(outcome)
+    end
+
+    # One method's report, with the same report and `types` fields a file run
+    # carries, so a client can ask about the method it edited without checking
+    # the rest of the file.
+    private def verify_method_result(params : JSON::Any?, workspace : String) : JSON::Any
+      object = params.try(&.as_h?) || raise RpcError.new(-32602, "params must be an object")
+      symbol = method_symbol(object)
+      timeout_ms = parse_timeout_ms(object)
+      name = request_name(object)
+      check = -> do
+        result, actual_name = translated(object, name)
+        method = find_method(result, symbol, actual_name)
+        method_outcome_json(result, method, actual_name, workspace)
+      end
+      begin
+        timeout_ms ? run_with_deadline(timeout_ms) { check.call } : check.call
+      rescue ex : RpcError
+        raise ex
+      rescue ex
+        failure_json(name, ex)
+      end
+    end
+
+    # The method's declared and inferred types only.  No Lean run: this is the
+    # answer a formatter or an editor needs, and it only needs the frontend.
+    private def infer_method_result(params : JSON::Any?, workspace : String) : JSON::Any
+      object = params.try(&.as_h?) || raise RpcError.new(-32602, "params must be an object")
+      symbol = method_symbol(object)
+      result, name = translated(object, request_name(object))
+      method = find_method(result, symbol, name)
+      JSON::Any.new({
+        "file"   => JSON::Any.new(name),
+        "symbol" => JSON::Any.new(method.symbol),
+        "types"  => JSON.parse(IR::Serializer.dump_types(method)),
+      })
+    end
+
+    private def parse_timeout_ms(object : Hash(String, JSON::Any)) : Int64?
+      raw = object["timeout_ms"]?
+      return unless raw
+      value = raw.as_i64?
+      raise RpcError.new(-32602, "timeout_ms must be a positive integer") if value.nil? || value <= 0
+      value
+    end
+
+    private def method_symbol(object : Hash(String, JSON::Any)) : String
+      symbol = object["symbol"]?.try(&.as_s?)
+      raise RpcError.new(-32602, "symbol is required") if symbol.nil? || symbol.empty?
+      symbol
+    end
+
+    private def request_name(object : Hash(String, JSON::Any)) : String
+      path = object["path"]?.try(&.as_s?)
+      language = object["language"]?.try(&.as_s?)
+      path || object["file"]?.try(&.as_s?) || (language ? source_name("source", language) : "source")
+    end
+
+    private def translated(object : Hash(String, JSON::Any), name : String) : Tuple(Frontends::Syntax::Result, String)
+      path = object["path"]?.try(&.as_s?)
+      source = object["source"]?.try(&.as_s?)
+      language = object["language"]?.try(&.as_s?)
+      declarations = object["declarations"]?.try(&.as_s?).try { |decl_path| Contracts::Declarations.load(decl_path) }
+      if path
+        {Frontends.translate_file(path, declarations), name}
+      elsif source && language
+        actual = source_name(name, language)
+        {Frontends.translate(source, actual, declarations), actual}
+      else
+        raise RpcError.new(-32602, source ? "language is required with source" : "path or source is required")
+      end
+    end
+
+    private def find_method(result : Frontends::Syntax::Result, symbol : String, name : String) : IR::Method
+      method = result.methods.find { |candidate| candidate.symbol == symbol }
+      return method if method
+      raise RpcError.new(-32602, "no method #{symbol} in #{name}")
+    end
+
+    private def method_outcome_json(
+      result : Frontends::Syntax::Result,
+      method : IR::Method,
+      name : String,
+      workspace : String,
+    ) : JSON::Any
+      report = begin
+        Verify.method_report(method, Process.find_executable("lake"), workspace)
+      rescue ex
+        Verify.failure_report(ex)
+      end
+      cutoffs = result.cutoffs.select { |cutoff| cutoff.symbol == method.symbol }
+      fields = {
+        "symbol" => JSON::Any.new(method.symbol),
+        "report" => report_any(report),
+      }
+      fields["types"] = JSON.parse(IR::Serializer.dump_types(method))
+      JSON::Any.new({
+        "file"      => JSON::Any.new(name),
+        "exit_code" => JSON::Any.new(report.exit_code.to_i64),
+        "reports"   => JSON::Any.new([JSON::Any.new(fields)]),
+        "cutoffs"   => JSON::Any.new(cutoffs.map { |cutoff| cutoff_any(cutoff) }),
+      })
+    end
+
+    private def verify_outcome_for(object : Hash(String, JSON::Any), name : String, workspace : String) : Verify::Outcome
+      path = object["path"]?.try(&.as_s?)
+      source = object["source"]?.try(&.as_s?)
+      language = object["language"]?.try(&.as_s?)
+      declarations = object["declarations"]?.try(&.as_s?).try { |decl_path| Contracts::Declarations.load(decl_path) }
+      verify_outcome(path, source, language, name, declarations, workspace)
     end
 
     # Fibers are cooperative, so the work has to be spawned for the deadline to
