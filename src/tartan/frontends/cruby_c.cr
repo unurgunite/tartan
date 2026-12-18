@@ -54,11 +54,23 @@ module Tartan
 
       # Match a C function name to a declaration with no owner. A declaration
       # with an owner describes a Ruby method, not a C symbol, and is ignored.
+      # The parameter count must agree, so a stale signature cannot shift types
+      # onto the wrong C arguments.
       def link(file : LowFile, declarations : Contracts::Declarations::Set?) : Nil
         return unless declarations
         file.functions.each do |function|
-          function.contract = declarations.lookup(nil, function.name, false)
+          function.contract = signature_for(declarations, function)
         end
+      end
+
+      private def signature_for(
+        declarations : Contracts::Declarations::Set,
+        function : LowFunction,
+      ) : Contracts::Declarations::Signature?
+        signature = declarations.lookup(nil, function.name, false)
+        return unless signature
+        return unless signature.params.size == function.params.size
+        signature
       end
 
       # Adapts the C audit to the shared frontend entry point. The audit does

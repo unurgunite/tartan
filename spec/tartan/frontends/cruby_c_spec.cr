@@ -99,4 +99,12 @@ describe Tartan::Frontends::CrubyC do
     functions = JSON.parse(output.to_s)["functions"].as_a
     functions.find! { |function| function["name"].as_s == "safe_array" }["contract"].as_s.should eq("Tartan.Ty.intTy")
   end
+  it "ignores a declaration whose parameter count does not match the C function" do
+    declarations = Tartan::Contracts::Declarations.load(cruby_fixture("mismatched.json"))
+    report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("safe.c"), [File.dirname(cruby_fixture("safe.c"))], declarations)
+    safe_array = report.files.first.functions.find!(&.name.==("safe_array"))
+    safe_array.contract.should be_nil
+    result = Tartan::Frontends.translate_file(cruby_fixture("safe.c"), declarations)
+    result.methods.find!(&.name.==("safe_array")).return_type.normalize.to_lean.should eq("Tartan.Ty.top")
+  end
 end
