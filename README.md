@@ -265,6 +265,8 @@ tartan lean method.json
 tartan lean method.json --check
 tartan lean method.json --format json
 tartan doctor --format json
+tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
+tartan zjit-audit dump.hir
 tartan server
 tartan cache stats
 tartan cache stats --format json
@@ -720,6 +722,27 @@ macOS run is reported but never blocks a merge. `workflow_dispatch` takes a
 Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
 toolchain and exits 2.
+
+## ZJIT HIR audit
+
+`tartan zjit-audit` reads the text dump printed by Ruby's ZJIT with
+`--zjit-dump-hir` and reports mismatches between the declared HIR types and a
+small set of transfer rules as bug candidates with source locations and repro
+commands. The parser keeps functions, blocks, virtual-register types, opcodes
+and operands from the dump; the Lean slice in `lean/Tartan/ZJIT.lean` proves
+that well-typed straight-line guards, Fixnum operations, truthiness tests and
+returns either side-exit or preserve the register-type invariant. No captured
+dump is checked in: the specs build a small synthetic dump in memory, and you
+pass a dump you produced locally. The instruction rules, modelled subset, limits and
+candidate triage steps live in [ZJIT.md](ZJIT.md); parsing and candidate checks
+are documented in
+[ADR 0010](docs/adr/0010-zjit-hir-type-soundness.md).
+
+```shell
+ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
+./bin/tartan zjit-audit dump.hir
+./bin/tartan zjit-audit --format json dump.hir
+```
 
 ## CRuby C audit
 

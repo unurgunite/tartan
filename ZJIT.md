@@ -1,0 +1,91 @@
+# ZJIT HIR audit
+
+`tartan zjit-audit` reads the text dump printed by Ruby's ZJIT with
+`--zjit-dump-hir` and checks the declared HIR types against a narrow set of
+transfer rules. It is a triage tool: a reported mismatch is a bug candidate
+with a repro, not a proof that ZJIT is wrong.
+
+## Producing a dump
+
+No captured dump is checked in: the specs build a small synthetic dump in
+memory. A real dump comes from your own script and Ruby:
+
+```shell
+ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
+```
+
+The dump contains `Optimized HIR:` sections with function headers
+`fn name@file:line:`, basic blocks `bbN(params):`, typed SSA instructions such
+as `v3:Fixnum = GuardType v1, Fixnum`, branches `IfFalse v5, bb1()`,
+`CCall`, `PatchPoint`, `SideExit` and `Return` lines. The parser keeps the
+function source location, blocks, parameters, instruction ids, declared types,
+opcodes and top-level operands.
+
+## Running the audit
+
+```shell
+./bin/tartan zjit-audit dump.hir
+./bin/tartan zjit-audit --format json dump.hir
+```
+
+Exit codes are `0` when no candidate is found, `1` when a candidate is found,
+and `2` for a parse or option error. Text output prints
+`file:source_line: function: message (dump line N)` followed by a `repro:`
+line. JSON output includes the parsed function summary and each candidate.
+
+## Modelled subset and Lean theorem
+
+The Lean model lives in `lean/Tartan/ZJIT.lean` and is documented in
+[ADR 0010](docs/adr/0010-zjit-hir-type-soundness.md). It models the atomic type
+bits `Fixnum`, `Flonum`, `StringExact`, `TrueClass`, `FalseClass`, `CBool`,
+`CInt64`, `NilClass`, `heapExact` and `heapObject`, with union and intersection
+types and the instructions `guardType`, `fixnumAdd`, `fixnumGt`, `test` and
+`ret`. `step_sound` and `program_sound` prove that a well-typed straight-line
+program either side-exits or preserves the register-type invariant. The model
+has no `sorry` and no custom axioms.
+
+The audit uses the same transfer expectations for the covered instructions:
+guards refine to their guard type, Fixnum arithmetic requires Fixnum operands
+and yields Fixnum, Fixnum comparisons yield `BoolExact`, `StringCopy` and
+friends require `StringExact`, and `Test` yields `CBool`. Instructions outside
+the covered subset are parsed and reported in the function summary but do not
+produce type-rule candidates.
+
+## Bug candidate report
+
+The spec's synthetic dump produces **zero candidates**. It covers `add`
+(`GuardType Fixnum` + `FixnumAdd`) and `clamp` (`GuardType Fixnum` +
+`FixnumGt` + branch), which is the shape a well-typed straight-line ZJIT dump
+takes.
+
+The candidate path is exercised by an intentionally inconsistent dump in
+`spec/tartan/frontends/zjit_spec.cr`:
+
+```text
+Optimized HIR:
+fn bad@sample.rb:1:
+bb0():
+  EntryPoint interpreter
+  v1:BasicObject = GetLocal :x, l0, SP@4
+  v2:BasicObject = GetLocal :y, l0, SP@4
+  v3:Fixnum = FixnumAdd v1, v2
+  Return v3
+```
+
+`tartan zjit-audit` reports two candidates (`operand v1 ... expected Fixnum`
+and `operand v2 ... expected Fixnum`) with
+`repro: ruby --zjit --zjit-call-threshold=5 --zjit-dump-hir sample.rb` and exits
+`1`.
+
+When a real dump produces a candidate:
+
+1. Keep the dump and the Ruby source that produced it.
+2. Re-run the ruby command from the candidate's `repro:` line and confirm the
+   mismatch is present in the optimized HIR, not in a hand-edited fixture.
+3. Reduce the Ruby source until the mismatch disappears or the minimal
+   reproducer remains, and record the Ruby commit and platform.
+
+The slice intentionally leaves control-flow merges, block-call edges, object
+shapes, patch-point invalidation, side-exit snapshots and code generation
+outside the model; a candidate touching those areas is a prompt to extend the
+model before calling it a bug.

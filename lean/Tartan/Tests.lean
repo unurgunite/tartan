@@ -317,3 +317,53 @@ example (h : Tartan.CRuby.Heap) (hinv : HeapInvariant h) :
 
 end CRubyValueModel
 
+/-!
+## ZJIT HIR type soundness
+
+The modelled ZJIT types accept the values the transfer rules promise: guards
+refine, Fixnum operations stay Fixnum, comparisons produce BoolExact, and a
+well-typed straight-line program preserves the register invariant.
+-/
+
+section ZjitHirSoundness
+
+open Tartan.ZJIT
+
+/-- The modelled ZJIT Fixnum type accepts an immediate integer. -/
+example : ZJIT.HasType (.fixnum 7) ZJIT.Ty.fixnum := by
+  simp [ZJIT.Ty.fixnum, ZJIT.HasType, ZJIT.hasAtom]
+
+/-- BoolExact accepts both Ruby boolean tags. -/
+example : ZJIT.HasType .trueVal ZJIT.Ty.boolExact ∧ ZJIT.HasType .falseVal ZJIT.Ty.boolExact := by
+  constructor <;> simp [ZJIT.Ty.boolExact, ZJIT.HasType, ZJIT.hasAtom]
+
+/-- A guard on a Fixnum value passes and produces a Fixnum result. -/
+example :
+    Step (fun _ => .fixnum 7) (.guardType "y" "x" ZJIT.Ty.fixnum)
+      (.next (setValue (fun _ => .fixnum 7) "y" (.fixnum 7))) := by
+  apply Step.guardNext
+  simp [ZJIT.Ty.fixnum, ZJIT.HasType, ZJIT.hasAtom]
+
+/-- A failing guard takes a side exit instead of producing a value. -/
+example :
+    Step (fun _ => .string "x") (.guardType "y" "x" ZJIT.Ty.fixnum) .sideExit := by
+  apply Step.guardExit
+  simp [ZJIT.Ty.fixnum, ZJIT.HasType, ZJIT.hasAtom]
+
+/-- A well-typed single guard preserves the register invariant. -/
+example (types : ZJIT.TyEnv) (env : ZJIT.Env) (hm : ZJIT.EnvMatches env types)
+    (h : ZJIT.HasType (env "x") ZJIT.Ty.fixnum) :
+    ZJIT.StepSound types (.guardType "y" "x" ZJIT.Ty.fixnum)
+      (.next (setValue env "y" (env "x"))) := by
+  have hs : Step env (.guardType "y" "x" ZJIT.Ty.fixnum)
+      (.next (setValue env "y" (env "x"))) := Step.guardNext h
+  exact step_sound hm trivial hs
+
+/-- The straight-line soundness theorem applies to an arbitrary well-typed
+program. -/
+example (types : ZJIT.TyEnv) (env : ZJIT.Env) (program : List Insn) (result : StepResult)
+    (hm : ZJIT.EnvMatches env types) (hw : ZJIT.WellTypedProgram types program)
+    (hs : ProgramStep env program result) : ZJIT.ProgramSound types program result :=
+  program_sound hm hw hs
+
+end ZjitHirSoundness

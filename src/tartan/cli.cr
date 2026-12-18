@@ -35,6 +35,7 @@ module Tartan
         lean     Emit a Lean module from method JSON
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
+        zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -323,6 +324,21 @@ module Tartan
       2 a clang or option error.
       TEXT
 
+    ZJIT_AUDIT_USAGE = <<-TEXT
+      Usage: tartan zjit-audit [options] PATH...
+
+      Audit ZJIT HIR dumps produced by `ruby --zjit --zjit-dump-hir` against
+      the transfer rules of a narrow ZJIT instruction subset. A mismatch is a
+      candidate for triage with its source location and repro command.
+
+      Options:
+        --format FORMAT    text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 no candidates, 1 a candidate was found, 2 a parse or option
+      error.
+      TEXT
+
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
@@ -354,19 +370,42 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "c-audit"  then c_audit(argv[1..], output, error)
-      when "doctor"   then doctor(argv[1..], output, error)
-      when "lean"     then lean(argv[1..], output, error, input)
-      when "verify"   then verify(argv[1..], output, error, input)
-      when "ir"       then ir(argv[1..], output, error, input)
-      when "coverage" then coverage(argv[1..], output, error, input)
-      when "corpus"   then corpus(argv[1..], output, error)
-      when "cert"     then cert(argv[1..], output, error, input)
-      when "premises" then premises(argv[1..], output, error)
-      when "server"   then server(argv[1..], output, error)
-      when "cache"    then cache(argv[1..], output, error)
-      else                 unknown_command(argv.first, error)
+      when "c-audit"    then c_audit(argv[1..], output, error)
+      when "zjit-audit" then zjit_audit(argv[1..], output, error)
+      when "doctor"     then doctor(argv[1..], output, error)
+      when "lean"       then lean(argv[1..], output, error, input)
+      when "verify"     then verify(argv[1..], output, error, input)
+      when "ir"         then ir(argv[1..], output, error, input)
+      when "coverage"   then coverage(argv[1..], output, error, input)
+      when "corpus", "cert", "premises"
+        offline_command(argv.first, argv[1..], output, error, input)
+      when "server" then server(argv[1..], output, error)
+      when "cache"  then cache(argv[1..], output, error)
+      else               unknown_command(argv.first, error)
       end
+    end
+
+    private def self.offline_command(
+      command : String,
+      args : Array(String),
+      output : IO,
+      error : IO,
+      input : IO,
+    ) : Int32
+      case command
+      when "corpus" then corpus(args, output, error)
+      when "cert"   then cert(args, output, error, input)
+      else               premises(args, output, error)
+      end
+    end
+
+    private def self.audit_command(
+      command : String,
+      args : Array(String),
+      output : IO,
+      error : IO,
+    ) : Int32
+      command == "c-audit" ? c_audit(args, output, error) : zjit_audit(args, output, error)
     end
 
     private def self.ir(args : Array(String), output : IO, error : IO, input : IO) : Int32
@@ -1795,6 +1834,113 @@ module Tartan
         file.cutoffs.each { |cutoff| output.puts "#{file.path}: #{cutoff.reason.to_token}: #{cutoff.message}" }
       end
       output.puts "No missing type checks." if report.findings.empty? && report.files.all?(&.cutoffs.empty?)
+    end
+
+    class ZjitAuditOptions
+      getter paths = [] of String
+      property format = "text"
+    end
+
+    private def self.zjit_audit(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print ZJIT_AUDIT_USAGE
+        return EXIT_OK
+      end
+      options = parse_zjit_audit_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan zjit-audit: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan zjit-audit: no input paths"
+        return EXIT_ERROR
+      end
+      report = zjit_audit_report(options.paths, error) || return EXIT_ERROR
+      if options.format == "json"
+        output.puts JSON.build { |json| json_zjit_audit(json, report) }
+      else
+        zjit_audit_text(report, output)
+      end
+      report.candidates? ? EXIT_REFUTED : EXIT_OK
+    end
+
+    private def self.parse_zjit_audit_args(args : Array(String), error : IO) : ZjitAuditOptions?
+      options = ZjitAuditOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--format"
+          value = args[index + 1]?
+          return zjit_audit_error(error, "--format requires a value") unless value
+          options.format = value
+          index += 2
+        elsif arg.starts_with?("-")
+          return zjit_audit_error(error, "unknown option #{arg}")
+        else
+          options.paths << arg
+          index += 1
+        end
+      end
+      options
+    end
+
+    private def self.zjit_audit_error(error : IO, message : String) : Nil
+      error.puts "tartan zjit-audit: #{message}"
+    end
+
+    private def self.zjit_audit_report(
+      paths : Array(String),
+      error : IO,
+    ) : Tartan::Frontends::ZJIT::Report?
+      functions = [] of Tartan::Frontends::ZJIT::Function
+      candidates = [] of Tartan::Frontends::ZJIT::Candidate
+      paths.each do |path|
+        report = Tartan::Frontends::ZJIT.audit_file(path)
+        functions.concat(report.functions)
+        candidates.concat(report.candidates)
+      rescue ex : Tartan::Frontends::ZJIT::ParseError
+        error.puts "tartan zjit-audit: #{ex.message}"
+        return
+      end
+      Tartan::Frontends::ZJIT::Report.new(functions, candidates)
+    end
+
+    private def self.json_zjit_audit(
+      json : JSON::Builder,
+      report : Tartan::Frontends::ZJIT::Report,
+    ) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "functions" do
+          json.array do
+            report.functions.each { |function| write_zjit_function(json, function) }
+          end
+        end
+        json.field "candidates" do
+          json.array { report.candidates.each(&.to_json(json)) }
+        end
+      end
+    end
+
+    private def self.write_zjit_function(
+      json : JSON::Builder,
+      function : Tartan::Frontends::ZJIT::Function,
+    ) : Nil
+      json.object do
+        json.field "name", function.name
+        json.field "file", function.file
+        json.field "line", function.source_line
+        json.field "blocks", function.blocks.size
+        json.field "instructions", function.instructions.size
+      end
+    end
+
+    private def self.zjit_audit_text(report : Tartan::Frontends::ZJIT::Report, output : IO) : Nil
+      report.candidates.each do |candidate|
+        output.puts "#{candidate.file}:#{candidate.source_line}: #{candidate.function}: #{candidate.message} (dump line #{candidate.dump_line})"
+        output.puts "  repro: #{candidate.repro}"
+      end
+      output.puts "No ZJIT soundness candidates." unless report.candidates?
     end
 
     private def self.doctor(args : Array(String), output : IO, error : IO) : Int32
