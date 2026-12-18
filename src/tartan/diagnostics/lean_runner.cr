@@ -19,6 +19,12 @@ module Tartan
     module LeanRunner
       extend self
 
+      # Only what a toolchain needs to start.  Everything else in the daemon's
+      # environment (tokens, proxies, TARTAN_* overrides) stays out of a process
+      # that compiles generated code, and a fixed locale keeps compiler messages
+      # parseable.
+      LEAN_ENV = {"LANG" => "C", "LC_ALL" => "C"}
+
       def run(lake : String, path : String, chdir : String, timeout : Time::Span? = nil) : LeanResult
         stdout_path = File.tempname("tartan-lean-out")
         stderr_path = File.tempname("tartan-lean-err")
@@ -40,11 +46,20 @@ module Tartan
         stdout_io = File.open(stdout_path, "w")
         stderr_io = File.open(stderr_path, "w")
         begin
-          wait(Process.new(lake, ["env", "lean", path], output: stdout_io, error: stderr_io, chdir: chdir), timeout)
+          wait(Process.new(lake, ["env", "lean", path], output: stdout_io, error: stderr_io, chdir: chdir, clear_env: true, env: lean_env), timeout)
         ensure
           stdout_io.close
           stderr_io.close
         end
+      end
+
+      private def lean_env : Hash(String, String)
+        env = LEAN_ENV.dup
+        {"PATH", "HOME", "TMPDIR", "ELAN_HOME"}.each do |name|
+          value = ENV[name]?
+          env[name] = value if value
+        end
+        env
       end
 
       private def take(path : String) : String

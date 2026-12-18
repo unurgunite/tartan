@@ -23,4 +23,18 @@ describe Tartan::Diagnostics::LeanRunner do
       (Time.instant - started).should be < 10.seconds
     end
   end
+
+  it "keeps the daemon's environment out of the compiler process" do
+    with_fake_lake("#!/bin/sh\nenv\n") do |lake|
+      ENV["TARTAN_TEST_SECRET"] = "leak"
+      begin
+        result = Tartan::Diagnostics::LeanRunner.run(lake, "Module.lean", Dir.tempdir, 5.seconds)
+
+        result.output.should_not contain("TARTAN_TEST_SECRET")
+        result.output.should contain("LC_ALL=C")
+      ensure
+        ENV.delete("TARTAN_TEST_SECRET")
+      end
+    end
+  end
 end

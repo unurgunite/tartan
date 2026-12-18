@@ -89,8 +89,21 @@ module Tartan
         @problems << "IR digest mismatch: manifest says #{stored.inputs.ir_sha256}, payload hashes to #{digest}"
       end
 
+      # A manifest is untrusted input, so the file it names must stay inside the
+      # bundle.  A name with a separator or a parent reference would otherwise
+      # let a bundle read and compile any file on disk.
+      private def bundle_path(name : String) : String?
+        return if name.empty? || name == "." || name == ".."
+        return unless name == File.basename(name)
+        File.join(@dir, name)
+      end
+
       private def verify_digest(stored : StoredManifest) : Nil
-        path = File.join(@dir, stored.proof.lean_file)
+        path = bundle_path(stored.proof.lean_file)
+        unless path
+          @problems << "proof file #{stored.proof.lean_file.inspect} is not inside the bundle"
+          return
+        end
         unless File.exists?(path)
           @problems << "missing #{stored.proof.lean_file}"
           return
@@ -104,7 +117,12 @@ module Tartan
       private def verify_reproduction(stored : StoredManifest) : IR::Method?
         method = IR::Serializer.load_method(stored.inputs.ir_payload.to_json)
         emitted = emit_for(stored.verdict, method)
-        stored_lean = File.read(File.join(@dir, stored.proof.lean_file))
+        path = bundle_path(stored.proof.lean_file)
+        if path.nil? || !File.exists?(path)
+          @problems << "cannot read the stored Lean module"
+          return method
+        end
+        stored_lean = File.read(path)
         @problems << "emitter no longer reproduces the stored module" unless emitted == stored_lean
         statement = Backends::Lean4::Emitter.new.statement(method)
         @problems << "statement mismatch: manifest records #{stored.proof.statement}" unless statement == stored.proof.statement
