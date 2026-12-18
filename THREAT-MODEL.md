@@ -27,9 +27,12 @@ it limits, and what remains out of scope.
   `ELAN_HOME` and a fixed `C` locale, with everything else cleared. Tokens,
   proxies and `TARTAN_*` overrides from the daemon's environment do not reach
   generated code.
-- The daemon caps a request line at 8 MiB and drains the rest of an oversized
-  line before answering `-32600`, so a client cannot grow the process without
-  bound on one connection. A timed-out `verify` answers `-32000`.
+- The daemon caps a request line at 8 MiB (`TARTAN_MAX_REQUEST_BYTES`) and
+  drains the rest of an oversized line before answering `-32600`, so a client
+  cannot grow the process without bound on one connection. At most 8 requests
+  run at once (`TARTAN_MAX_INFLIGHT`); over that the daemon answers `-32005`
+  rather than queueing more Lean processes. A timed-out `verify` answers
+  `-32000`, and its slot is released when the error is sent.
 - Certificate manifests are untrusted: the proof file they name must be a plain
   file inside the bundle directory, so a manifest cannot point the checker at
   another file on disk.

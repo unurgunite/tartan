@@ -199,7 +199,7 @@ describe Tartan::Server do
   it "rejects a request line over the byte cap and keeps the connection" do
     with_daemon do |socket_path, _|
       socket = UNIXSocket.new(socket_path)
-      socket.puts "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"verify\",\"params\":{\"source\":\"" + "a" * Tartan::Server::MAX_REQUEST_BYTES + "\"}}"
+      socket.puts "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"verify\",\"params\":{\"source\":\"" + "a" * Tartan::Server.max_request_bytes + "\"}}"
       rejected = JSON.parse(socket.gets || raise "no response")
       rejected["error"]["code"].as_i.should eq(-32600)
       rejected["error"]["message"].as_s.should contain("request exceeds")
@@ -208,6 +208,74 @@ describe Tartan::Server do
       ping["result"]["protocol"].as_i.should eq(Tartan::Server::PROTOCOL_VERSION)
       socket.close
     end
+  end
+
+  it "honours TARTAN_MAX_REQUEST_BYTES for the line cap" do
+    previous = ENV["TARTAN_MAX_REQUEST_BYTES"]?
+    ENV["TARTAN_MAX_REQUEST_BYTES"] = "1024"
+    begin
+      Tartan::Server.max_request_bytes.should eq(1024)
+      with_daemon do |socket_path, _|
+        socket = UNIXSocket.new(socket_path)
+        socket.puts "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"verify\",\"params\":{\"source\":\"" + "a" * 2048 + "\"}}"
+        rejected = JSON.parse(socket.gets || raise "no response")
+        rejected["error"]["code"].as_i.should eq(-32600)
+        rejected["error"]["message"].as_s.should contain("1024")
+        socket.close
+      end
+    ensure
+      if previous
+        ENV["TARTAN_MAX_REQUEST_BYTES"] = previous
+      else
+        ENV.delete("TARTAN_MAX_REQUEST_BYTES")
+      end
+    end
+  end
+
+  it "falls back to the default caps when the environment values are unusable" do
+    {nil => Tartan::Server::DEFAULT_MAX_REQUEST_BYTES, "not-a-number" => Tartan::Server::DEFAULT_MAX_REQUEST_BYTES, "10" => Tartan::Server::DEFAULT_MAX_REQUEST_BYTES, "2048" => 2048}.each do |raw, expected|
+      previous = ENV["TARTAN_MAX_REQUEST_BYTES"]?
+      if raw
+        ENV["TARTAN_MAX_REQUEST_BYTES"] = raw
+      else
+        ENV.delete("TARTAN_MAX_REQUEST_BYTES")
+      end
+      begin
+        Tartan::Server.max_request_bytes.should eq(expected)
+      ensure
+        if previous
+          ENV["TARTAN_MAX_REQUEST_BYTES"] = previous
+        else
+          ENV.delete("TARTAN_MAX_REQUEST_BYTES")
+        end
+      end
+    end
+
+    {nil => Tartan::Server::DEFAULT_MAX_INFLIGHT, "0" => Tartan::Server::DEFAULT_MAX_INFLIGHT, "-1" => Tartan::Server::DEFAULT_MAX_INFLIGHT, "2" => 2}.each do |raw, expected|
+      previous = ENV["TARTAN_MAX_INFLIGHT"]?
+      if raw
+        ENV["TARTAN_MAX_INFLIGHT"] = raw
+      else
+        ENV.delete("TARTAN_MAX_INFLIGHT")
+      end
+      begin
+        Tartan::Server.max_inflight.should eq(expected)
+      ensure
+        if previous
+          ENV["TARTAN_MAX_INFLIGHT"] = previous
+        else
+          ENV.delete("TARTAN_MAX_INFLIGHT")
+        end
+      end
+    end
+  end
+
+  it "refuses a request when every in-flight slot is taken" do
+    slots = Tartan::Server::Slots.new(1)
+    slots.try_acquire.should be_true
+    slots.try_acquire.should be_false
+    slots.release
+    slots.try_acquire.should be_true
   end
 
   it "serves requests over a socket and removes the socket on close" do

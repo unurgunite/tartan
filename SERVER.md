@@ -100,16 +100,23 @@ failure. JSON-RPC errors are reserved for the protocol itself:
 | Code | Meaning |
 | --- | --- |
 | `-32700` | The line is not JSON. |
-| `-32600` | The request is not a JSON-RPC request object, or its line is over 8 MiB. |
+| `-32600` | The request is not a JSON-RPC request object, or its line is over the byte cap (8 MiB by default). |
 | `-32601` | Unknown method. |
 | `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, a `timeout_ms` that is not a positive integer, or a missing/unknown `symbol` on `verify_method`/`infer_method`. |
 | `-32000` | The request ran past `timeout_ms`. |
+| `-32005` | Every in-flight slot is taken (`TARTAN_MAX_INFLIGHT`, 8 by default). |
 | `-32603` | Unexpected server failure. |
 
 ## Limits
 
-A request line is capped at `MAX_REQUEST_BYTES` (8 MiB); a longer line is discarded up to its newline and answered
-with `-32600`, and the connection stays open for the next request.
+A request line is capped at `TARTAN_MAX_REQUEST_BYTES` (8 MiB by default); a longer line is discarded up to its
+newline and answered with `-32600`, and the connection stays open for the next request. A value below 1024 or one
+that does not parse falls back to the default.
+
+At most `TARTAN_MAX_INFLIGHT` requests run at once (8 by default). A request that arrives when every slot is taken is
+answered with `-32005` instead of being queued, so a client sees that the daemon is over capacity; the connection
+stays open. A slot is held for the length of the dispatch, so a check that outlives its `timeout_ms` releases its
+slot when the error is sent even though Lean keeps running.
 
 `timeout_ms` bounds how long the daemon waits, not how long the check runs. Fibers are cooperative and a Lean run
 cannot be interrupted, so the check keeps going after the error is sent and its proof still lands in the cache. A
