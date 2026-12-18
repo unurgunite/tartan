@@ -8,6 +8,19 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- A ZJIT HIR parser and audit (`tartan zjit-audit`) reads Ruby 4.0.3
+  `--zjit-dump-hir` dumps into functions, blocks and typed instructions, and
+  reports type-rule mismatches as bug candidates with source locations and
+  repro commands. The specs build their dump in memory, so no captured dump is
+  checked in.
+- `Tartan.ZJIT` models a straight-line HIR subset and proves `step_sound` and
+  `program_sound` without `sorry` or custom axioms; `ZJIT.md` and ADR 0010
+  record the instruction rules, limits and candidate triage.
+
 ## [0.2.1] — 2026-12-19
 
 This release adds the first CRuby C frontend: an audit of the type guards CRuby

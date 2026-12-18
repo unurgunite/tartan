@@ -17,8 +17,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0007](0007-translated-subset-map.md) | The translated subset is an explicit map | Accepted | M3 |
 | [0008](0008-canonical-ir-and-determinism.md) | Canonical IR and deterministic output | Accepted | M3 |
 | [0009](0009-cruby-value-model.md) | CRuby VALUE model as a Lean vertical slice | Accepted | M6 |
+| [0010](0010-zjit-hir-type-soundness.md) | ZJIT HIR parser and straight-line type-soundness slice | Accepted | M7 |
 
-## Why these nine
+## Why these ten
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -36,4 +37,6 @@ of things are true, and each of these ADRs pins one of them down:
 - what is cached or certified compares bytes, so the IR normalization, ids and emitted modules are canonical and
   free of insertion-order or environment dependence (0008);
 - the CRuby runtime model starts as a small, axiom-free slice whose GC and shape-table assumptions stay explicit
-  hypotheses rather than smuggled invariants (0009).
+  hypotheses rather than smuggled invariants (0009);
+- the ZJIT HIR audit separates a parsed text dump and bug-candidate triage from a small, proved straight-line
+  transfer model, so the unmodelled optimiser surface is named rather than assumed sound (0010).
