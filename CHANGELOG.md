@@ -24,6 +24,9 @@ with a `Top` goal as a cutoff rather than a proof.
   `hash.c`, `numeric.c` and `vm_insnhelper.c`, and CI pins `clang-14` on Linux.
   Guard tracking follows negated conditions, early returns and loop conditions,
   and a do-while body is checked before its condition.
+- `tartan c-audit --declarations PATH` links C function symbols to RBS-derived
+  declarations; JSON output exposes the linked contract return type, and the C
+  frontend uses linked parameter and return types instead of `Top`.
 
 ## [0.2.0] — 2026-12-18
 

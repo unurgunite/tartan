@@ -19,19 +19,29 @@ module Tartan
       CRUBY_VERSION = "3.4.5"
 
       # Audit one C file and return its functions plus missing-guard findings.
-      def audit_file(path : String, includes : Array(String) = [] of String) : Report
+      def audit_file(
+        path : String,
+        includes : Array(String) = [] of String,
+        declarations : Contracts::Declarations::Set? = nil,
+      ) : Report
         file = Parser.parse(path, includes)
+        link(file, declarations)
         findings = file.functions.flat_map(&.findings)
         Report.new([file], findings)
       end
 
       # Audit several files. A parse error is reported as a file-level cutoff
       # rather than aborting the other files.
-      def audit(paths : Array(String), includes : Array(String) = [] of String) : Report
+      def audit(
+        paths : Array(String),
+        includes : Array(String) = [] of String,
+        declarations : Contracts::Declarations::Set? = nil,
+      ) : Report
         files = [] of LowFile
         findings = [] of Finding
         paths.each do |path|
           file = Parser.parse(path, includes)
+          link(file, declarations)
           files << file
           findings.concat(file.functions.flat_map(&.findings))
         rescue ex : ParseError
@@ -40,6 +50,15 @@ module Tartan
           ])
         end
         Report.new(files, findings)
+      end
+
+      # Match a C function name to a declaration with no owner. A declaration
+      # with an owner describes a Ruby method, not a C symbol, and is ignored.
+      def link(file : LowFile, declarations : Contracts::Declarations::Set?) : Nil
+        return unless declarations
+        file.functions.each do |function|
+          function.contract = declarations.lookup(nil, function.name, false)
+        end
       end
 
       # Adapts the C audit to the shared frontend entry point. The audit does
@@ -64,6 +83,7 @@ module Tartan
           globals : Hash(String, IR::Type)? = nil,
         ) : Syntax::Result
           file = Parser.parse(path)
+          Tartan::Frontends::CrubyC.link(file, declarations)
           methods = file.functions.map { |function| top_method(function) }
           cutoffs = file.functions.flat_map(&.findings).map { |finding| cutoff_for(finding) }
           cutoffs.concat(file.cutoffs)
@@ -71,9 +91,14 @@ module Tartan
         end
 
         private def top_method(function : LowFunction) : IR::Method
-          params = function.params.map { |name| IR::Parameter.new(name, IR::Type::Top.new) }
+          contract = function.contract
+          params = function.params.map_with_index do |name, index|
+            type = contract.try(&.params[index]?).try(&.type) || IR::Type::Top.new
+            IR::Parameter.new(name, type)
+          end
+          return_type = contract.try(&.return_type) || IR::Type::Top.new
           IR::Method.new(
-            function.name, params, IR::Type::Top.new,
+            function.name, params, return_type,
             IR::Literal.new(nil, IR::Type::Top.new), nil, function.span, [] of IR::Hypothesis,
           )
         end
