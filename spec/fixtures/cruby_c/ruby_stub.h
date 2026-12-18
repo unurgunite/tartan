@@ -3,6 +3,9 @@ typedef int ruby_value_type;
 
 #define T_ARRAY 1
 #define T_STRING 2
+#define T_CLASS 3
+#define T_MODULE 4
+#define T_HASH 5
 
 #define RB_TYPE_P(v, t) rb_type_p((VALUE)(v), (ruby_value_type)(t))
 #define Check_Type(v, t) check_type((VALUE)(v), (ruby_value_type)(t))
@@ -10,6 +13,17 @@ typedef int ruby_value_type;
 #define RARRAY_PTR(v) rarray_ptr((VALUE)(v))
 #define RSTRING_LEN(v) rstring_len((VALUE)(v))
 #define RSTRING_PTR(v) rstring_ptr((VALUE)(v))
+#define RHASH_SIZE(v) rhash_size((VALUE)(v))
+#define LONG2NUM(v) long2num((long)(v))
+#define NIL_P(v) ((v) == 0)
+#define FIXNUM_P(v) 0
+#define FIX2LONG(v) ((long)(v))
+#define RB_FLOAT_TYPE_P(v) 0
+#define RFLOAT_VALUE(v) 0.0
+#define RB_BIGNUM_TYPE_P(v) 0
+#define NULL ((void *)0)
+
+extern VALUE rb_eTypeError;
 
 int rb_type_p(VALUE v, ruby_value_type t);
 void check_type(VALUE v, ruby_value_type t);
@@ -17,3 +31,9 @@ long rarray_len(VALUE v);
 VALUE *rarray_ptr(VALUE v);
 long rstring_len(VALUE v);
 char *rstring_ptr(VALUE v);
+long rhash_size(VALUE v);
+VALUE long2num(long v);
+long str_strlen(VALUE str, void *enc);
+void rb_raise(VALUE klass, const char *fmt, ...);
+long rb_big2long(VALUE v);
+VALUE rb_to_int(VALUE v);

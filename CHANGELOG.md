@@ -18,6 +18,10 @@ with a `Top` goal as a cutoff rather than a proof.
   preceding `RB_TYPE_P` or `Check_Type` guard. `tartan doctor` now checks for
   the Clang driver as well, and `scripts/lint_c.sh` runs strict compiler
   warnings over the C fixtures.
+- The C parser handles loops and records unsupported statements (`switch`,
+  `goto`, indirect `goto`) as per-function `cutoff.unsupported_syntax` events.
+  A CRuby 3.4.5 subset fixture covers real bodies from `array.c`, `string.c`,
+  `hash.c`, `numeric.c` and `vm_insnhelper.c`, and CI pins `clang-14` on Linux.
 
 ## [0.2.0] — 2026-12-18
 

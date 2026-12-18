@@ -739,7 +739,12 @@ tracked through function bodies and `if` branches, and constructs outside that
 slice stay visible in the LowIR instead of being claimed as proved.
 
 The C fixtures are also checked with `clang -fsyntax-only -Wall -Wextra -Werror`
-by `scripts/lint_c.sh`. Clang-Tidy and Cppcheck are left for real CRuby sources
+by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries adapted
+bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`,
+`vm_insnhelper.c`) so the parser is exercised on real CRuby shapes; unsupported
+statements such as `goto` and switches become per-function cutoffs instead of
+crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus
+fixture to CRuby 3.4.5. Clang-Tidy and Cppcheck are left for full CRuby sources
 once pinned Ruby headers are available; linting the stub declarations alone
 would not exercise them meaningfully.
 

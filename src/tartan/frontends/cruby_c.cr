@@ -15,6 +15,9 @@ module Tartan
     module CrubyC
       extend self
 
+      # The CRuby release the checked-in subset fixture is adapted from.
+      CRUBY_VERSION = "3.4.5"
+
       # Audit one C file and return its functions plus missing-guard findings.
       def audit_file(path : String, includes : Array(String) = [] of String) : Report
         file = Parser.parse(path, includes)
