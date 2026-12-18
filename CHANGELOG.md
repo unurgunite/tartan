@@ -8,6 +8,17 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- A CRuby C audit frontend (`tartan c-audit`) reads Clang's JSON AST into a
+  small LowIR of functions, calls, type checks and field accesses, and reports
+  `RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN` and `RSTRING_PTR` uses that lack a
+  preceding `RB_TYPE_P` or `Check_Type` guard. `tartan doctor` now checks for
+  the Clang driver as well, and `scripts/lint_c.sh` runs strict compiler
+  warnings over the C fixtures.
+
 ## [0.2.0] — 2026-12-18
 
 This release adds the first axiom-free Lean model of CRuby values and heap

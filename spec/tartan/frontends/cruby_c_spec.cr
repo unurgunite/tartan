@@ -1,0 +1,63 @@
+require "../../spec_helper"
+
+private def cruby_fixture(name : String) : String
+  File.expand_path("../../fixtures/cruby_c/#{name}", __DIR__)
+end
+
+private def cruby_audit(name : String) : Tartan::Frontends::CrubyC::Report
+  dir = File.dirname(cruby_fixture(name))
+  Tartan::Frontends::CrubyC.audit_file(cruby_fixture(name), [dir])
+end
+
+describe Tartan::Frontends::CrubyC do
+  it "accepts an array access guarded by RB_TYPE_P" do
+    report = cruby_audit("safe.c")
+    report.findings.should be_empty
+    report.files.first.functions.map(&.name).should contain("safe_array")
+  end
+
+  it "accepts a string access guarded by Check_Type" do
+    report = cruby_audit("safe.c")
+    report.findings.should be_empty
+    report.files.first.functions.map(&.name).should contain("safe_string")
+  end
+
+  it "reports an array access without a preceding type check" do
+    report = cruby_audit("unsafe.c")
+    report.findings.size.should eq(2)
+    finding = report.findings.find!(&.operation.==("RARRAY_LEN"))
+    finding.function.should eq("unsafe_array")
+    finding.message.should contain("RB_TYPE_P or Check_Type")
+  end
+
+  it "keeps the source span of the missing check" do
+    finding = cruby_audit("unsafe.c").findings.first
+    finding.span.file.should end_with("unsafe.c")
+    finding.span.start_line.should be > 1
+  end
+
+  it "reports a file with no readable function as a cutoff" do
+    path = File.join(Dir.tempdir, "tartan-cruby-empty-#{Process.pid}.c")
+    File.write(path, "int only_a_prototype(long value);\n")
+    report = Tartan::Frontends::CrubyC.audit_file(path)
+    report.files.first.cutoffs.should_not be_empty
+    report.files.first.cutoffs.first.reason.to_token.should eq("cutoff.unsupported_syntax")
+  ensure
+    File.delete(path) if path && File.exists?(path)
+  end
+  it "reports findings through the c-audit command" do
+    dir = File.dirname(cruby_fixture("unsafe.c"))
+    output = IO::Memory.new
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["c-audit", "--include", dir, "--format", "json", cruby_fixture("unsafe.c")], output, error)
+    code.should eq(1)
+    error.to_s.should be_empty
+    JSON.parse(output.to_s)["findings"].as_a.size.should eq(2)
+  end
+  it "translates C functions into Top methods with finding cutoffs" do
+    result = Tartan::Frontends.translate_file(cruby_fixture("unsafe.c"))
+    result.methods.map(&.name).should eq(["unsafe_array", "unsafe_string"])
+    result.cutoffs.size.should eq(2)
+    result.methods.first.return_type.normalize.to_lean.should eq("Tartan.Ty.top")
+  end
+end

@@ -78,3 +78,11 @@ runs:
     - name: Smoke test
       shell: bash
       run: ./bin/tartan --version
+
+    - name: Lint the CRuby C fixtures
+      shell: bash
+      run: ./scripts/lint_c.sh
+
+    - name: Audit the CRuby C fixture
+      shell: bash
+      run: ./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
