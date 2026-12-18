@@ -79,7 +79,7 @@ describe Tartan::CLI do
     error.to_s.should be_empty
     payload = JSON.parse(output.to_s)
     payload["version"].as_i.should eq(1)
-    payload["tools"].as_a.map(&.["name"].as_s).should eq(["lean", "lake", "elan"])
+    payload["tools"].as_a.map(&.["name"].as_s).should eq(["lean", "lake", "elan", "cc", "prism"])
     payload["ok"].as_bool.should eq(code == 0)
   end
 
