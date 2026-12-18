@@ -1,0 +1,13 @@
+# Cold wall-clock budgets, in milliseconds, for scripts/benchmark.sh --check.
+# Every value is the median of BENCHMARK_REPEATS (default 5) cold runs after a
+# warm-up, with the proof cache disabled for the cold metrics, so the number
+# moves when Lean startup, translation or the emitter gets slower, not when a
+# stored verdict appears.  These are budgets, not records: a run may be faster.
+# Raise a budget only with a reason next to it.
+#
+# Metric                              Budget (ms)
+lean_cold_ms	100
+verify_demo_cold_ms	2000
+verify_demo_cached_ms	50
+translate_demo_ms	50
+coverage_corpus_cold_ms	8000
