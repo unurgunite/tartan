@@ -1800,7 +1800,8 @@ module Tartan
       end
       compiler = COMPILERS.compact_map { |name| Process.find_executable(name) }.first?
       tools << {"cc", compiler, compiler ? tool_version(compiler) : nil}
-      clang = Process.find_executable("clang")
+      clang_name = ENV["TARTAN_CLANG"]? || "clang"
+      clang = Process.find_executable(clang_name)
       tools << {"clang", clang, clang ? tool_version(clang) : nil}
       prism = prism_archive
       tools << {"prism", prism, prism ? PRISM_VERSION : nil}

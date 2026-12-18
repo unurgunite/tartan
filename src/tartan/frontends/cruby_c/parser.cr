@@ -54,30 +54,31 @@ module Tartan
 
         private def builder(path : String, ast : JSON::Any) : LowFile
           functions = [] of LowFunction
-          walk(ast, path, functions)
-          cutoffs = functions.empty? ? file_cutoff(path) : [] of IR::CutoffEvent
+          cutoffs = [] of IR::CutoffEvent
+          walk(ast, path, functions, cutoffs)
+          cutoffs << file_cutoff(path) if functions.empty?
           LowFile.new(path, functions, cutoffs)
         end
 
-        private def file_cutoff(path : String) : Array(IR::CutoffEvent)
-          [IR::CutoffEvent.new(
+        private def file_cutoff(path : String) : IR::CutoffEvent
+          IR::CutoffEvent.new(
             IR::CutoffReason::UnsupportedSyntax,
             File.basename(path),
             "no C function body was found in #{path}",
-          )]
+          )
         end
 
-        private def walk(node : JSON::Any, path : String, functions : Array(LowFunction)) : Nil
+        private def walk(node : JSON::Any, path : String, functions : Array(LowFunction), cutoffs : Array(IR::CutoffEvent)) : Nil
           return unless object = node.as_h?
           if object["kind"]?.try(&.as_s?) == "FunctionDecl"
-            function = function_for(object, path)
+            function = function_for(object, path, cutoffs)
             functions << function if function
             return
           end
-          object["inner"]?.try(&.as_a?).try &.each { |child| walk(child, path, functions) }
+          object["inner"]?.try(&.as_a?).try &.each { |child| walk(child, path, functions, cutoffs) }
         end
 
-        private def function_for(node : Hash(String, JSON::Any), path : String) : LowFunction?
+        private def function_for(node : Hash(String, JSON::Any), path : String, cutoffs : Array(IR::CutoffEvent)) : LowFunction?
           body = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }
           return unless body
           file = source_file(node, path)
@@ -88,7 +89,7 @@ module Tartan
           checks = [] of LowCheck
           accesses = [] of LowFieldAccess
           findings = [] of Finding
-          visit(body, name, path, calls, checks, accesses, findings, {} of String => String)
+          visit(body, name, path, calls, checks, accesses, findings, cutoffs, {} of String => String)
           LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path))
         end
 
@@ -112,18 +113,68 @@ module Tartan
           checks : Array(LowCheck),
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
           guards : Hash(String, String),
         ) : Nil
           return unless object = node.as_h?
           kind = object["kind"]?.try(&.as_s?)
           case kind
-          when "IfStmt"
-            visit_if(object, function, path, calls, checks, accesses, findings, guards)
-          when "CallExpr"
-            visit_call(object, function, path, calls, checks, accesses, findings, guards)
-          else
-            each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, guards) }
+          when "IfStmt"                                     then visit_if(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          when "CallExpr"                                   then visit_call(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          when "ForStmt", "WhileStmt", "DoStmt"             then visit_loop(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          when "SwitchStmt", "GotoStmt", "IndirectGotoStmt" then visit_unsupported(node, object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          else                                                   each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
           end
+        end
+
+        private def visit_unsupported(
+          node : JSON::Any,
+          object : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          unsupported_cutoff(node, object, function, path, cutoffs)
+          each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup) }
+        end
+
+        private def visit_loop(
+          node : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            next unless child.as_h?
+            visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup)
+          end
+        end
+
+        private def unsupported_cutoff(
+          node : JSON::Any,
+          object : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          cutoffs : Array(IR::CutoffEvent),
+        ) : Nil
+          kind = object["kind"]?.try(&.as_s?) || "statement"
+          cutoffs << IR::CutoffEvent.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            function,
+            "#{kind} is outside the supported CRuby C subset",
+            span(node, path),
+          )
         end
 
         private def visit_if(
@@ -134,16 +185,17 @@ module Tartan
           checks : Array(LowCheck),
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
           guards : Hash(String, String),
         ) : Nil
           children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
           condition = children[0]?
-          condition.try { |child| visit(child, function, path, calls, checks, accesses, findings, guards) }
+          condition.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
           guard = condition.try { |child| guard_for(child) }
           then_guards = guards.dup
           then_guards[guard[1]] = guard[0] if guard
-          children[1]?.try { |child| visit(child, function, path, calls, checks, accesses, findings, then_guards) }
-          children[2]?.try { |child| visit(child, function, path, calls, checks, accesses, findings, guards) }
+          children[1]?.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, then_guards) }
+          children[2]?.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
         end
 
         private def visit_call(
@@ -154,13 +206,14 @@ module Tartan
           checks : Array(LowCheck),
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
           guards : Hash(String, String),
         ) : Nil
           call = call_for(node, path)
           return unless call
           calls << call
           classify_call(call, function, checks, accesses, findings, guards)
-          each_child(node) { |child| visit(child, function, path, calls, checks, accesses, findings, guards) }
+          each_child(node) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
         end
 
         private def classify_call(

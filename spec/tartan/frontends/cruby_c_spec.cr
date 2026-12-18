@@ -60,4 +60,16 @@ describe Tartan::Frontends::CrubyC do
     result.cutoffs.size.should eq(2)
     result.methods.first.return_type.normalize.to_lean.should eq("Tartan.Ty.top")
   end
+  it "parses a real CRuby subset and records unsupported statements as cutoffs" do
+    report = cruby_audit("cruby_subset.c")
+    functions = report.files.first.functions.map(&.name)
+    functions.should contain("rb_ary_length")
+    functions.should contain("rb_str_length")
+    functions.should contain("rb_hash_size")
+    functions.should contain("rb_num2long")
+    functions.should contain("vm_check_if_namespace")
+    report.findings.map(&.function).should contain("rb_ary_length")
+    report.files.first.cutoffs.map(&.symbol).should contain("rb_num2long")
+    report.files.first.cutoffs.first.message.should contain("GotoStmt")
+  end
 end

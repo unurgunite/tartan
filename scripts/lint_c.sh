@@ -3,8 +3,10 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixtures="$root/spec/fixtures/cruby_c"
+clang_bin="${TARTAN_CLANG:-clang}"
 
-clang -fsyntax-only -Wall -Wextra -Werror \
+"$clang_bin" -fsyntax-only -Wall -Wextra -Werror \
   -I "$fixtures" \
   "$fixtures/safe.c" \
-  "$fixtures/unsafe.c"
+  "$fixtures/unsafe.c" \
+  "$fixtures/cruby_subset.c"
