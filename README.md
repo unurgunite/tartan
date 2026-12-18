@@ -748,9 +748,14 @@ bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`,
 `vm_insnhelper.c`) so the parser is exercised on real CRuby shapes; unsupported
 statements such as `goto` and switches become per-function cutoffs instead of
 crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus
-fixture to CRuby 3.4.5. Clang-Tidy and Cppcheck are left for full CRuby sources
-once pinned Ruby headers are available; linting the stub declarations alone
-would not exercise them meaningfully.
+fixture to CRuby 3.4.5. `--declarations PATH` links C function symbols to
+RBS-derived declarations, so `c-audit --format json` reports each function's
+linked return type and `tartan ir`/`verify` on a `.c` file uses linked
+parameter and return types instead of `Top`. A signature is linked only when
+its parameter count matches the C function, so a stale declaration cannot
+shift types onto the wrong arguments. Clang-Tidy and Cppcheck are left
+for full CRuby sources once pinned Ruby headers are available; linting the stub
+declarations alone would not exercise them meaningfully.
 
 ## Static tooling
 

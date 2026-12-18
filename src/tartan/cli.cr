@@ -313,8 +313,10 @@ module Tartan
       a missing guard names the file, line and function to fix.
 
       Options:
-        --include DIR    Add an include directory for Clang (repeatable)
-        --format FORMAT  text or json (default: text)
+        --include DIR      Add an include directory for Clang (repeatable)
+        --declarations PATH
+                           Link C functions to RBS-derived declarations
+        --format FORMAT    text or json (default: text)
         -h, --help       Show this help
 
       Exit codes: 0 every access was guarded, 1 a missing guard was found,
@@ -1660,6 +1662,7 @@ module Tartan
       getter paths = [] of String
       getter includes = [] of String
       property format = "text"
+      property declarations : String?
     end
 
     private def self.c_audit(args : Array(String), output : IO, error : IO) : Int32
@@ -1676,13 +1679,23 @@ module Tartan
         error.puts "tartan c-audit: no input paths"
         return EXIT_ERROR
       end
-      report = Tartan::Frontends::CrubyC.audit(options.paths, options.includes)
-      if options.format == "json"
+      loaded = load_c_audit_declarations(options, error)
+      return EXIT_ERROR unless loaded[:ok]
+      report = Tartan::Frontends::CrubyC.audit(options.paths, options.includes, loaded[:set])
+      c_audit_output(report, options.format, output)
+      report.findings? ? EXIT_REFUTED : EXIT_OK
+    end
+
+    private def self.c_audit_output(
+      report : Tartan::Frontends::CrubyC::Report,
+      format : String,
+      output : IO,
+    ) : Nil
+      if format == "json"
         output.puts JSON.build { |json| json_c_audit(json, report) }
       else
         c_audit_text(report, output)
       end
-      report.findings? ? EXIT_REFUTED : EXIT_OK
     end
 
     private def self.parse_c_audit_args(args : Array(String), error : IO) : CAuditOptions?
@@ -1717,9 +1730,25 @@ module Tartan
         value = c_audit_value(args, index, arg, error) || return
         options.includes << value
         2
+      when "--declarations"
+        value = c_audit_value(args, index, arg, error) || return
+        options.declarations = value
+        2
       else
         0
       end
+    end
+
+    private def self.load_c_audit_declarations(
+      options : CAuditOptions,
+      error : IO,
+    ) : NamedTuple(ok: Bool, set: Contracts::Declarations::Set?)
+      path = options.declarations
+      return {ok: true, set: nil} unless path
+      {ok: true, set: Contracts::Declarations.load(path)}
+    rescue ex : Contracts::Error
+      error.puts "tartan c-audit: #{ex.message}"
+      {ok: false, set: nil}
     end
 
     private def self.c_audit_value(args : Array(String), index : Int32, flag : String, error : IO) : String?
@@ -1737,6 +1766,24 @@ module Tartan
         json.field "cutoffs" do
           json.array { report.files.each { |file| file.cutoffs.each(&.to_json(json)) } }
         end
+        json.field "functions" do
+          json.array do
+            report.files.each do |file|
+              file.functions.each { |function| write_c_audit_function(json, function) }
+            end
+          end
+        end
+      end
+    end
+
+    private def self.write_c_audit_function(
+      json : JSON::Builder,
+      function : Tartan::Frontends::CrubyC::LowFunction,
+    ) : Nil
+      json.object do
+        json.field "name", function.name
+        json.field "file", function.span.try(&.file)
+        json.field "contract", function.contract.try(&.return_type.to_lean)
       end
     end
 
