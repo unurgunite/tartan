@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "rbs 3.4.5",
+  "methods": [
+    {
+      "owner": null,
+      "method": "safe_array",
+      "class_method": false,
+      "params": [
+        { "name": "ary", "type": "untyped", "kind": "required" }
+      ],
+      "return_type": "Integer"
+    },
+    {
+      "owner": null,
+      "method": "safe_string",
+      "class_method": false,
+      "params": [
+        { "name": "str", "type": "String", "kind": "required" }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": null,
+      "method": "unsafe_array",
+      "class_method": false,
+      "params": [
+        { "name": "ary", "type": "Array(Integer)", "kind": "required" }
+      ],
+      "return_type": "Integer"
+    },
+    {
+      "owner": null,
+      "method": "rb_ary_length",
+      "class_method": false,
+      "params": [
+        { "name": "ary", "type": "Array(Integer)", "kind": "required" }
+      ],
+      "return_type": "Integer"
+    }
+  ]
+}

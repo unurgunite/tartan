@@ -1,4 +1,5 @@
 require "../../ir"
+require "../../contracts/declarations"
 
 module Tartan
   module Frontends
@@ -56,6 +57,8 @@ module Tartan
         getter accesses : Array(LowFieldAccess)
         getter findings : Array(Finding)
         getter span : IR::SourceSpan?
+        # The RBS-derived declaration matched to this C symbol, if any.
+        property contract : Contracts::Declarations::Signature?
 
         def initialize(
           @name : String,
@@ -65,6 +68,7 @@ module Tartan
           @accesses : Array(LowFieldAccess),
           @findings : Array(Finding),
           @span : IR::SourceSpan?,
+          @contract : Contracts::Declarations::Signature? = nil,
         )
         end
       end

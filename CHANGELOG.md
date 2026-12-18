@@ -22,6 +22,9 @@ with a `Top` goal as a cutoff rather than a proof.
   `goto`, indirect `goto`) as per-function `cutoff.unsupported_syntax` events.
   A CRuby 3.4.5 subset fixture covers real bodies from `array.c`, `string.c`,
   `hash.c`, `numeric.c` and `vm_insnhelper.c`, and CI pins `clang-14` on Linux.
+- `tartan c-audit --declarations PATH` links C function symbols to RBS-derived
+  declarations; JSON output exposes the linked contract return type, and the C
+  frontend uses linked parameter and return types instead of `Top`.
 
 ## [0.2.0] — 2026-12-18
 

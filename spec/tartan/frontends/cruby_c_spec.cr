@@ -72,4 +72,31 @@ describe Tartan::Frontends::CrubyC do
     report.files.first.cutoffs.map(&.symbol).should contain("rb_num2long")
     report.files.first.cutoffs.first.message.should contain("GotoStmt")
   end
+  it "links C functions to RBS-derived declarations" do
+    declarations = Tartan::Contracts::Declarations.load(cruby_fixture("core.json"))
+    report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("safe.c"), [File.dirname(cruby_fixture("safe.c"))], declarations)
+    safe_array = report.files.first.functions.find!(&.name.==("safe_array"))
+    safe_array.contract.try(&.return_type.to_lean).should eq("Tartan.Ty.intTy")
+    safe_array.contract.try(&.params.first.type.to_lean).should eq("Tartan.Ty.top")
+  end
+
+  it "uses linked declarations when translating the C frontend" do
+    declarations = Tartan::Contracts::Declarations.load(cruby_fixture("core.json"))
+    result = Tartan::Frontends.translate_file(cruby_fixture("unsafe.c"), declarations)
+    array = result.methods.find!(&.name.==("unsafe_array"))
+    string = result.methods.find!(&.name.==("unsafe_string"))
+    array.return_type.normalize.to_lean.should eq("Tartan.Ty.intTy")
+    array.params.first.type.normalize.to_lean.should contain("Array")
+    string.return_type.normalize.to_lean.should eq("Tartan.Ty.top")
+  end
+
+  it "exposes linked declarations in c-audit json" do
+    output = IO::Memory.new
+    error = IO::Memory.new
+    args = ["c-audit", "--include", File.dirname(cruby_fixture("safe.c")), "--declarations", cruby_fixture("core.json"), "--format", "json", cruby_fixture("safe.c")]
+    code = Tartan::CLI.run(args, output, error)
+    code.should eq(0)
+    functions = JSON.parse(output.to_s)["functions"].as_a
+    functions.find! { |function| function["name"].as_s == "safe_array" }["contract"].as_s.should eq("Tartan.Ty.intTy")
+  end
 end
