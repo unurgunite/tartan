@@ -67,6 +67,32 @@ The field is absent on the synthetic `<file>` entry. `cutoffs` lists every cutof
 together. `exit_code` follows the CLI's rules for a source run: the worst report exit code, or `2` when the file
 produced cutoffs and no reports.
 
+### `verify_method`
+
+Same params as `verify` plus a required `symbol`: the method's symbol in the
+same spelling reports use (`name` at the top level, `Owner#name` for an
+instance method, `Owner.name` for a class method). `timeout_ms` and
+`declarations` apply as they do for `verify`.
+
+The result has the shape of a `verify` result narrowed to that one method: one
+`reports` entry carrying `symbol`, `report` and `types`, the method's own
+`cutoffs`, and `exit_code` taken from its report. A symbol the file does not
+translate (never defined, or stopped at a cutoff) is a `-32602` error rather
+than an empty result.
+
+### `infer_method`
+
+Same params as `verify_method`. Returns the declared and inferred types without
+a verdict and without running Lean:
+
+```json
+{"file":"lib/calc.rb","symbol":"Calc#doubled","types":{"params":[],"return_type":{"kind":"int"},"inferred_return_type":{"kind":"int"}}}
+```
+
+`types` is the same object `verify` attaches to a report entry. A file that
+cannot be read or parsed is answered with `-32603`, and an unknown symbol with
+`-32602`.
+
 A failure that stopped the whole file (missing file, parse error, internal error) is still a result, with one report
 whose `symbol` is the file name and whose diagnostic code is the one `tartan verify --format json` prints for the same
 failure. JSON-RPC errors are reserved for the protocol itself:
@@ -76,7 +102,7 @@ failure. JSON-RPC errors are reserved for the protocol itself:
 | `-32700` | The line is not JSON. |
 | `-32600` | The request is not a JSON-RPC request object, or its line is over 8 MiB. |
 | `-32601` | Unknown method. |
-| `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, or a `timeout_ms` that is not a positive integer. |
+| `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, a `timeout_ms` that is not a positive integer, or a missing/unknown `symbol` on `verify_method`/`infer_method`. |
 | `-32000` | The request ran past `timeout_ms`. |
 | `-32603` | Unexpected server failure. |
 

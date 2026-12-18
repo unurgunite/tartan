@@ -305,7 +305,8 @@ module Tartan
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
-      Check that the local toolchain (Crystal, Lean, lake, elan) is complete.
+      Check that the local toolchain (Crystal, Lean, lake, elan, a C compiler,
+      the pinned prism cache) is complete.
 
       Options:
         --format FORMAT  text or json (default: text)
@@ -1652,13 +1653,32 @@ module Tartan
       error.puts "tartan doctor: #{message}"
     end
 
+    # libprism is built once into .cache/prism by scripts/build_prism.sh, so
+    # the check is the pinned archive rather than a binary on PATH.  The
+    # version matches the pin in that script.
+    PRISM_VERSION = "2.2.0"
+    COMPILERS     = %w[cc clang gcc]
+
     private def self.doctor_tools : Array(Tuple(String, String?, String?))
       tools = [] of Tuple(String, String?, String?)
       {"lean", "lake", "elan"}.each do |tool|
         path = Process.find_executable(tool)
         tools << {tool, path, path ? tool_version(path) : nil}
       end
+      compiler = COMPILERS.compact_map { |name| Process.find_executable(name) }.first?
+      tools << {"cc", compiler, compiler ? tool_version(compiler) : nil}
+      prism = prism_archive
+      tools << {"prism", prism, prism ? PRISM_VERSION : nil}
       tools
+    end
+
+    private def self.prism_archive : String?
+      project = Diagnostics::Verifier.project_dir
+      {".", project, File.join(project, "..")}.each do |root|
+        path = File.expand_path(File.join(root, ".cache", "prism", PRISM_VERSION, "lib", "libprism.a"))
+        return path if File.exists?(path)
+      end
+      nil
     end
 
     private def self.print_doctor(

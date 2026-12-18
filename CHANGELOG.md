@@ -8,6 +8,45 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.1.16] — 2026-12-18
+
+This release lets a socket client ask about one method instead of a whole file, closes the paths where a bundle or a
+compiler process could reach outside its own directory, and turns the canonical-form rules into tests. `tartan doctor`
+also reports what a source build needs.
+
+### Added
+
+- The daemon answers `verify_method` with one report, its types and the method's own cutoffs for a symbol in report
+  spelling, and `infer_method` with the declared and inferred types alone and no Lean run. A symbol the file does not
+  produce is `-32602`, not an empty result.
+- `tartan doctor` checks a C compiler and the pinned `.cache/prism/2.2.0` archive, so a source build fails with the
+  missing piece named instead of a linker error.
+- `THREAT-MODEL.md` records the assets, the limits in place and the gaps that remain, and
+  `docs/adr/0008-canonical-ir-and-determinism.md` records the canonical-form guarantees that
+  `spec/tartan/determinism_spec.cr` now checks.
+- `COVERAGE.md` gives an example for each cutoff reason, and `coverage_spec` rejects a new reason without a row.
+
+### Changed
+
+- The Lean compiler runs with a cleared environment that holds only `PATH`, `HOME`, `TMPDIR`, `ELAN_HOME` and a C
+  locale, so tokens, proxies and `TARTAN_*` overrides no longer reach it.
+- A certificate manifest entry is resolved through `bundle_path`, so `..` and any non-plain name fail the check instead
+  of being read.
+- `release.yml` verifies every published checksum before creating a release.
+
+### Limitations
+
+- The Lean process has a deadline but no memory limit and no filesystem or network isolation; the threat model lists
+  the rest.
+- `infer_method` re-translates the whole file for each call.
+- The determinism tests cover permutations of a representative type set, not arbitrary recursive types.
+- `libclang` is not checked because the C frontend that would use it is not in the tree yet.
+
+### Measured
+
+`crystal spec` reports 524 examples with 0 failures, `./bin/ameba` 104 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.1.13]`.
+
 ## [0.1.15] — 2026-12-17
 
 This release makes the daemon answer for the resources a client spends on it. A request line is capped, and a

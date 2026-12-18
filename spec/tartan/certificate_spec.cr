@@ -259,6 +259,18 @@ describe "Tartan::Certificate" do
         checker.problems.should contain("emitter no longer reproduces the stored module")
       end
     end
+
+    it "refuses a manifest that points the proof file outside the bundle" do
+      with_cert_dir do |root|
+        dir = Tartan::Certificate::Store.write(cert_bundle, root)
+        path = File.join(dir, "manifest.json")
+        File.write(path, File.read(path).sub(%("lean_file":"Module.lean"), %("lean_file":"../outside.lean")))
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        checker.check.should be_false
+        checker.problems.any?(&.includes?("not inside the bundle")).should be_true
+      end
+    end
   end
 end
 
