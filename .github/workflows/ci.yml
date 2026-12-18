@@ -241,6 +241,9 @@ jobs:
       - name: Check quoted numbers against measurements
         run: ./scripts/measure.sh --check
 
+      - name: Check wall-clock budgets
+        run: ./scripts/benchmark.sh --check
+
       # Informational: TARTAN's own source exercises the frontend on real code,
       # and the number is interesting even when it is low.
       - name: Report coverage on TARTAN itself
