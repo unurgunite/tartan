@@ -16,7 +16,8 @@ with a `Top` goal as a cutoff rather than a proof.
   small LowIR of functions, calls, type checks and field accesses, and reports
   `RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN` and `RSTRING_PTR` uses that lack a
   preceding `RB_TYPE_P` or `Check_Type` guard. `tartan doctor` now checks for
-  the Clang driver as well.
+  the Clang driver as well, and `scripts/lint_c.sh` runs strict compiler
+  warnings over the C fixtures.
 
 ## [0.2.0] — 2026-12-18
 

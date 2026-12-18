@@ -738,6 +738,11 @@ file, function and source span. The audit is deliberately narrow: guards are
 tracked through function bodies and `if` branches, and constructs outside that
 slice stay visible in the LowIR instead of being claimed as proved.
 
+The C fixtures are also checked with `clang -fsyntax-only -Wall -Wextra -Werror`
+by `scripts/lint_c.sh`. Clang-Tidy and Cppcheck are left for real CRuby sources
+once pinned Ruby headers are available; linting the stub declarations alone
+would not exercise them meaningfully.
+
 ## Static tooling
 
 ```shell
