@@ -8,6 +8,48 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.2.0] — 2026-12-18
+
+This release adds the first axiom-free Lean model of CRuby values and heap
+headers and corrects the roadmap wording around the two planned JIT frontends.
+
+### Added
+
+- `Tartan.CRuby` models `VALUE` immediates, `RubyType` tags, `RBasic`, `RObject`,
+  `RArray` and `RString`, with `RB_TYPE_P` and `Check_Type` decisions, array and
+  string length accessors, and freezing and reshaping operations.
+- Heap state is represented by `Heap` and the explicit runtime hypothesis
+  `HeapInvariant`, which requires every live object's `(shapeId, klass)` pair to
+  be present in the shape table. Live-set filtering and freezing every live
+  object are proved to preserve that hypothesis.
+- Heap values and immediate tags are linked to the existing `LowTy`/`Refines`
+  algebra, and `lean/Tartan/Tests.lean` exercises the new operations and
+  preservation theorems.
+- ADR 0009 records the modelled slice and the runtime assumptions left outside
+  it.
+
+### Changed
+
+- `README.md` and the architecture diagram now describe the planned frontends
+  separately: YJIT abstract types with guards and block versions, and ZJIT HIR.
+
+### Limitations
+
+- The CRuby model is abstract: it does not model the concrete `VALUE` bit
+  layout, C struct offsets, ivar storage, string and array buffers, allocation,
+  mark/sweep reachability, exceptions or method dispatch.
+- `HeapInvariant` is an input hypothesis about a heap snapshot, not a theorem
+  about CRuby's garbage collector.
+- Neither the YJIT nor the ZJIT frontend is implemented by this release; the
+  change only records the intended split.
+
+### Measured
+
+`crystal spec` reports 536 examples with 0 failures, `./bin/ameba` 106 files with
+0 failures, and `./scripts/measure.sh --check` still matches the numbers quoted
+in `[0.1.17]`. `lake build` and `lake lint` pass, and the new Lean theorems use
+only the standard allowed axioms.
+
 ## [0.1.18] — 2026-12-18
 
 This release makes the daemon usable from a project outside the TARTAN checkout: the Lean project can be named

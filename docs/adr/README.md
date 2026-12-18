@@ -16,8 +16,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0006](0006-imported-declarations.md) | Imported declarations instead of a built-in type checker | Accepted | M3 |
 | [0007](0007-translated-subset-map.md) | The translated subset is an explicit map | Accepted | M3 |
 | [0008](0008-canonical-ir-and-determinism.md) | Canonical IR and deterministic output | Accepted | M3 |
+| [0009](0009-cruby-value-model.md) | CRuby VALUE model as a Lean vertical slice | Accepted | M6 |
 
-## Why these eight
+## Why these nine
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -33,4 +34,6 @@ of things are true, and each of these ADRs pins one of them down:
 - what the frontend does not translate is an enumerated decision rather than a class name in a log line, so the
   remainder can be ranked and a new parser release cannot shrink the subset quietly (0007);
 - what is cached or certified compares bytes, so the IR normalization, ids and emitted modules are canonical and
-  free of insertion-order or environment dependence (0008).
+  free of insertion-order or environment dependence (0008);
+- the CRuby runtime model starts as a small, axiom-free slice whose GC and shape-table assumptions stay explicit
+  hypotheses rather than smuggled invariants (0009).

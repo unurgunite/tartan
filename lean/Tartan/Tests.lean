@@ -246,3 +246,74 @@ example : SubtypeWith (fun a b => a = "Child" ∧ b = "Parent")
   .inherits ⟨rfl, rfl⟩
 
 end Records
+
+/-!
+## CRuby VALUE model
+
+`RB_TYPE_P` and `Check_Type` are modelled as tag decisions, heap headers keep
+their class and shape through freezing and reshaping, and the live-set filter
+preserves the shape-table hypothesis.
+-/
+
+section CRubyValueModel
+
+open Tartan.CRuby
+
+#guard VALUE.qNil.rbTypeP .nil
+#guard VALUE.qTrue.rbTypeP .true
+#guard !(VALUE.qNil.rbTypeP .true)
+#guard VALUE.fixnum 7 |>.rbTypeP .fixnum
+
+/-- A checked array tag exposes its length through the array accessor. -/
+example :
+    let arr : VALUE := VALUE.heap (HeapObject.array
+      { basic := { klass := "Array", shapeId := 1, frozen := false }, length := 3, capacity := 4 })
+    arr.checkType .array = some arr ∧ arr.rarrayLen? = some 3 := by
+  simp [VALUE.checkType, VALUE.valueType, VALUE.rarrayLen?]
+
+/-- A failed `Check_Type` stays a type error instead of exposing a payload. -/
+example : VALUE.qNil.checkType .string = none := by
+  simp [VALUE.checkType, VALUE.valueType]
+
+/-- Freezing sets the bit once and preserves the tag. -/
+example :
+    let arr : VALUE := VALUE.heap (HeapObject.array
+      { basic := { klass := "Array", shapeId := 1, frozen := false }, length := 3, capacity := 4 })
+    arr.freeze.freeze = arr.freeze ∧ arr.freeze.valueType = .array :=
+  let arr : VALUE := VALUE.heap (HeapObject.array
+    { basic := { klass := "Array", shapeId := 1, frozen := false }, length := 3, capacity := 4 })
+  ⟨VALUE.freeze_idempotent arr, by rw [VALUE.freeze_type]; rfl⟩
+
+/-- Reshaping keeps the class identity. -/
+example :
+    let arr : VALUE := VALUE.heap (HeapObject.string
+      { basic := { klass := "String", shapeId := 1, frozen := false }, length := 2, capacity := 2 })
+    (arr.reshape 9).heapKlass? = some "String" := rfl
+
+/-- A heap value refines the nominal contract of its class. -/
+example (o : HeapObject) : Refines (VALUE.heap o).toLowTy (.nominal o.klass []) :=
+  heap_refines_nominal o
+
+/-- A concrete live heap satisfies the shape-table hypothesis. -/
+example : HeapInvariant
+    { shapes := [(1, "Array")]
+      objects := [HeapObject.array
+        { basic := { klass := "Array", shapeId := 1, frozen := false }, length := 3, capacity := 4 }] } := by
+  constructor
+  intro obj hmem
+  simp at hmem
+  rcases hmem with rfl
+  simp [HeapObject.shapeId, HeapObject.klass, HeapObject.basic]
+
+/-- A live-set filter preserves the shape-table hypothesis. -/
+example (h : Tartan.CRuby.Heap) (keep : HeapObject → Bool) (hinv : HeapInvariant h) :
+    HeapInvariant (Tartan.CRuby.Heap.liveSubset h keep) :=
+  Tartan.CRuby.Heap.liveSubset_preserves_invariant h keep hinv
+
+/-- Freezing every live object preserves the shape-table hypothesis. -/
+example (h : Tartan.CRuby.Heap) (hinv : HeapInvariant h) :
+    HeapInvariant (Tartan.CRuby.Heap.freeze h) :=
+  Tartan.CRuby.Heap.freeze_preserves_invariant h hinv
+
+end CRubyValueModel
+
