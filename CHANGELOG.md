@@ -17,14 +17,20 @@ with a `Top` goal as a cutoff rather than a proof.
   check instead of growing until the machine swaps.
 - `scripts/bootstrap_lean.sh` installs elan and the pinned Lean toolchain, with `--check` and `--offline` modes for
   machines that must not download anything.
+- The documentation now names the translation boundary behind every verdict: `proven` is a claim about the canonical IR
+  under the recorded premises, and the frontend, translator and emitter are part of the trusted base.
+- `scripts/check_docs.sh` runs the CLI examples marked `docs-check` in `README.md`, and CI calls it after building the
+  binary so a documented command cannot rot silently.
+- `CERTIFICATES.md` states that `cert_id` is a content hash, not a signature, and that provenance needs a trusted channel.
 
 ### Changed
 
-- `THREAT-MODEL.md` records the memory cap and its macOS gap, and lists the pinned dependencies that decide a verdict:
-  `shard.lock`, the Batteries commit and Lean toolchain, the prism version, the CRuby fixture release and the CI
+- `THREAT-MODEL.md` records the memory cap, the trusted translation boundary, and the pinned dependencies that decide a
+  verdict: `shard.lock`, the Batteries commit and Lean toolchain, the prism version, the CRuby fixture release and the CI
   clang version.
 - The proof cache and certificate store set their root and entry directories to mode `0700`, so another local user
   cannot read stored verdicts or bundles by default.
+- The README describes declaration input as a JSON document rather than direct RBS or Sorbet parsing.
 
 ## [Unreleased]
 

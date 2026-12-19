@@ -17,6 +17,7 @@ See GitHub Releases for the current scope and release notes.
 * [TARTAN](#tartan)
     * [Architecture](#architecture)
         * [Proof selection](#proof-selection)
+        * [What a proof covers](#what-a-proof-covers)
     * [Requirements](#requirements)
     * [Build](#build)
     * [Commands](#commands)
@@ -204,6 +205,15 @@ flowchart TD
 
 Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mmd). Regenerate with `bash assets/diagrams/render.sh`.
 
+### What a proof covers
+
+The theorem is about the canonical IR, not about the source file at runtime. `proven` means the obligation holds for the
+translated method under the listed premises. The frontend, the AST-to-IR translator, the canonical serializer and the
+Lean emitter are part of the trusted base: the kernel checks that the proof matches the statement, not that the
+statement matches the Ruby or Crystal source. A translator defect can therefore weaken or misdescribe a theorem while
+Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and core
+digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md).
+
 ## Requirements
 
 - Crystal 1.22.3 or newer
@@ -316,12 +326,16 @@ method source span, and every error carries the branch trace of the walked IR. U
 payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints one block
 per method, json mode one object per line, and sarif one log with every method and cutoff of the run.
 
-The report carries a four-valued verdict. `proven` means every obligation holds with nothing assumed, `conditional`
-means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff` means the check could not
-run. A `refuted` verdict is reserved for an obligation TARTAN can show to be false, which today means two different
-primitive types, since no `Tartan.Subtype` rule relates them. Any other Lean failure is a limit of the run, reported as
-`tartan.search_limit_exceeded` with exit code `2`, because the proof rule, a premise or the toolchain fell short rather
-than the code being wrong.
+`--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md). It does not parse
+`.rbs` or `.rbi` files directly; produce the document with the RBS or Sorbet tooling you already use.
+
+The report carries a four-valued verdict. `proven` means every obligation in the translated IR holds with nothing
+assumed, `conditional` means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff`
+means the check could not run. `proven` is not a claim that the source method is free of runtime bugs: the translation
+boundary above and the premises are part of every verdict. A `refuted` verdict is reserved for an obligation TARTAN can
+show to be false, which today means two different primitive types, since no `Tartan.Subtype` rule relates them. Any
+other Lean failure is a limit of the run, reported as `tartan.search_limit_exceeded` with exit code `2`, because the
+proof rule, a premise or the toolchain fell short rather than the code being wrong.
 
 A premise is a call the frontend could not resolve: instead of a silent `Top` the emitted theorem takes it as a `Prop`
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
@@ -715,16 +729,26 @@ crystal spec
 cd lean && lake build && lake lint
 ```
 
+The commands below are checked by `scripts/check_docs.sh`; CI runs it after the binary is built, so a documented
+command that stops working fails the build.
+
+<!-- docs-check:start -->
+```shell
+./bin/tartan --version
+./bin/tartan ir samples/crystal/demo.cr --format json
+./bin/tartan ir samples/crystal/demo.cr --format text
+./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
+```
+<!-- docs-check:end -->
+
 ## CI and releases
 
 GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies
 the Lean project. The `ci` job is the required status check on release branches.
 On `master`, both `check` and `ci` are required.
 
-macOS runs as a separate job for release branches (`vX.Y.Z`), `master` and
-`system/*`. It is not part of `ci` and it is allowed to fail, so a slow or red
-macOS run is reported but never blocks a merge. `workflow_dispatch` takes a
-`macos` input to force it on any ref.
+macOS runs only when a `workflow_dispatch` run sets its `macos` input to true. It is not part of `ci` and it is allowed
+to fail, so a slow or red macOS run is reported but never blocks a merge on its own.
 
 Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
 binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
