@@ -25,6 +25,21 @@ module Tartan
       # parseable.
       LEAN_ENV = {"LANG" => "C", "LC_ALL" => "C"}
 
+      # Lean has its own `--memory` option, in megabytes, which works on every
+      # platform and does not depend on an address-space rlimit.
+      DEFAULT_MEMORY_MB = 4096
+      MEMORY_ENV        = "TARTAN_LEAN_MEMORY_MB"
+
+      # nil means the user disabled the cap.
+      def memory_limit_mb : Int32?
+        raw = ENV[MEMORY_ENV]?
+        return DEFAULT_MEMORY_MB unless raw
+        value = raw.to_i?
+        return DEFAULT_MEMORY_MB unless value
+        return if value == 0
+        value > 0 ? value : DEFAULT_MEMORY_MB
+      end
+
       def run(lake : String, path : String, chdir : String, timeout : Time::Span? = nil) : LeanResult
         stdout_path = File.tempname("tartan-lean-out")
         stderr_path = File.tempname("tartan-lean-err")
@@ -45,12 +60,21 @@ module Tartan
       ) : Process::Status
         stdout_io = File.open(stdout_path, "w")
         stderr_io = File.open(stderr_path, "w")
+        executable, arguments = command_for(lake, path)
         begin
-          wait(Process.new(lake, ["env", "lean", path], output: stdout_io, error: stderr_io, chdir: chdir, clear_env: true, env: lean_env), timeout)
+          wait(Process.new(executable, arguments, output: stdout_io, error: stderr_io, chdir: chdir, clear_env: true, env: lean_env), timeout)
         ensure
           stdout_io.close
           stderr_io.close
         end
+      end
+
+      private def command_for(lake : String, path : String) : Tuple(String, Array(String))
+        arguments = ["env", "lean"]
+        limit = memory_limit_mb
+        arguments << "--memory=#{limit}" if limit
+        arguments << path
+        {lake, arguments}
       end
 
       private def lean_env : Hash(String, String)

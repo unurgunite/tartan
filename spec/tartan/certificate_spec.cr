@@ -180,6 +180,8 @@ describe "Tartan::Certificate" do
 
         path.should eq(File.join(dir, bundle.cert_id))
         Dir.children(path).sort!.should eq(%w[Module.lean ir.json manifest.json])
+        File.info(path).permissions.value.should eq(0o700)
+        File.info(dir).permissions.value.should eq(0o700)
       end
     end
 
