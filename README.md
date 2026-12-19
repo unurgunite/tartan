@@ -214,9 +214,12 @@ Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mm
 The release binary does not bundle Lean. `tartan doctor` reports `missing` and `tartan verify` reports a
 `tartan.toolchain_error` diagnostic with exit code `2` when Lean or Lake is absent.
 
-On Linux the Lean compiler runs with an address-space cap of 4096 MiB through `prlimit`. Set
-`TARTAN_LEAN_MEMORY_MB` to a positive number of mebibytes to change the cap, or to `0` to disable it. macOS has no
-`prlimit`, so a run there is bounded by its wall-clock deadline and the operating system.
+`scripts/bootstrap_lean.sh` installs elan and the toolchain pinned in `lean/lean-toolchain`. Pass `--check` to verify a
+machine without downloading anything, or `--offline` to fail instead of reaching the network. The script does not run
+`lake build`; that stays an explicit step.
+
+On every platform the Lean compiler runs with `--memory=4096`, which Lean enforces itself. Set
+`TARTAN_LEAN_MEMORY_MB` to a positive number of megabytes to change the cap, or to `0` to disable it.
 
 ## Changelog
 

@@ -23,10 +23,10 @@ it limits, and what remains out of scope.
 
 - Every `lake env lean` run has a wall-clock deadline (`LeanRunner.run` and
   `--timeout`). A run that passes it is killed.
-- On platforms with `prlimit` (Linux), the compiler address space is capped at
-  4096 MiB (`TARTAN_LEAN_MEMORY_MB`). Set it to `0` to disable the cap, or to a
-  positive number of mebibytes to change it. The cap is applied before Lean
-  starts, so a runaway proof is stopped before the machine swaps.
+- On every platform, Lean gets `--memory=4096` so a runaway proof is bounded in
+  megabytes (`TARTAN_LEAN_MEMORY_MB`). Set it to `0` to disable the cap, or to
+  a positive number to change it. Lean enforces the limit itself, so it does not
+  depend on an address-space rlimit.
 - The compiler process gets a minimal environment: `PATH`, `HOME`, `TMPDIR`,
   `ELAN_HOME` and a fixed `C` locale, with everything else cleared. Tokens,
   proxies and `TARTAN_*` overrides from the daemon's environment do not reach
@@ -44,9 +44,10 @@ it limits, and what remains out of scope.
 
 ## Out of scope / known gaps
 
-- There is no memory limit on the Lean process on macOS, where `prlimit` is
-  absent: a runaway proof is bounded by wall time and the operating system,
-  not by an RSS cap. Linux runs use the cap described above.
+- The Lean process has a memory cap, but the cap is Lean's own accounting, not
+  an OS kill: Lean exits with an error when it reaches the limit, and the
+  daemon reports that as a cutoff. A process that ignores Lean's limit is
+  bounded only by wall time and the operating system.
 - The Lean runner does not isolate the process from the filesystem or the
   network: generated code is Lean source plus the core library, and a proof
   judged by TARTAN is expected to be untrusted only in the sense that the

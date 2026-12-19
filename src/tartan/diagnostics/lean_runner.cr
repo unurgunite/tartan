@@ -25,13 +25,12 @@ module Tartan
       # parseable.
       LEAN_ENV = {"LANG" => "C", "LC_ALL" => "C"}
 
-      # Lean is a C++ process with a large heap.  The address-space cap is
-      # applied through `prlimit` where the platform provides it, and the
-      # limit is measured in mebibytes so it reads the same on every OS.
+      # Lean has its own `--memory` option, in megabytes, which works on every
+      # platform and does not depend on an address-space rlimit.
       DEFAULT_MEMORY_MB = 4096
       MEMORY_ENV        = "TARTAN_LEAN_MEMORY_MB"
 
-      # nil means the platform or the user disabled the cap.
+      # nil means the user disabled the cap.
       def memory_limit_mb : Int32?
         raw = ENV[MEMORY_ENV]?
         return DEFAULT_MEMORY_MB unless raw
@@ -71,12 +70,11 @@ module Tartan
       end
 
       private def command_for(lake : String, path : String) : Tuple(String, Array(String))
-        arguments = ["env", "lean", path]
+        arguments = ["env", "lean"]
         limit = memory_limit_mb
-        return {lake, arguments} unless limit
-        prlimit = Process.find_executable("prlimit")
-        return {lake, arguments} unless prlimit
-        {prlimit, ["--as=#{limit.to_i64 * 1024 * 1024}", "--", lake] + arguments}
+        arguments << "--memory=#{limit}" if limit
+        arguments << path
+        {lake, arguments}
       end
 
       private def lean_env : Hash(String, String)

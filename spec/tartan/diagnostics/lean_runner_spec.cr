@@ -59,42 +59,17 @@ describe Tartan::Diagnostics::LeanRunner do
     end
   end
 
-  it "caps the compiler address space when prlimit is on PATH" do
-    with_fake_lake("#!/bin/sh\necho lean\n") do |lake|
-      with_fake_prlimit do |log|
-        ENV["TARTAN_LEAN_MEMORY_MB"] = "256"
-        begin
-          result = Tartan::Diagnostics::LeanRunner.run(lake, "Module.lean", Dir.tempdir, 5.seconds)
+  it "passes the memory cap to Lean and omits it when disabled" do
+    with_fake_lake("#!/bin/sh\nprintf '%s\\n' \"$@\"\n") do |lake|
+      ENV["TARTAN_LEAN_MEMORY_MB"] = "256"
+      result = Tartan::Diagnostics::LeanRunner.run(lake, "Module.lean", Dir.tempdir, 5.seconds)
+      result.output.lines.should eq(["env", "lean", "--memory=256", "Module.lean"])
 
-          result.success?.should be_true
-          result.output.should contain("lean")
-          File.read(log).should contain("--as=268435456")
-          File.read(log).should contain("--\n#{lake}\nenv\nlean\nModule.lean")
-        ensure
-          ENV.delete("TARTAN_LEAN_MEMORY_MB")
-        end
-      end
+      ENV["TARTAN_LEAN_MEMORY_MB"] = "0"
+      result = Tartan::Diagnostics::LeanRunner.run(lake, "Module.lean", Dir.tempdir, 5.seconds)
+      result.output.lines.should eq(["env", "lean", "Module.lean"])
+    ensure
+      ENV.delete("TARTAN_LEAN_MEMORY_MB")
     end
   end
-end
-
-private def with_fake_prlimit(&)
-  dir = File.join(Dir.tempdir, "tartan-prlimit-#{Process.pid}-#{Random.rand(1_000_000)}")
-  path = File.join(dir, "prlimit")
-  log = File.join(dir, "args")
-  Dir.mkdir(dir)
-  File.write(path, "#!/bin/sh\nprintf '%s\\n' \"$@\" > #{log}\nwhile [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n")
-  File.chmod(path, 0o755)
-  previous = ENV["PATH"]?
-  ENV["PATH"] = "#{dir}:#{previous}"
-  yield log
-ensure
-  if previous
-    ENV["PATH"] = previous
-  else
-    ENV.delete("PATH")
-  end
-  File.delete(path) if path && File.exists?(path)
-  File.delete(log) if log && File.exists?(log)
-  Dir.delete(dir) if dir && Dir.exists?(dir)
 end
