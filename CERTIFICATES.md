@@ -16,6 +16,9 @@ A bundle is a directory named by its `cert_id` with exactly three files:
 
 The manifest holds no payload, so it stays small enough to read in a review. The payload lives beside it.
 
+The `cert_id` is a content hash, not a signature. It proves that the bundle is internally consistent and reproducible;
+it does not identify who produced it. Publish the id through a channel you already trust when provenance matters.
+
 ## Writing a bundle
 
 ```shell
