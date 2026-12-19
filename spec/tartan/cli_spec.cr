@@ -114,7 +114,7 @@ describe Tartan::CLI do
   end
 
   it "prints help for every command" do
-    %w[verify ir coverage corpus cert premises lean server cache c-audit doctor].each do |command|
+    %w[verify ir coverage corpus cert premises lean server cache c-audit zjit-audit doctor].each do |command|
       output = IO::Memory.new
       error = IO::Memory.new
       code = Tartan::CLI.run([command, "--help"], output, error)

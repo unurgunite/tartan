@@ -8,6 +8,42 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.2.2] — 2026-12-19
+
+This release adds the first ZJIT frontend: an audit of the HIR dump printed by Ruby 4.0's ZJIT, plus a Lean model and
+theorem for the straight-line instruction subset the audit reasons about.
+
+### Added
+
+- A ZJIT HIR parser and audit (`tartan zjit-audit`) reads Ruby 4.0.3 `--zjit-dump-hir` dumps into functions, blocks
+  and typed instructions, and reports type-rule mismatches as bug candidates with source locations and repro commands.
+  The specs build their dump in memory, so no captured dump is checked in.
+- `Tartan.ZJIT` models a straight-line HIR subset and proves `step_sound` and `program_sound` without `sorry` or custom
+  axioms; `ZJIT.md` and ADR 0010 record the instruction rules, limits and candidate triage.
+- `tartan zjit-audit` accepts `--format text|json`, exits 0 when no candidate is found, 1 when at least one candidate
+  is reported and 2 for parse or option errors, and the command list in `tartan --help` includes it.
+
+### Changed
+
+- The CLI routes `c-audit` and `zjit-audit` through one audit entry point and keeps the existing error handling for
+  unknown options, missing values and empty input paths.
+
+### Limitations
+
+- A candidate is triage material for a repro, not a proof that ZJIT is wrong. The Lean theorems cover only the modelled
+  straight-line subset, not the whole optimizer.
+- The model excludes control-flow merges beyond a single straight-line list, block-call edges, object-shape guards,
+  patch-point invalidation, side-exit snapshots and code generation.
+- The parser reads the Ruby 4.0.3 text dump format, so a format change in a later Ruby release needs a parser update.
+- CI parses synthetic dumps but does not run a real ZJIT dump, because ZJIT is not present in the Linux Ruby builds used
+  by the workflow.
+
+### Measured
+
+`crystal spec` reports 557 examples with 0 failures, `./bin/ameba` 114 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.1]`. `lake build` completes 71 jobs,
+`lake lint` passes, and `#print axioms` reports only `propext` and `Quot.sound` for the two ZJIT theorems.
+
 ## [0.2.1] — 2026-12-19
 
 This release adds the first CRuby C frontend: an audit of the type guards CRuby
