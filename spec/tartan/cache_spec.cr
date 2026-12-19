@@ -102,6 +102,7 @@ describe Tartan::Cache do
         cached.diagnostics.map(&.code).should eq(["lean.error"])
         cached.diagnostics.first.file.should eq("a.rb")
         cached.hypotheses.map(&.lean_prop).should eq(["Tartan.CallTyping \"helper\" (Tartan.Ty.intTy)"])
+        File.info(File.dirname(File.join(Tartan::Cache.dir, key[0, 2], "#{key}.json"))).permissions.value.should eq(0o700)
       end
     end
   end

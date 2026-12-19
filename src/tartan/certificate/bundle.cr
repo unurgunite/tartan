@@ -46,6 +46,8 @@ module Tartan
       def write(bundle : Bundle, root : String = default_root) : String
         dir = File.join(root, bundle.cert_id)
         Dir.mkdir_p(dir)
+        File.chmod(root, File::Permissions.new(0o700))
+        File.chmod(dir, File::Permissions.new(0o700))
         bundle.files.each { |name, content| File.write(File.join(dir, name), content) }
         dir
       end
