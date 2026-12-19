@@ -99,7 +99,27 @@ describe Tartan::CLI do
     payload = JSON.parse(output.to_s)
     payload["version"].as_i.should eq(1)
     payload["tools"].as_a.map(&.["name"].as_s).should eq(["lean", "lake", "elan", "cc", "clang", "prism"])
+    payload["tools"].as_a.map(&.["required"].as_bool).should eq([true, true, true, true, false, true])
     payload["ok"].as_bool.should eq(code == 0)
+  end
+
+  it "treats build tools as optional outside a source checkout" do
+    dir = File.join(Dir.tempdir, "tartan-doctor-#{Process.pid}")
+    Dir.mkdir_p(dir)
+    File.write(File.join(dir, "lean-toolchain"), "leanprover/lean4:v4.36.0\n")
+    begin
+      Dir.cd(dir) do
+        output = IO::Memory.new
+        code = Tartan::CLI.run(["doctor", "--format", "json"], output, IO::Memory.new)
+        payload = JSON.parse(output.to_s)
+
+        payload["tools"].as_a.map(&.["required"].as_bool).should eq([true, true, true, false, false, false])
+        payload["ok"].as_bool.should eq(code == 0)
+      end
+    ensure
+      File.delete(File.join(dir, "lean-toolchain"))
+      Dir.delete(dir)
+    end
   end
 
   it "prints doctor help and refuses an unknown format" do

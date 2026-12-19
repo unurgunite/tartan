@@ -342,15 +342,16 @@ module Tartan
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
-      Check that the local toolchain (Crystal, Lean, lake, elan, a C compiler,
-      clang, the pinned prism cache) is complete.
+      Check that the runtime toolchain (Lean, lake, elan) is complete. In a
+      TARTAN source checkout the C compiler, clang and the pinned prism cache
+      are required too; a released binary reports them as optional.
 
       Options:
         --format FORMAT  text or json (default: text)
         -h, --help       Show this help
 
-      Exit codes: 0 every tool was found, 2 a tool is missing or an option is
-      invalid.
+      Exit codes: 0 every required tool was found, 2 a required tool is missing
+      or an option is invalid.
       TEXT
 
     def self.run(argv : Array(String), output : IO = STDOUT, error : IO = STDERR, input : IO = STDIN) : Int32
@@ -1952,7 +1953,7 @@ module Tartan
       return EXIT_ERROR unless format
       executable = Process.executable_path || "unknown"
       tools = doctor_tools
-      ok = tools.all? { |(_, path, _)| path }
+      ok = tools.all? { |(_, path, _, required)| path || !required }
       if format == "json"
         output.puts doctor_json(executable, tools, ok)
       else
@@ -1985,19 +1986,27 @@ module Tartan
     PRISM_VERSION = "2.2.0"
     COMPILERS     = %w[cc clang gcc]
 
-    private def self.doctor_tools : Array(Tuple(String, String?, String?))
-      tools = [] of Tuple(String, String?, String?)
+    # doctor runs from an installed binary as well as from a checkout.  A
+    # released binary links prism statically and already contains the Crystal
+    # code, so only a checkout needs the build tools.
+    private def self.source_checkout? : Bool
+      File.exists?("shard.yml") && File.exists?("src/tartan/main.cr")
+    end
+
+    private def self.doctor_tools : Array(Tuple(String, String?, String?, Bool))
+      tools = [] of Tuple(String, String?, String?, Bool)
+      checkout = source_checkout?
       {"lean", "lake", "elan"}.each do |tool|
         path = Process.find_executable(tool)
-        tools << {tool, path, path ? tool_version(path) : nil}
+        tools << {tool, path, path ? tool_version(path) : nil, true}
       end
       compiler = COMPILERS.compact_map { |name| Process.find_executable(name) }.first?
-      tools << {"cc", compiler, compiler ? tool_version(compiler) : nil}
+      tools << {"cc", compiler, compiler ? tool_version(compiler) : nil, checkout}
       clang_name = ENV["TARTAN_CLANG"]? || "clang"
       clang = Process.find_executable(clang_name)
-      tools << {"clang", clang, clang ? tool_version(clang) : nil}
+      tools << {"clang", clang, clang ? tool_version(clang) : nil, false}
       prism = prism_archive
-      tools << {"prism", prism, prism ? PRISM_VERSION : nil}
+      tools << {"prism", prism, prism ? PRISM_VERSION : nil, checkout}
       tools
     end
 
@@ -2012,17 +2021,19 @@ module Tartan
 
     private def self.print_doctor(
       executable : String,
-      tools : Array(Tuple(String, String?, String?)),
+      tools : Array(Tuple(String, String?, String?, Bool)),
       ok : Bool,
       output : IO,
     ) : Nil
       output.puts "TARTAN doctor"
       output.puts "  crystal #{Crystal::VERSION} (#{executable})"
-      tools.each do |(tool, path, version)|
+      tools.each do |(tool, path, version, required)|
         if path
           output.puts "  #{tool.ljust(7)} #{version} (#{path})"
-        else
+        elsif required
           output.puts "  #{tool.ljust(7)} missing"
+        else
+          output.puts "  #{tool.ljust(7)} missing (optional)"
         end
       end
       output.puts(ok ? "Toolchain OK." : "Toolchain incomplete.")
@@ -2030,7 +2041,7 @@ module Tartan
 
     private def self.doctor_json(
       executable : String,
-      tools : Array(Tuple(String, String?, String?)),
+      tools : Array(Tuple(String, String?, String?, Bool)),
       ok : Bool,
     ) : String
       JSON.build do |json|
@@ -2046,12 +2057,13 @@ module Tartan
       end
     end
 
-    private def self.write_doctor_tool(json : JSON::Builder, tool : Tuple(String, String?, String?)) : Nil
-      name, path, version = tool
+    private def self.write_doctor_tool(json : JSON::Builder, tool : Tuple(String, String?, String?, Bool)) : Nil
+      name, path, version, required = tool
       json.object do
         json.field "name", name
         json.field "version", version
         json.field "path", path
+        json.field "required", required
       end
     end
 
