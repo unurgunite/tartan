@@ -26,6 +26,14 @@ with a `Top` goal as a cutoff rather than a proof.
 - The proof cache and certificate store set their root and entry directories to mode `0700`, so another local user
   cannot read stored verdicts or bundles by default.
 
+## [Unreleased]
+
+### Changed
+
+- `tartan doctor` requires the C compiler and the pinned prism cache only in a source checkout. A released binary
+  links prism statically and reports those tools as optional, so a clean machine with Lean and lake passes without a
+  Crystal build environment. Clang is optional outside a checkout and the C audit reports its own error when it is absent.
+
 ## [0.2.2] — 2026-12-19
 
 This release adds the first ZJIT frontend: an audit of the HIR dump printed by Ruby 4.0's ZJIT, plus a Lean model and
