@@ -8,6 +8,20 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- The Lean compiler runs with a 4096 MiB address-space cap through `prlimit` on Linux. `TARTAN_LEAN_MEMORY_MB`
+  changes the cap and `0` disables it; the default is applied before Lean starts, so a runaway proof cannot grow
+  without bound on that platform.
+
+### Changed
+
+- `THREAT-MODEL.md` records the memory cap and its macOS gap, and lists the pinned dependencies that decide a verdict:
+  `shard.lock`, the Batteries commit and Lean toolchain, the prism version, the CRuby fixture release and the CI
+  clang version.
+
 ## [0.2.2] — 2026-12-19
 
 This release adds the first ZJIT frontend: an audit of the HIR dump printed by Ruby 4.0's ZJIT, plus a Lean model and

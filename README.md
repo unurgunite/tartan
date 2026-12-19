@@ -214,6 +214,10 @@ Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mm
 The release binary does not bundle Lean. `tartan doctor` reports `missing` and `tartan verify` reports a
 `tartan.toolchain_error` diagnostic with exit code `2` when Lean or Lake is absent.
 
+On Linux the Lean compiler runs with an address-space cap of 4096 MiB through `prlimit`. Set
+`TARTAN_LEAN_MEMORY_MB` to a positive number of mebibytes to change the cap, or to `0` to disable it. macOS has no
+`prlimit`, so a run there is bounded by its wall-clock deadline and the operating system.
+
 ## Changelog
 
 `CHANGELOG.md` records what each release added, changed and still refuses.
