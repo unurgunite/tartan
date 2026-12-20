@@ -27,6 +27,7 @@ module Tartan
       def check : Bool
         stored = read_manifest
         return false unless stored
+        verify_judgment(stored)
         verify_id(stored)
         verify_digest(stored)
         verify_freshness(stored)
@@ -63,6 +64,14 @@ module Tartan
           @problems << "cannot parse #{Bundle::MANIFEST}: #{ex.message}"
           nil
         end
+      end
+
+      # A manifest is untrusted input, so its judgment name must be one the
+      # checker knows.  `typing_contract` is the current judgment for the pure
+      # IR bridge; `refinement` is reserved for a later certificate mode.
+      private def verify_judgment(stored : StoredManifest) : Nil
+        return if Manifest::JUDGMENTS.includes?(stored.judgment)
+        @problems << "unknown judgment #{stored.judgment.inspect}"
       end
 
       private def verify_id(stored : StoredManifest) : Nil

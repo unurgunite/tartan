@@ -104,7 +104,8 @@ describe "Tartan::Certificate" do
     end
 
     it "writes the manifest fields in a fixed order with the premise list" do
-      json = cert_bundle(verdict: Tartan::Diagnostics::Verdict::Conditional, hypotheses: [cert_hypothesis]).manifest.to_json
+      bundle = cert_bundle(verdict: Tartan::Diagnostics::Verdict::Conditional, hypotheses: [cert_hypothesis])
+      json = bundle.manifest.to_json
 
       json.should start_with(%({"schema_version":1,"cert_id":))
       json.should contain(%("verdict":"conditional"))
@@ -112,6 +113,7 @@ describe "Tartan::Certificate" do
       json.should contain(%("discharged":false))
       json.should contain(%("theorem_name":"Tartan.Generated.counter_sound"))
       json.should contain(%("lean_file":"Module.lean"))
+      bundle.lean.should contain("def counter_expr : Tartan.Expr :=")
     end
 
     it "records the source location but keeps the id across a move" do
@@ -259,6 +261,18 @@ describe "Tartan::Certificate" do
 
         checker.check.should be_false
         checker.problems.should contain("emitter no longer reproduces the stored module")
+      end
+    end
+
+    it "rejects an unknown judgment name" do
+      with_cert_dir do |root|
+        dir = Tartan::Certificate::Store.write(cert_bundle, root)
+        path = File.join(dir, "manifest.json")
+        File.write(path, File.read(path).sub(%("judgment":"typing_contract"), %("judgment":"made_up")))
+        checker = Tartan::Certificate::Checker.new(dir, nil)
+
+        checker.check.should be_false
+        checker.problems.should contain(%(unknown judgment "made_up"))
       end
     end
 
@@ -499,6 +513,8 @@ describe "tartan cert" do
       %w[manifest.json ir.json Module.lean].each do |name|
         File.exists?(File.join(bundle, name)).should be_true
       end
+      JSON.parse(File.read(File.join(bundle, "manifest.json")))["judgment"].as_s.should eq("typing_contract")
+      File.read(File.join(bundle, "Module.lean")).should contain("def wrong_expr : Tartan.Expr :=")
 
       check_code, check_output, _check_error = run_cert_cli(["--check", bundle])
 
