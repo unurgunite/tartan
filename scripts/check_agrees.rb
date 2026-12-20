@@ -1,0 +1,160 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Reports how many proven methods land in the pure IR fragment and re-checks
+# every emitted <method>_agrees theorem through `tartan cert --check`.
+
+require 'json'
+require 'open3'
+require 'tmpdir'
+
+ROOT = File.expand_path('..', __dir__)
+BINARY = File.expand_path(ENV.fetch('TARTAN_BIN', 'bin/tartan'), ROOT)
+
+def pure_body?(expr)
+  return false unless expr.is_a?(Hash)
+
+  case expr['kind']
+  when 'literal', 'var'
+    true
+  when 'return'
+    pure_body?(expr['value'])
+  when 'seq'
+    pure_sequence?(expr['exprs'])
+  when 'branch'
+    pure_branch?(expr)
+  else
+    false
+  end
+end
+
+def pure_sequence?(exprs)
+  return false unless exprs.is_a?(Array) && !exprs.empty?
+  return pure_body?(exprs.first) if exprs.size == 1
+
+  first = exprs.first
+  first.is_a?(Hash) && first['kind'] == 'assign' && pure_body?(first['value']) &&
+    pure_body?('kind' => 'seq', 'exprs' => exprs.drop(1))
+end
+
+def pure_branch?(expr)
+  subject = expr['subject']
+  expr['predicate'] == 'truthy' && subject.is_a?(Hash) &&
+    subject.dig('static_type', 'kind') == 'bool' &&
+    pure_body?(subject) && pure_body?(expr['then']) && pure_body?(expr['else'])
+end
+
+def symbol_for(method)
+  owner = method['owner']
+  name = method['name']
+  return name if owner.nil? || owner.empty?
+
+  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
+end
+
+def expand_paths(args)
+  paths = []
+  args.each do |arg|
+    full = File.expand_path(arg, ROOT)
+    unless File.exist?(full)
+      warn "check_agrees: no such path: #{arg}"
+      exit 2
+    end
+    if File.directory?(full)
+      paths.concat(Dir.glob(File.join(full, '**', '*.{rb,cr}')).select { |path| File.file?(path) }.sort)
+    else
+      paths << full
+    end
+  end
+  paths.uniq
+end
+
+def run_tartan(*args)
+  Open3.capture3(BINARY, *args, chdir: ROOT)
+end
+
+def check_method(method, counters)
+  Dir.mktmpdir('tartan-agrees') do |dir|
+    method_path = File.join(dir, 'method.json')
+    File.write(method_path, JSON.generate(method))
+    out, err, status = run_tartan('cert', method_path, '--cert-dir', dir)
+    unless status.success?
+      if out.include?('verdict     cutoff') || out.include?('verdict     refuted')
+        counters[:skipped] += 1
+      else
+        counters[:failures] += 1
+        warn "check_agrees: cert failed for #{symbol_for(method)}: #{(err.empty? ? out : err).strip}"
+      end
+      return
+    end
+
+    bundles = Dir.glob(File.join(dir, '*')).select { |path| File.directory?(path) }
+    if bundles.size != 1
+      counters[:failures] += 1
+      warn "check_agrees: expected one certificate bundle for #{symbol_for(method)}, found #{bundles.size}"
+      return
+    end
+
+    bundle = bundles.first
+    manifest = JSON.parse(File.read(File.join(bundle, 'manifest.json')))
+    if manifest['verdict'] != 'proven'
+      counters[:skipped] += 1
+      return
+    end
+
+    counters[:proven] += 1
+    unless File.binread(File.join(bundle, 'Module.lean')).include?('_agrees')
+      counters[:failures] += 1
+      warn "check_agrees: proven pure method #{symbol_for(method)} has no _agrees theorem"
+      return
+    end
+
+    counters[:agrees] += 1
+    check_out, check_err, check_status = run_tartan('cert', '--check', bundle)
+    if check_status.success?
+      counters[:checked] += 1
+    else
+      counters[:failures] += 1
+      warn "check_agrees: cert --check failed for #{symbol_for(method)}: #{(check_err.empty? ? check_out : check_err).strip}"
+    end
+  end
+end
+
+def audit_file(path, counters)
+  out, err, = run_tartan('ir', path, '--format', 'json')
+  if out.strip.empty?
+    counters[:failures] += 1
+    warn "check_agrees: could not translate #{path}: #{err.strip}"
+    return
+  end
+
+  methods = JSON.parse(out)
+  methods.each do |method|
+    next unless pure_body?(method['body'])
+
+    counters[:pure] += 1
+    check_method(method, counters)
+  end
+rescue JSON::ParserError => e
+  counters[:failures] += 1
+  warn "check_agrees: invalid IR JSON for #{path}: #{e.message}"
+end
+
+unless File.executable?(BINARY)
+  warn "check_agrees: tartan binary not found: #{BINARY}"
+  exit 2
+end
+
+args = ARGV.empty? ? ['src'] : ARGV
+files = expand_paths(args)
+if files.empty?
+  warn 'check_agrees: no Ruby or Crystal files found'
+  exit 2
+end
+
+counters = Hash.new(0)
+files.each { |path| audit_file(path, counters) }
+puts "check_agrees: files=#{files.size} pure=#{counters[:pure]} proven=#{counters[:proven]} " \
+     "agrees=#{counters[:agrees]} checked=#{counters[:checked]} skipped=#{counters[:skipped]} " \
+     "failures=#{counters[:failures]}"
+exit(counters[:failures].zero? ? 0 : 1)
