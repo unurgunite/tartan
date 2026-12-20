@@ -8,7 +8,9 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.4] — 2026-12-20
+
+This release bounds resource use, converts RBS and Sorbet signatures into declarations, adds a source-to-IR fidelity harness and publishes a triage pass over real C and ZJIT inputs.
 
 ### Added
 
@@ -34,6 +36,21 @@ with a `Top` goal as a cutoff rather than a proof.
   1.8.3 C extensions, and two locally generated ZJIT HIR dumps. `c-audit` now recognizes the uppercase inline
   accessors and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`),
   and `spec/fixtures/cruby_c/inline_accessors.c` pins that pattern.
+
+### Limitations
+
+- Size limits and declaration validation reject structurally invalid input; contract accuracy remains the caller's
+  responsibility.
+- The declaration converter supports a subset of RBS and Sorbet and reports overloads, block types and intersections as
+  diagnostics rather than widening them to `untyped`.
+- The fidelity harness checks selected source shapes against hand-written outlines; it does not prove the translator.
+- The C and ZJIT audits remain triage tools over narrow subsets, with false positives where constructors, caller
+  dispatch or class checks establish a type.
+
+### Measured
+
+`crystal spec` reports 593 examples with 0 failures, `./bin/ameba` 127 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.3]`.
 
 ## [0.2.3] — 2026-12-20
 
