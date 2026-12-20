@@ -175,8 +175,8 @@ flowchart TB
     Runner -.-> Emitter
     Runner -.-> Server
     Server -.-> Serializer
-    classDef planned fill: #f6f6f6, stroke: #999, stroke-dasharray: 4 3, color: #555
-class RBS, CFE, YJIT, ZJIT, Runner, Server planned
+    classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
+    class RBS,CFE,YJIT,ZJIT,Runner,Server planned
 ```
 
 Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly;
