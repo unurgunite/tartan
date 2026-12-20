@@ -19,7 +19,8 @@ with a `Top` goal as a cutoff rather than a proof.
 - `scripts/yjit_fixtures.rb` runs every `corpus/jit` fixture under YARV and YJIT, requires a matching
   `fixture_<stem>` theorem in `lean/Tartan/Tests/YjitFixtures.lean`, checks that YJIT compiled the program, and reports
   any YARV/YJIT fingerprint difference as a candidate with a repro. The jit-diff CI job runs it after the engine
-  comparison.
+  comparison and checks Ruby 3.4 and 4.0; a Ruby leg without YJIT reports the fixture wiring check instead of failing
+  the build.
 
 ## [0.2.4] — 2026-12-20
 

@@ -251,8 +251,16 @@ jobs:
         run: ./bin/tartan coverage src
 
   jit-diff:
-    name: JIT differential
+    name: JIT differential (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ruby: '3.4'
+            pilot_flag: --ruby34
+          - ruby: '4.0'
+            pilot_flag: --ruby40
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -260,17 +268,22 @@ jobs:
       - name: Install Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4'
+          ruby-version: ${{ matrix.ruby }}
 
       # YARV against YJIT on a corpus of programs that provoke guards. Seconds
       # to run and deterministic, so it may hold up a merge. ZJIT is not in the
       # Linux builds of Ruby 4.0 yet, so it stays a local run:
       #   ruby scripts/jit_diff_pilot.rb --ruby40 PATH --corpus-dir corpus/jit
       - name: Compare engines
-        run: ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
-
-      - name: Run the YJIT fixtures against the model
-        run: ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+        run: |
+          set -euo pipefail
+          if ruby --disable-gems --yjit -e 'exit(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? 0 : 1)' 2>/dev/null; then
+            ruby scripts/jit_diff_pilot.rb ${{ matrix.pilot_flag }} "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+            ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+          else
+            echo "YJIT is not available on Ruby ${{ matrix.ruby }}; checking fixture wiring only."
+            ruby scripts/yjit_fixtures.rb --models-only
+          fi
 
   versions:
     name: Versions
