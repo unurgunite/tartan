@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.Nominal
 
 def nominal : Tartan.Ty :=
   Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]
+
+def nominal_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]) none)
 
 theorem nominal_sound : Tartan.Subtype (nominal) (Tartan.Ty.nominal "Array" [Tartan.Ty.top]) := by
   exact Tartan.Subtype.nominal ((Tartan.SubtypeList.cons (Tartan.subtype_top _) Tartan.SubtypeList.nil))
