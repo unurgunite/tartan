@@ -836,7 +836,10 @@ narrows a value without losing the source contract it refines, invalidation drop
 version, and a fresh block installs a new assumption that again refines its contract. The examples in
 `lean/Tartan/Tests.lean` follow the shapes of the `corpus/jit` fixtures; the runtime differential harness remains
 `scripts/jit_diff_pilot.rb`, and a mismatch from it is a candidate with a repro rather than a Lean proof about YJIT.
-The model does not cover code generation, shape transitions, inline caches or invalidation triggers.
+The model does not cover code generation, shape transitions, inline caches or invalidation triggers. To run the real
+`corpus/jit` fixtures against the model wiring, use `ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)"
+--corpus-dir corpus/jit --fail-on-diff`; a fingerprint difference between YARV and YJIT is reported as a candidate with
+a repro.
 
 ## CRuby C audit
 

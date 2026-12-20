@@ -7,6 +7,7 @@
 -/
 import Tartan
 import Tartan.Tests.Generated
+import Tartan.Tests.YjitFixtures
 import Tartan.Tactics
 
 open Tartan

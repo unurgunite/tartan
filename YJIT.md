@@ -34,11 +34,32 @@ invariant, a side exit leaves the block assumption untouched, invalidation clear
 version, and a recompiled block installs a new assumption only when it refines its contract. `invalidate_version`
 records that invalidation strictly advances the block version.
 
-The examples in `lean/Tartan/Tests.lean` exercise these cases with shapes taken from the runtime corpus:
-`nil_after_warm_arithmetic.rb` and `fixnum_overflow_guard.rb` (Fixnum guards), `case_class_transition.rb` and
-`hash_shape_migration.rb` (family and exact heap guards), `constant_string_then_int.rb` (a guard that must side exit)
-and `ic_invalidation_prepend.rb`/`super_redefinition_after_warm.rb` (invalidation and reinstall). The proofs use no
-`sorry` and no custom axioms.
+`lean/Tartan/Tests/YjitFixtures.lean` names one theorem `fixture_<stem>` per program in `corpus/jit/`, covering the
+Fixnum guards (`nil_after_warm_arithmetic`, `fixnum_overflow_guard`), family and exact heap guards
+(`case_class_transition`, `hash_shape_migration`, `freeze_guard_bypass`), side exits (`constant_string_then_int`,
+`ivar_narrowing_side_effect`, `ivar_shape_pollution`) and invalidation (`constant_ic_redefinition`,
+`ic_invalidation_prepend`, `super_redefinition_after_warm`). The proofs use no `sorry` and no custom axioms.
+
+## Running the real fixtures
+
+`scripts/yjit_fixtures.rb` executes every `corpus/jit/*.rb` program under YARV and YJIT with
+`--yjit-call-threshold=2`, parses the wrapped result and `RubyVM::YJIT.runtime_stats` (`compiled_iseq_count`,
+`invalidation_count` and the invalidation buckets), and checks the wiring first:
+
+```shell
+ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+ruby scripts/yjit_fixtures.rb --models-only
+```
+
+The run fails if a fixture has no `MODELS` entry, if a model case has no fixture, if a fixture has no matching
+`fixture_<stem>` theorem, if YJIT leaves the fixture uncompiled, or if the YARV and YJIT fingerprints differ. A
+fingerprint difference is reported as a candidate with the command to reproduce it; the JSON form (`--json`) carries
+the per-fixture compile and invalidation counters.
+
+On Ruby 4.0.3 the checked-in corpus ran 17 fixtures with 0 candidates: every fixture compiled (7 to 10 iseqs), and the
+invalidation fixtures reported `method_lookup` or `constant`/`constant_ic` invalidations while the guard-only fixtures
+reported none. Ruby 3.4.13 also ran 17 fixtures with 0 candidates, with different invalidation counters, so the runner
+does not pin exact counts across Ruby versions.
 
 ## What remains a runtime hypothesis
 
