@@ -14,6 +14,7 @@ with a `Top` goal as a cutoff rather than a proof.
 
 - Refuted obligations carry a `witness` field in JSON, text and SARIF output: a finite value of the inferred primitive type together with the inferred and declared types.
 - `scripts/check_ci_parity.sh` compares the CI workflow, the composite Crystal action and the README Development gate list, and `scripts/check_generated.sh` regenerates the Lean golden modules and embedded emitter digest in a temporary directory and fails on drift; both run in CI and the local gate list.
+- `spec/tartan/mutation_spec.cr` and `MUTATIONS.md` add mutation self-tests for wrong returns, falsified declarations, corrupted IR, tampered certificate modules, removed branches and calls, C guard mutations, ZJIT guard removal, unsupported converter syntax and repeated-run controls.
 
 ## [0.2.6] — 2026-12-21
 

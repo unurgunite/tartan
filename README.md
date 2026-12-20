@@ -998,6 +998,10 @@ extensions, and locally generated ZJIT dumps, including the false-positive expla
 Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are available; linting the stub
 declarations alone would not exercise them meaningfully.
 
+## Mutation self-tests
+
+`spec/tartan/mutation_spec.cr` checks that the verifier, fidelity harness, certificate checker, C audit, ZJIT audit and declarations converter fail on known-bad input. The covered failure modes and blind spots live in [MUTATIONS.md](MUTATIONS.md); run the cases with `./scripts/with_prism.sh crystal spec spec/tartan/mutation_spec.cr`.
+
 ## Static tooling
 
 ```shell
