@@ -6,18 +6,18 @@ Annotations, and Normalization).
 An ADR here is a decision, not a plan. Anything that contradicts one of these documents is a defect in the code or in
 the newer decision, and the conflict has to be resolved openly.
 
-| ADR | Title | Status | Milestone |
-| :-- | :---- | :----- | :-------- |
-| [0001](0001-tcb-and-certificate-bundle.md) | Trusted computing base and deterministic certificate bundles | Accepted | M2 |
-| [0002](0002-hypotheses-and-verdict-taxonomy.md) | Explicit hypotheses as `Prop` parameters and a four-valued verdict | Accepted | M2 |
-| [0003](0003-cutoff-taxonomy-and-coverage.md) | Closed cutoff taxonomy and diffable coverage metrics | Accepted | M2 |
-| [0004](0004-layered-type-algebras-and-refinement.md) | Layered type algebras (`Ty` and `LowTy`) and the binary `Refines` relation | Accepted | M2 / M6 |
-| [0005](0005-records-self-and-type-variables.md) | Records, `selfTy` and `typeVar` in `Ty` | Accepted | M2 / M3 |
-| [0006](0006-imported-declarations.md) | Imported declarations instead of a built-in type checker | Accepted | M3 |
-| [0007](0007-translated-subset-map.md) | The translated subset is an explicit map | Accepted | M3 |
-| [0008](0008-canonical-ir-and-determinism.md) | Canonical IR and deterministic output | Accepted | M3 |
-| [0009](0009-cruby-value-model.md) | CRuby VALUE model as a Lean vertical slice | Accepted | M6 |
-| [0010](0010-zjit-hir-type-soundness.md) | ZJIT HIR parser and straight-line type-soundness slice | Accepted | M7 |
+| ADR                                                  | Title                                                                      | Status   | Milestone |
+|:-----------------------------------------------------|:---------------------------------------------------------------------------|:---------|:----------|
+| [0001](0001-tcb-and-certificate-bundle.md)           | Trusted computing base and deterministic certificate bundles               | Accepted | M2        |
+| [0002](0002-hypotheses-and-verdict-taxonomy.md)      | Explicit hypotheses as `Prop` parameters and a four-valued verdict         | Accepted | M2        |
+| [0003](0003-cutoff-taxonomy-and-coverage.md)         | Closed cutoff taxonomy and diffable coverage metrics                       | Accepted | M2        |
+| [0004](0004-layered-type-algebras-and-refinement.md) | Layered type algebras (`Ty` and `LowTy`) and the binary `Refines` relation | Accepted | M2 / M6   |
+| [0005](0005-records-self-and-type-variables.md)      | Records, `selfTy` and `typeVar` in `Ty`                                    | Accepted | M2 / M3   |
+| [0006](0006-imported-declarations.md)                | Imported declarations instead of a built-in type checker                   | Accepted | M3        |
+| [0007](0007-translated-subset-map.md)                | The translated subset is an explicit map                                   | Accepted | M3        |
+| [0008](0008-canonical-ir-and-determinism.md)         | Canonical IR and deterministic output                                      | Accepted | M3        |
+| [0009](0009-cruby-value-model.md)                    | CRuby VALUE model as a Lean vertical slice                                 | Accepted | M6        |
+| [0010](0010-zjit-hir-type-soundness.md)              | ZJIT HIR parser and straight-line type-soundness slice                     | Accepted | M7        |
 
 ## Why these ten
 

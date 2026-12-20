@@ -8,7 +8,12 @@ This document is the contract for that report. The schema version is `2`; a brea
 The report is a single JSON object with its fields written in this order:
 
 ```json
-{"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}
+{
+  "version": 2,
+  "verdict": "proven",
+  "diagnostics": [],
+  "hypotheses": []
+}
 ```
 
 `version` is the schema version. `verdict` is the four-valued outcome described below. `diagnostics` is an array of
@@ -17,7 +22,15 @@ order the frontend recorded them. A fifth field, `declarations`, is present only
 document:
 
 ```json
-"declarations":{"unused":12,"missing":["Calc#gone"],"declined":["Calc#label"]}
+"declarations":{
+  "unused": 12,
+  "missing": [
+    "Calc#gone"
+  ],
+  "declined": [
+    "Calc#label"
+  ]
+}
 ```
 
 `unused` counts the signatures in the whole document that this file did not use. `missing` names declarations whose
@@ -32,12 +45,12 @@ second schema.
 
 ## Verdict
 
-| Verdict | Meaning | Exit code |
-| --- | --- | --- |
-| `proven` | Every obligation holds and nothing was assumed. | 0 |
-| `conditional` | The obligations hold under the listed premises. | 0, or 3 under a strict flag |
-| `refuted` | The obligation is false: the inferred and declared types are different primitives, or Lean rejected an emitted proof for such a pair. | 1 |
-| `cutoff` | TARTAN could not run the check: parse, toolchain, IO, internal, an emitter limitation, a Lean rejection of a module that was expected to hold, or a goal that says nothing at all. | 2 |
+| Verdict       | Meaning                                                                                                                                                                            | Exit code                   |
+|---------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------|
+| `proven`      | Every obligation holds and nothing was assumed.                                                                                                                                    | 0                           |
+| `conditional` | The obligations hold under the listed premises.                                                                                                                                    | 0, or 3 under a strict flag |
+| `refuted`     | The obligation is false: the inferred and declared types are different primitives, or Lean rejected an emitted proof for such a pair.                                              | 1                           |
+| `cutoff`      | TARTAN could not run the check: parse, toolchain, IO, internal, an emitter limitation, a Lean rejection of a module that was expected to hold, or a goal that says nothing at all. | 2                           |
 
 A method with at least one open premise is `conditional`. The premise is a `Prop` parameter of the generated theorem
 (`Tartan.CallTyping`), so the assumption is visible in the statement rather than hidden in the trusted base. The
@@ -48,13 +61,13 @@ more than the certificate can show.
 
 Fields are always present, in this order:
 
-| Field | Type | Notes |
-| --- | --- | --- |
-| `id` | string | `hyp:sha256:<hex>` over the semantic fields only, so moving a file keeps the identity. |
-| `provider` | string | Frontend that produced the premise, for example `crystal`. |
-| `symbol` | string | Call the premise is about, for example `String#frobnicate`. |
-| `contract` | string | Human-readable claim the premise stands for. |
-| `lean_prop` | string | The `Prop` emitted as a theorem parameter. |
+| Field       | Type   | Notes                                                                                  |
+|-------------|--------|----------------------------------------------------------------------------------------|
+| `id`        | string | `hyp:sha256:<hex>` over the semantic fields only, so moving a file keeps the identity. |
+| `provider`  | string | Frontend that produced the premise, for example `crystal`.                             |
+| `symbol`    | string | Call the premise is about, for example `String#frobnicate`.                            |
+| `contract`  | string | Human-readable claim the premise stands for.                                           |
+| `lean_prop` | string | The `Prop` emitted as a theorem parameter.                                             |
 
 Two runs over the same source produce the same ids, so premises are diffable in CI.
 
@@ -77,21 +90,25 @@ Verdict: conditional (1 open premise).
 
 ## SARIF
 
-`tartan verify --format sarif` (and `tartan ir --format sarif`, `tartan coverage --format sarif`, `tartan premises --format sarif`)
-writes one SARIF 2.1.0 log with `$schema` set to `https://json.schemastore.org/sarif-2.1.0.json`. The log has one run whose
+`tartan verify --format sarif` (and `tartan ir --format sarif`, `tartan coverage --format sarif`,
+`tartan premises --format sarif`)
+writes one SARIF 2.1.0 log with `$schema` set to `https://json.schemastore.org/sarif-2.1.0.json`. The log has one run
+whose
 `tool.driver` is `tartan` with the tool version and the rules that the results reference. The mapping is fixed:
 
-| Source | `ruleId` | `level` | Location | Properties |
-| --- | --- | --- | --- | --- |
-| Diagnostic | `code`, unchanged | `error` for `error`, `warning` for `warning`, `note` otherwise | `file` and `line`/`column` when present | `symbol`, `goal`, `trace` |
-| Open premise | `tartan.open_premise` | `note` | none | `id`, `symbol`, `contract`, `lean_prop`, `method` |
-| Cutoff event | the cutoff token, for example `cutoff.missing_contract` | `warning` | span start line and column when present | `symbol`, `hint` |
-| Coverage entry | `tartan.refuted_obligation` or the cutoff token | `error` for refuted, `warning` for cutoff | method `file` | `symbol`, `verdict`, `hint` for cutoffs |
-| Violated premise | `tartan.premise_violated` | `error` | the checked source file | `symbol`, `premise` |
+| Source           | `ruleId`                                                | `level`                                                        | Location                                | Properties                                        |
+|------------------|---------------------------------------------------------|----------------------------------------------------------------|-----------------------------------------|---------------------------------------------------|
+| Diagnostic       | `code`, unchanged                                       | `error` for `error`, `warning` for `warning`, `note` otherwise | `file` and `line`/`column` when present | `symbol`, `goal`, `trace`                         |
+| Open premise     | `tartan.open_premise`                                   | `note`                                                         | none                                    | `id`, `symbol`, `contract`, `lean_prop`, `method` |
+| Cutoff event     | the cutoff token, for example `cutoff.missing_contract` | `warning`                                                      | span start line and column when present | `symbol`, `hint`                                  |
+| Coverage entry   | `tartan.refuted_obligation` or the cutoff token         | `error` for refuted, `warning` for cutoff                      | method `file`                           | `symbol`, `verdict`, `hint` for cutoffs           |
+| Violated premise | `tartan.premise_violated`                               | `error`                                                        | the checked source file                 | `symbol`, `premise`                               |
 
 Rule short descriptions come from the code table below and from the cutoff hints. The run's `properties` carry the run
-context: `file`, `exit_code` and `verdict` for verify, `file` for ir and premises, and the summary counters for coverage.
-The diagnostic codes are the same as in `--format json`; SARIF changes only how they are presented. A log with no results
+context: `file`, `exit_code` and `verdict` for verify, `file` for ir and premises, and the summary counters for
+coverage.
+The diagnostic codes are the same as in `--format json`; SARIF changes only how they are presented. A log with no
+results
 is still a valid SARIF document with an empty `rules` and `results` array.
 
 ## Cutoff reasons and hints
@@ -99,30 +116,30 @@ is still a valid SARIF document with an empty `rules` and `results` array.
 Cutoffs are not diagnostics of the program: they say the check did not run. The token is the rule id in SARIF, and the
 hint is printed under the cutoff on stderr and included in SARIF rule and result properties.
 
-| Token | Meaning | Hint |
-| --- | --- | --- |
-| `cutoff.declared_shape` | A write widens a collection whose declared shape forbids the new value. | write a value the declared shape allows, or declare the wider shape |
-| `cutoff.dynamic_dispatch` | The receiver type is not statically known. | make the receiver's type explicit with an annotation or a declaration |
-| `cutoff.external_dependency` | The call leaves the analyzed sources. | add a declaration for the external call with `--declarations` |
-| `cutoff.metaprogramming` | The method is generated at runtime. | write the generated method out explicitly |
-| `cutoff.missing_contract` | A call has no declared signature. | declare the callee with `--declarations`, or narrow the call to a type TARTAN knows |
-| `cutoff.search_limit_exceeded` | The proof search or Lean run hit its limit. | simplify the method or narrow the recursive and union types |
-| `cutoff.unsupported_syntax` | The construct is outside the supported subset. | rewrite the construct in the supported subset, or report it as a frontend gap |
+| Token                          | Meaning                                                                 | Hint                                                                                |
+|--------------------------------|-------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
+| `cutoff.declared_shape`        | A write widens a collection whose declared shape forbids the new value. | write a value the declared shape allows, or declare the wider shape                 |
+| `cutoff.dynamic_dispatch`      | The receiver type is not statically known.                              | make the receiver's type explicit with an annotation or a declaration               |
+| `cutoff.external_dependency`   | The call leaves the analyzed sources.                                   | add a declaration for the external call with `--declarations`                       |
+| `cutoff.metaprogramming`       | The method is generated at runtime.                                     | write the generated method out explicitly                                           |
+| `cutoff.missing_contract`      | A call has no declared signature.                                       | declare the callee with `--declarations`, or narrow the call to a type TARTAN knows |
+| `cutoff.search_limit_exceeded` | The proof search or Lean run hit its limit.                             | simplify the method or narrow the recursive and union types                         |
+| `cutoff.unsupported_syntax`    | The construct is outside the supported subset.                          | rewrite the construct in the supported subset, or report it as a frontend gap       |
 
 ## Diagnostic object
 
 Fields are always present, in this order:
 
-| Field | Type | Notes |
-| --- | --- | --- |
-| `code` | string | Stable identifier from the table below. |
-| `severity` | string | `error`, `warning`, or `info`. |
-| `message` | string | Lean's message header, without the position prefix. |
-| `file` | string or null | Method source file when the method has a span, otherwise the generated module path. |
-| `line` | integer or null | 1-based line. Null when Lean reported no position. |
-| `column` | integer or null | 1-based column. Null when Lean reported no position. |
-| `goal` | string or null | Lean's context and goal, including hypotheses. Null when the message carries no goal. |
-| `trace` | array of string | Branch trace of the method body, empty when there is none. |
+| Field      | Type            | Notes                                                                                 |
+|------------|-----------------|---------------------------------------------------------------------------------------|
+| `code`     | string          | Stable identifier from the table below.                                               |
+| `severity` | string          | `error`, `warning`, or `info`.                                                        |
+| `message`  | string          | Lean's message header, without the position prefix.                                   |
+| `file`     | string or null  | Method source file when the method has a span, otherwise the generated module path.   |
+| `line`     | integer or null | 1-based line. Null when Lean reported no position.                                    |
+| `column`   | integer or null | 1-based column. Null when Lean reported no position.                                  |
+| `goal`     | string or null  | Lean's context and goal, including hypotheses. Null when the message carries no goal. |
+| `trace`    | array of string | Branch trace of the method body, empty when there is none.                            |
 
 `file`, `line`, and `column` point at the method's source span whenever the IR method has one, because Lean reports
 positions in the generated module, not in the original source. Errors that come from the toolchain itself keep the
@@ -134,31 +151,31 @@ branch produced this obligation" when Lean only names a line of generated code.
 
 ## Codes
 
-| Code | Meaning | Exit code |
-| --- | --- | --- |
-| `lean.unsolved_goals` | Lean left one or more goals unsolved. | 1, or 2 when the obligation is not refutable |
-| `lean.tactic_error` | A tactic failed to apply. | 1 |
-| `lean.type_mismatch` | A term has the wrong type. | 1 |
-| `lean.timeout` | Lean exceeded its heartbeat limit. | 1 |
-| `lean.error` | Any other Lean error. | 1 |
-| `lean.warning` | A Lean warning. | unchanged |
-| `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. | 2 |
-| `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold, so the emitter, a premise or the toolchain fell short. | 2 |
-| `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. | 1 |
-| `tartan.vacuous_goal` | The goal is `Top`, which every type satisfies, so the run proves nothing about the method. | 2 |
-| `tartan.tautological_premises` | Every premise only restates the goal, so the theorem assumes what it proves. | 2 |
-| `tartan.parse_error` | The payload is not canonical IR JSON, or its id does not match. | 2 |
-| `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. | 2 |
-| `tartan.io_error` | The input path could not be read. | 2 |
-| `tartan.internal_error` | An unexpected failure. | 2 |
-| `tartan.declaration_missing` | A declaration names a method whose owner is present in the source but whose method is not. | unchanged (warning) |
+| Code                           | Meaning                                                                                                | Exit code                                    |
+|--------------------------------|--------------------------------------------------------------------------------------------------------|----------------------------------------------|
+| `lean.unsolved_goals`          | Lean left one or more goals unsolved.                                                                  | 1, or 2 when the obligation is not refutable |
+| `lean.tactic_error`            | A tactic failed to apply.                                                                              | 1                                            |
+| `lean.type_mismatch`           | A term has the wrong type.                                                                             | 1                                            |
+| `lean.timeout`                 | Lean exceeded its heartbeat limit.                                                                     | 1                                            |
+| `lean.error`                   | Any other Lean error.                                                                                  | 1                                            |
+| `lean.warning`                 | A Lean warning.                                                                                        | unchanged                                    |
+| `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types.                                                   | 2                                            |
+| `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold, so the emitter, a premise or the toolchain fell short. | 2                                            |
+| `tartan.refuted_obligation`    | The inferred and declared types are different primitives, so the obligation is false.                  | 1                                            |
+| `tartan.vacuous_goal`          | The goal is `Top`, which every type satisfies, so the run proves nothing about the method.             | 2                                            |
+| `tartan.tautological_premises` | Every premise only restates the goal, so the theorem assumes what it proves.                           | 2                                            |
+| `tartan.parse_error`           | The payload is not canonical IR JSON, or its id does not match.                                        | 2                                            |
+| `tartan.toolchain_error`       | Lean or Lake is missing, or the module could not be loaded.                                            | 2                                            |
+| `tartan.io_error`              | The input path could not be read.                                                                      | 2                                            |
+| `tartan.internal_error`        | An unexpected failure.                                                                                 | 2                                            |
+| `tartan.declaration_missing`   | A declaration names a method whose owner is present in the source but whose method is not.             | unchanged (warning)                          |
 
 `tartan.internal_error` is a bug in a frontend or the translator, not a property of the source. When it happens while
 translating one method, that method becomes a cutoff whose message starts with `internal error:` and names the method;
 the rest of the file still reaches the IR, and `tartan coverage` keeps the other files' verdicts. A failure that stops
-the file before any method can be translated (a parse error or an undecodable tree) is reported as `tartan.internal_error`
-or `tartan.parse_error` with exit code `2`; in `tartan coverage` such a file becomes one `<file>` cutoff entry instead of
-ending the run.
+the file before any method can be translated (a parse error or an undecodable tree) is reported as
+`tartan.internal_error` or `tartan.parse_error` with exit code `2`; in `tartan coverage` such a file becomes one
+`<file>` cutoff entry instead of ending the run.
 
 ## Exit codes
 
@@ -179,12 +196,23 @@ says nothing about whether the obligation holds, so it is an execution limit rat
 primitives: no `Tartan.Subtype` rule relates two distinct primitives, so the obligation is false and the run does not
 need Lean to say so.
 
-`tartan.vacuous_goal` is exit code `2`. `Subtype x top` holds for every `x`, so a theorem with a `Top` goal is true however wrong the method is. A method whose inferred and declared type are both `Top` used to be reported as `proven`; that was a number without a check behind it. The verifier now recognises the goal and reports it without starting Lean, and `tartan coverage` records such a method as a cutoff with reason `cutoff.missing_contract`, since the missing piece is a type. `tartan cert` writes no bundle for it: a bundle whose theorem is `top <: top` is evidence of nothing.
+`tartan.vacuous_goal` is exit code `2`. `Subtype x top` holds for every `x`, so a theorem with a `Top` goal is true
+however wrong the method is. A method whose inferred and declared type are both `Top` used to be reported as `proven`;
+that was a number without a check behind it. The verifier now recognises the goal and reports it without starting Lean,
+and `tartan coverage` records such a method as a cutoff with reason `cutoff.missing_contract`, since the missing piece
+is a type. `tartan cert` writes no bundle for it: a bundle whose theorem is `top <: top` is evidence of nothing.
 
-`tartan.tautological_premises` is exit code `2`, for the same reason one level down. A premise that only restates the method's own goal is true but empty, and a verdict of `conditional` on it reads as coverage. The frontend used to produce them in bulk, by assuming the calling method's promised return type for *every* unresolved call; that is gone, and a promise now answers only for the call the body itself is. A method whose every premise restates its goal is reported as a cutoff with the reason `cutoff.missing_contract`, because a type for the callee is what is missing. A premise that came from a declared signature or a contract keeps its claim, so one real assumption is enough for the method to stay conditional.
+`tartan.tautological_premises` is exit code `2`, for the same reason one level down. A premise that only restates the
+method's own goal is true but empty, and a verdict of `conditional` on it reads as coverage. The frontend used to
+produce them in bulk, by assuming the calling method's promised return type for *every* unresolved call; that is gone,
+and a promise now answers only for the call the body itself is. A method whose every premise restates its goal is
+reported as a cutoff with the reason `cutoff.missing_contract`, because a type for the callee is what is missing. A
+premise that came from a declared signature or a contract keeps its claim, so one real assumption is enough for the
+method to stay conditional.
 
 `tartan.search_limit_exceeded` is exit code `2`, and it is the counterpart of the rule above. When Lean rejects a module
-TARTAN emitted for an obligation that is *not* refutable, the tool was wrong somewhere: the proof rule, a premise, or the
+TARTAN emitted for an obligation that is *not* refutable, the tool was wrong somewhere: the proof rule, a premise, or
+the
 toolchain. That is a limitation of the run, not a judgement about the code, so the diagnostics carry both this code and
 the Lean messages behind it. `tartan verify`, `tartan corpus` and `tartan coverage` all classify a rejection this way.
 
@@ -216,19 +244,19 @@ The full schema is in [CERTIFICATES.md](CERTIFICATES.md) and the rationale in
 
 Every command that prints JSON carries a version field, so a consumer can reject a document it does not understand:
 
-| Command | Field | Version | Document |
-| --- | --- | --- | --- |
-| `tartan verify` | `version` | 2 | this report, one object per method |
-| `tartan server` | protocol `1` in `ping`, same report as verify | 2 | [SERVER.md](SERVER.md) |
-| `tartan coverage` | `schema_version` | 4 | [COVERAGE.md](COVERAGE.md) |
-| `tartan premises` | `version` | 1 | `file`, `violated`, `premises` |
-| `tartan corpus` | `version` | 1 | `total`, `matched`, `files` (`name`, `expected`, `observed`, `ok`, `detail`) |
-| `tartan doctor` | `version` | 1 | `ok`, `crystal`, `executable`, `tools` (`name`, `version`, `path`) |
-| `tartan cache stats` | `version` | 1 | `directory`, `entries`, `size`, `oldest` |
-| `tartan cache prune` | `version` | 1 | `removed`, `freed` |
-| `tartan lean` | `version` | 1 | `symbol`, `module` |
-| `tartan cert` | `schema_version` in the manifest, `version` in `--check` | 1 | [CERTIFICATES.md](CERTIFICATES.md) |
-| `tartan ir` | per-method payload | IR schema | `tartan ir` prints a JSON array of canonical method payloads |
+| Command              | Field                                                    | Version   | Document                                                                     |
+|----------------------|----------------------------------------------------------|-----------|------------------------------------------------------------------------------|
+| `tartan verify`      | `version`                                                | 2         | this report, one object per method                                           |
+| `tartan server`      | protocol `1` in `ping`, same report as verify            | 2         | [SERVER.md](SERVER.md)                                                       |
+| `tartan coverage`    | `schema_version`                                         | 4         | [COVERAGE.md](COVERAGE.md)                                                   |
+| `tartan premises`    | `version`                                                | 1         | `file`, `violated`, `premises`                                               |
+| `tartan corpus`      | `version`                                                | 1         | `total`, `matched`, `files` (`name`, `expected`, `observed`, `ok`, `detail`) |
+| `tartan doctor`      | `version`                                                | 1         | `ok`, `crystal`, `executable`, `tools` (`name`, `version`, `path`)           |
+| `tartan cache stats` | `version`                                                | 1         | `directory`, `entries`, `size`, `oldest`                                     |
+| `tartan cache prune` | `version`                                                | 1         | `removed`, `freed`                                                           |
+| `tartan lean`        | `version`                                                | 1         | `symbol`, `module`                                                           |
+| `tartan cert`        | `schema_version` in the manifest, `version` in `--check` | 1         | [CERTIFICATES.md](CERTIFICATES.md)                                           |
+| `tartan ir`          | per-method payload                                       | IR schema | `tartan ir` prints a JSON array of canonical method payloads                 |
 
 ## Coverage is a separate document
 

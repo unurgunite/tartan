@@ -33,7 +33,10 @@ download a toolchain that the generated imports cannot use.
 No params. Returns:
 
 ```json
-{"version":"0.1.12","protocol":1}
+{
+  "version": "0.1.12",
+  "protocol": 1
+}
 ```
 
 `version` is the TARTAN release, `protocol` the protocol version above.
@@ -42,27 +45,54 @@ No params. Returns:
 
 Params is an object with either a file or source text:
 
-| Field | Type | Notes |
-| --- | --- | --- |
-| `path` | string | Source file to translate and verify. Its extension picks the frontend. |
-| `source` | string | Source text to check instead of a file on disk. |
-| `language` | string | `ruby` or `crystal`; required with `source` and used when `file` carries no extension. |
-| `file` | string | Name diagnostics report for `source`. Defaults to `source.rb` or `source.cr` by language. |
-| `declarations` | string | Path to a declarations document, the same one `tartan verify --declarations` reads. |
-| `timeout_ms` | integer | Optional positive deadline for the answer. When it expires the reply is a JSON-RPC error with code `-32000`. |
+| Field          | Type    | Notes                                                                                                        |
+|----------------|---------|--------------------------------------------------------------------------------------------------------------|
+| `path`         | string  | Source file to translate and verify. Its extension picks the frontend.                                       |
+| `source`       | string  | Source text to check instead of a file on disk.                                                              |
+| `language`     | string  | `ruby` or `crystal`; required with `source` and used when `file` carries no extension.                       |
+| `file`         | string  | Name diagnostics report for `source`. Defaults to `source.rb` or `source.cr` by language.                    |
+| `declarations` | string  | Path to a declarations document, the same one `tartan verify --declarations` reads.                          |
+| `timeout_ms`   | integer | Optional positive deadline for the answer. When it expires the reply is a JSON-RPC error with code `-32000`. |
 
 The result is the file's verification outcome:
 
 ```json
 {
-  "file":"lib/calc.rb",
-  "exit_code":2,
-  "reports":[
-    {"symbol":"Calc#doubled","report":{"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]},
-     "types":{"params":[],"return_type":{"kind":"int"},"inferred_return_type":{"kind":"int"}}}
+  "file": "lib/calc.rb",
+  "exit_code": 2,
+  "reports": [
+    {
+      "symbol": "Calc#doubled",
+      "report": {
+        "version": 2,
+        "verdict": "proven",
+        "diagnostics": [],
+        "hypotheses": []
+      },
+      "types": {
+        "params": [],
+        "return_type": {
+          "kind": "int"
+        },
+        "inferred_return_type": {
+          "kind": "int"
+        }
+      }
+    }
   ],
-  "cutoffs":[
-    {"reason":"missing_contract","symbol":"Calc#add","message":"...","span":{"file":"lib/calc.rb","start_line":8,"start_column":3,"end_line":8,"end_column":12}}
+  "cutoffs": [
+    {
+      "reason": "missing_contract",
+      "symbol": "Calc#add",
+      "message": "...",
+      "span": {
+        "file": "lib/calc.rb",
+        "start_line": 8,
+        "start_column": 3,
+        "end_line": 8,
+        "end_column": 12
+      }
+    }
   ]
 }
 ```
@@ -94,7 +124,19 @@ Same params as `verify_method`. Returns the declared and inferred types without
 a verdict and without running Lean:
 
 ```json
-{"file":"lib/calc.rb","symbol":"Calc#doubled","types":{"params":[],"return_type":{"kind":"int"},"inferred_return_type":{"kind":"int"}}}
+{
+  "file": "lib/calc.rb",
+  "symbol": "Calc#doubled",
+  "types": {
+    "params": [],
+    "return_type": {
+      "kind": "int"
+    },
+    "inferred_return_type": {
+      "kind": "int"
+    }
+  }
+}
 ```
 
 `types` is the same object `verify` attaches to a report entry. A file that
@@ -105,15 +147,15 @@ A failure that stopped the whole file (missing file, parse error, internal error
 whose `symbol` is the file name and whose diagnostic code is the one `tartan verify --format json` prints for the same
 failure. JSON-RPC errors are reserved for the protocol itself:
 
-| Code | Meaning |
-| --- | --- |
-| `-32700` | The line is not JSON. |
-| `-32600` | The request is not a JSON-RPC request object, or its line is over the byte cap (8 MiB by default). |
-| `-32601` | Unknown method. |
+| Code     | Meaning                                                                                                                                                                                                         |
+|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `-32700` | The line is not JSON.                                                                                                                                                                                           |
+| `-32600` | The request is not a JSON-RPC request object, or its line is over the byte cap (8 MiB by default).                                                                                                              |
+| `-32601` | Unknown method.                                                                                                                                                                                                 |
 | `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, a `timeout_ms` that is not a positive integer, or a missing/unknown `symbol` on `verify_method`/`infer_method`. |
-| `-32000` | The request ran past `timeout_ms`. |
-| `-32005` | Every in-flight slot is taken (`TARTAN_MAX_INFLIGHT`, 8 by default). |
-| `-32603` | Unexpected server failure. |
+| `-32000` | The request ran past `timeout_ms`.                                                                                                                                                                              |
+| `-32005` | Every in-flight slot is taken (`TARTAN_MAX_INFLIGHT`, 8 by default).                                                                                                                                            |
+| `-32603` | Unexpected server failure.                                                                                                                                                                                      |
 
 ## Limits
 

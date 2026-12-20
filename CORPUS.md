@@ -26,11 +26,11 @@ def refl : Int32
 end
 ```
 
-| Expectation | Meaning |
-| --- | --- |
-| `proven` | Every method must be translated, emitted and accepted by Lean. |
-| `unproven` | No method may be proven. A Lean refutation and an emitter refusal both satisfy this. |
-| `cutoff` | The frontend cannot translate the method, so one or more cutoffs appear. |
+| Expectation | Meaning                                                                              |
+|-------------|--------------------------------------------------------------------------------------|
+| `proven`    | Every method must be translated, emitted and accepted by Lean.                       |
+| `unproven`  | No method may be proven. A Lean refutation and an emitter refusal both satisfy this. |
+| `cutoff`    | The frontend cannot translate the method, so one or more cutoffs appear.             |
 
 The observed verdict is one of `proven`, `refuted` (the obligation is false), `refused` (the run could not finish it),
 `cutoff` (the frontend recorded a cutoff) or `error` (toolchain or execution failure). `unproven` accepts `refuted` and
@@ -51,29 +51,29 @@ refusal or a counterexample, never a false proof.
 
 ## Current corpus
 
-| File | Expectation | Why |
-| --- | --- | --- |
-| `proven_refl.cr` | `proven` | The body type equals the declared type, discharged by reflexivity. |
-| `proven_widen.cr` | `proven` | The body type is one member of the declared union, discharged by union membership. |
-| `proven_nil.cr` | `proven` | A `nil?` branch narrows the local, and both arms agree with the declared type. |
-| `unproven_return.cr` | `unproven` | The body yields an integer where the contract promises a string. |
-| `unproven_narrow.cr` | `unproven` | The declared type is narrower than the inferred one. |
-| `cutoff_block.cr` | `cutoff` | A block has no IR shape yet. |
-| `cutoff_untyped.cr` | `cutoff` | A parameter without a declared type is a missing contract. |
+| File                 | Expectation | Why                                                                                |
+|----------------------|-------------|------------------------------------------------------------------------------------|
+| `proven_refl.cr`     | `proven`    | The body type equals the declared type, discharged by reflexivity.                 |
+| `proven_widen.cr`    | `proven`    | The body type is one member of the declared union, discharged by union membership. |
+| `proven_nil.cr`      | `proven`    | A `nil?` branch narrows the local, and both arms agree with the declared type.     |
+| `unproven_return.cr` | `unproven`  | The body yields an integer where the contract promises a string.                   |
+| `unproven_narrow.cr` | `unproven`  | The declared type is narrower than the inferred one.                               |
+| `cutoff_block.cr`    | `cutoff`    | A block has no IR shape yet.                                                       |
+| `cutoff_untyped.cr`  | `cutoff`    | A parameter without a declared type is a missing contract.                         |
 
 `corpus/ruby` holds the Ruby cases the Ruby frontend must keep:
 
-| File | Expected | Why |
-| --- | --- | --- |
-| `proven_refl.rb` | `proven` | A Ruby method whose body type is the goal, reached from a class. |
-| `proven_block.rb` | `proven` | A block parameter is bound from the receiver's element type, so the body proves. |
-| `proven_multi_write.rb` | `proven` | A multiple assignment binds each name to a part of one value. |
+| File                    | Expected | Why                                                                              |
+|-------------------------|----------|----------------------------------------------------------------------------------|
+| `proven_refl.rb`        | `proven` | A Ruby method whose body type is the goal, reached from a class.                 |
+| `proven_block.rb`       | `proven` | A block parameter is bound from the receiver's element type, so the body proves. |
+| `proven_multi_write.rb` | `proven` | A multiple assignment binds each name to a part of one value.                    |
 
 ## In CI
 
-The `Crystal corpus` job installs Lean, builds the library and the binary, then runs `./bin/tartan corpus corpus/crystal`
-and `./bin/tartan corpus corpus/ruby`. The Crystal job runs the same corpus through `crystal spec`, which skips the Lean
-stages when `lake` is not on `PATH`.
+The `Crystal corpus` job installs Lean, builds the library and the binary, then runs
+`./bin/tartan corpus corpus/crystal` and `./bin/tartan corpus corpus/ruby`. The Crystal job runs the same corpus through
+`crystal spec`, which skips the Lean stages when `lake` is not on `PATH`.
 
 Adding a corpus file needs no code change: drop the file in `corpus/crystal` or `corpus/ruby` with an `# expect:` line.
 Changing the frontend, the emitter or the contract set must keep the corpus green.

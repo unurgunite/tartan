@@ -9,7 +9,6 @@
       "method": "empty?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -53,7 +52,6 @@
       "method": "size",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -64,7 +62,6 @@
       "method": "any?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -86,7 +83,6 @@
       "method": "!",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -262,7 +258,6 @@
       "method": "abs",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Float",
       "purity": "pure",
@@ -273,7 +268,6 @@
       "method": "ceil",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -284,7 +278,6 @@
       "method": "floor",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -295,7 +288,6 @@
       "method": "to_i",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -306,7 +298,6 @@
       "method": "to_s",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "String",
       "purity": "pure",
@@ -317,7 +308,6 @@
       "method": "empty?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -339,7 +329,6 @@
       "method": "size",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -482,7 +471,6 @@
       "method": "abs",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -493,7 +481,6 @@
       "method": "even?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -504,7 +491,6 @@
       "method": "odd?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -515,7 +501,6 @@
       "method": "pred",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -526,7 +511,6 @@
       "method": "succ",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -537,7 +521,6 @@
       "method": "to_f",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Float",
       "purity": "pure",
@@ -548,7 +531,6 @@
       "method": "to_s",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "String",
       "purity": "pure",
@@ -559,7 +541,6 @@
       "method": "zero?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -647,7 +628,6 @@
       "method": "bytesize",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -669,7 +649,6 @@
       "method": "downcase",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "String",
       "purity": "pure",
@@ -680,7 +659,6 @@
       "method": "empty?",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -702,7 +680,6 @@
       "method": "reverse",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "String",
       "purity": "pure",
@@ -713,7 +690,6 @@
       "method": "size",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "Int",
       "purity": "pure",
@@ -724,7 +700,6 @@
       "method": "strip",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "String",
       "purity": "pure",
@@ -735,7 +710,6 @@
       "method": "upcase",
       "arity": 0,
       "params": [
-
       ],
       "return_type": "String",
       "purity": "pure",

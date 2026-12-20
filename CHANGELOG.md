@@ -23,29 +23,38 @@ This release hardens the runner and the stores, makes the pinned toolchain repro
   binary so a documented command cannot rot silently.
 - `README.md` gains a "What a proof covers" section: `proven` is a claim about the canonical IR under the recorded
   premises, and the frontend, translator, serializer and emitter are part of the trusted base.
-- `CERTIFICATES.md` states that `cert_id` is a content hash, not a signature, and that provenance needs a trusted channel.
+- `CERTIFICATES.md` states that `cert_id` is a content hash, not a signature, and that provenance needs a trusted
+  channel.
 
 ### Changed
 
 - `THREAT-MODEL.md` records the memory cap, the trusted translation boundary and the pinned dependencies that decide a
-  verdict: `shard.lock`, the Batteries commit and Lean toolchain, prism 2.2.0, the CRuby fixture release and CI clang-14.
+  verdict: `shard.lock`, the Batteries commit and Lean toolchain, prism 2.2.0, the CRuby fixture release and CI
+  clang-14.
 - The proof cache and certificate store set their root and entry directories to mode `0700`, so another local user
   cannot read stored verdicts or bundles by default.
 - `tartan doctor` requires the C compiler and the pinned prism cache only in a source checkout. A released binary
   links prism statically and reports those tools as optional, so a clean machine with Lean and lake passes without a
-  Crystal build environment. Clang is optional outside a checkout and the C audit reports its own error when it is absent.
+  Crystal build environment. Clang is optional outside a checkout and the C audit reports its own error when it is
+  absent.
 - The README describes declaration input as a JSON document rather than direct RBS or Sorbet parsing.
+- The development shards move to Catalyst 0.16.0 (ameba and ameba-method_length already matched their latest releases).
+  `CAT-038` is enabled at warning, the four Hashes it flagged are pre-sized, three unused private helpers are gone, and
+  `.catalyst.yml` records which Catalyst rules are gated and which stay off as noise.
 
 ### Limitations
 
 - The memory cap is Lean's own check, not an OS rlimit: a process that ignores Lean's limit is not killed by the kernel.
-- The install branch of `scripts/bootstrap_lean.sh` is not exercised on CI; only `--check` and `--offline` are tested there.
-- `proven` still assumes the translation from source to canonical IR is correct; that boundary is documented but not proved.
+- The install branch of `scripts/bootstrap_lean.sh` is not exercised on CI; only `--check` and `--offline` are tested
+  there.
+- `proven` still assumes the translation from source to canonical IR is correct; that boundary is documented but not
+  proved.
 - The libclang decision remains deferred to the C frontend work; `tartan c-audit` shells out to the Clang driver.
 
 ### Measured
 
-`crystal spec` reports 562 examples with 0 failures, `./bin/ameba` 115 files with 0 failures, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.2]`.
+`crystal spec` reports 562 examples with 0 failures, `./bin/ameba` 115 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.2]`.
 
 ## [0.2.2] — 2026-12-19
 
@@ -91,19 +100,15 @@ and linked to RBS-derived declarations.
 
 ### Added
 
-- A CRuby C audit frontend (`tartan c-audit`) reads Clang's JSON AST into a
-  small LowIR of functions, calls, type checks and field accesses, and reports
-  `RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN` and `RSTRING_PTR` uses that lack a
-  preceding `RB_TYPE_P` or `Check_Type` guard. `tartan doctor` now checks for
-  the Clang driver as well, and `scripts/lint_c.sh` runs strict compiler
-  warnings over the C fixtures.
-- The C parser handles loops and records unsupported statements (`switch`,
-  `goto`, indirect `goto`) as per-function `cutoff.unsupported_syntax` events.
-  A CRuby 3.4.5 subset fixture covers real bodies from `array.c`, `string.c`,
+- A CRuby C audit frontend (`tartan c-audit`) reads Clang's JSON AST into a small LowIR of functions, calls, type checks
+  and field accesses, and reports `RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN` and `RSTRING_PTR` uses that lack a preceding
+  `RB_TYPE_P` or `Check_Type` guard. `tartan doctor` now checks for the Clang driver as well, and `scripts/lint_c.sh`
+  runs strict compiler warnings over the C fixtures.
+- The C parser handles loops and records unsupported statements (`switch`, `goto`, indirect `goto`) as per-function
+  `cutoff.unsupported_syntax` events. A CRuby 3.4.5 subset fixture covers real bodies from `array.c`, `string.c`,
   `hash.c`, `numeric.c` and `vm_insnhelper.c`, and CI pins `clang-14` on Linux.
-- `tartan c-audit --declarations PATH` links C function symbols to RBS-derived
-  declarations; JSON output exposes the linked contract return type, and the C
-  frontend uses linked parameter and return types instead of `Top`. A signature
+- `tartan c-audit --declarations PATH` links C function symbols to RBS-derived declarations; JSON output exposes the
+  linked contract return type, and the C frontend uses linked parameter and return types instead of `Top`. A signature
   whose parameter count does not match the C function is not linked.
 
 ### Changed
@@ -314,7 +319,8 @@ the report schema stays at `version: 2`.
 
 - A verification result carries the method's types. Each entry in `reports` from `tartan server` gains a `types`
   object: `params` as `name` and `type` pairs, `return_type`, and `inferred_return_type` from the body, all in the type
-  encoding `tartan ir --format json` uses. `IR::Serializer.dump_types` writes it from the translated method, and a verify
+  encoding `tartan ir --format json` uses. `IR::Serializer.dump_types` writes it from the translated method, and a
+  verify
   entry keeps that method beside its report. The synthetic `<file>` entry has no `types`, so a client can tell a file
   that never parsed from a method that was translated. `SERVER.md` documents the field.
 
@@ -581,8 +587,10 @@ that already held simply stopped being hidden behind those three.
   becomes a nominal type, which is how a typo surfaces as a type nothing can satisfy — so the spellings a producer
   actually emits have to be known, and `Integer` was not.
 - The Ruby manifest answers for `Array#any?`, `Array#include?` and `String#match?`. It used to carry the Crystal
-  spellings of the same predicates — `includes?`, `starts_with?` — which no Ruby file calls, so the methods Ruby does call
-  had no entry. On the audited project those three were 8 of the 16 call premises and are now answered: proven 328 → 354,
+  spellings of the same predicates — `includes?`, `starts_with?` — which no Ruby file calls, so the methods Ruby does
+  call
+  had no entry. On the audited project those three were 8 of the 16 call premises and are now answered: proven 328 →
+  354,
   open premises 60 → 52. Each entry is an axiom in the trusted base, so the three are the ones a premise asked for and
   not a sweep of the predicate family.
 - `tartan verify` on a source file reports every method. An obligation the emitter cannot write a proof for used to end
@@ -646,7 +654,8 @@ that already held simply stopped being hidden behind those three.
 On the audited project (`docscribe`, 1,379 methods) the report no longer counts diagnostics: 275 proven, 27 conditional,
 `proven_ratio` 0.1994 and effective 0.219, where the same run used to report 2,574 entries and 0.1068. With the
 project's `sig/` declarations the premise fix turns 270 → 328 proven, `proven_ratio` 0.2088 → 0.2379, effective 0.2088
-→ 0.2495, and open premises 1,070 → 77; the per-method census over the same 1,251 methods agrees (proven 270 → 328, cutoffs
+→ 0.2495, and open premises 1,070 → 77; the per-method census over the same 1,251 methods agrees (proven 270 → 328,
+cutoffs
 963 → 907, `tautological_premises` 203 → 15). The gated standard library is unchanged at 1,057 methods and 1,315
 cutoffs, because this release translates nothing new: the gem corpus over 21,241 files is likewise unchanged at 134,725
 methods and 143,438 cutoffs.
@@ -869,16 +878,16 @@ Over Ruby 3.4.13's whole `lib/ruby/3.4.0` (981 files): 11,458 methods and 2,174 
 
 ## Earlier releases
 
-| Version | What it added |
-| --- | --- |
-| 0.1.2 | Optional and keyword parameters, arbitrary `if` conditions, instance variables, constants with a stated stability premise, unused-declaration warnings |
-| 0.1.1 | Verification against declared types from an imported declaration document instead of the inferred ones |
-| 0.1.0 | The Ruby frontend: prism binding, serialized-tree decoder, node mapping, Ruby contract manifest |
-| 0.0.12 | Coverage that proves every method and a baseline gate |
-| 0.0.11 | Certificate bundles, the cert command, and the macOS job kept off the release path |
-| 0.0.10 | Crystal soundness corpus, declarative stdlib contracts, cutoff taxonomy |
-| 0.0.9 | The Crystal frontend |
-| 0.0.8 | Emitter proof search and tactic coverage |
+| Version | What it added                                                                                                                                          |
+|---------|--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 0.1.2   | Optional and keyword parameters, arbitrary `if` conditions, instance variables, constants with a stated stability premise, unused-declaration warnings |
+| 0.1.1   | Verification against declared types from an imported declaration document instead of the inferred ones                                                 |
+| 0.1.0   | The Ruby frontend: prism binding, serialized-tree decoder, node mapping, Ruby contract manifest                                                        |
+| 0.0.12  | Coverage that proves every method and a baseline gate                                                                                                  |
+| 0.0.11  | Certificate bundles, the cert command, and the macOS job kept off the release path                                                                     |
+| 0.0.10  | Crystal soundness corpus, declarative stdlib contracts, cutoff taxonomy                                                                                |
+| 0.0.9   | The Crystal frontend                                                                                                                                   |
+| 0.0.8   | Emitter proof search and tactic coverage                                                                                                               |
 
 ## Exit codes
 
