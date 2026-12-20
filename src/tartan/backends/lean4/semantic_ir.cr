@@ -1,5 +1,6 @@
 require "../../ir"
 require "./lean_string"
+require "./pure_sequence"
 
 module Tartan
   module Backends
@@ -14,20 +15,24 @@ module Tartan
         extend self
 
         def translate(method : IR::Method) : String?
-          translate_expr(method.body)
+          normalized = PureSequence.normalize(method.body)
+          normalized ? translate_expr(normalized) : nil
         end
 
         def translate_expr(expr : IR::Expr) : String?
-          if expr.is_a?(IR::Literal)
-            translate_literal(expr)
-          elsif expr.is_a?(IR::Var)
-            "(Tartan.IR.Expr.var #{LeanString.escape(expr.name)})"
-          elsif expr.is_a?(IR::Seq)
-            translate_sequence(expr.exprs)
-          elsif expr.is_a?(IR::Branch)
-            translate_branch(expr)
-          elsif expr.is_a?(IR::Return)
-            translate_return(expr)
+          normalized = PureSequence.normalize(expr)
+          return unless normalized
+
+          if normalized.is_a?(IR::Literal)
+            translate_literal(normalized)
+          elsif normalized.is_a?(IR::Var)
+            "(Tartan.IR.Expr.var #{LeanString.escape(normalized.name)})"
+          elsif normalized.is_a?(IR::Seq)
+            translate_sequence(normalized.exprs)
+          elsif normalized.is_a?(IR::Branch)
+            translate_branch(normalized)
+          elsif normalized.is_a?(IR::Return)
+            translate_return(normalized)
           end
         end
 

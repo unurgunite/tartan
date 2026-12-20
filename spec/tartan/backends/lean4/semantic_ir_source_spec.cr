@@ -52,9 +52,23 @@ describe "source-level agreement fixtures" do
     lean.should contain("theorem var_form_agrees : var_form_expr = Tartan.IR.lower var_form_ir := rfl")
   end
 
+  it "normalizes a synthetic early return into an ite with a ret arm" do
+    lean = source_agreement_lean("spec/fixtures/agrees/early_return.cr")
+    lean.should contain("Tartan.Expr.ite")
+    lean.should contain("Tartan.Expr.ret")
+    lean.should contain("theorem early_return_agrees : early_return_expr = Tartan.IR.lower early_return_ir := rfl")
+  end
+
+  it "normalizes nested early returns into nested ite terms" do
+    lean = source_agreement_lean("spec/fixtures/agrees/nested_early_return.cr")
+    lean.should contain("Tartan.Expr.ite")
+    lean.should contain("Tartan.Expr.ret")
+    lean.should contain("theorem nested_return_agrees : nested_return_expr = Tartan.IR.lower nested_return_ir := rfl")
+  end
+
   it "compiles the agreement theorem for every source fixture" do
     pending!("lake is not on PATH") unless Process.find_executable("lake")
-    %w[let_form.rb return_form.rb ite_form.cr var_form.cr].each do |name|
+    %w[let_form.rb return_form.rb ite_form.cr var_form.cr early_return.cr nested_early_return.cr].each do |name|
       source_agreement_compiles?(File.join("spec/fixtures/agrees", name)).should be_true
     end
   end

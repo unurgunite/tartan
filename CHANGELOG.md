@@ -24,6 +24,10 @@ with a `Top` goal as a cutoff rather than a proof.
   frontends, asserts the emitted `letE`, `ret`, `ite` and `var` terms, and compiles each `_agrees` theorem when Lake
   is present. `scripts/check_agrees.rb` reports how many proven methods emit an agreement theorem and re-checks each
   certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the fixtures.
+- Early returns in statement position are normalized by the pure IR encoders: a branch before a continuation
+  distributes the continuation into both arms, so `return 1 if flag; 2` emits an `ite` with a `ret` arm and a final
+  value arm. Nested early returns use the same rewrite, and the emitted `_agrees` theorem still checks the two
+  encoders against `Tartan.IR.lower`. The rewrite is a Crystal-side normalization, not a proved source-to-IR step.
 
 ## [0.2.5] — 2026-12-21
 

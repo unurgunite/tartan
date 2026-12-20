@@ -237,19 +237,21 @@ stays well formed. The Crystal backend lowers methods in that fragment to both `
 `Tartan.IR.Expr` terms (`SemanticIR`) and emits `<method>_expr`, `<method>_ir`, and
 `theorem <method>_agrees : <method>_expr = Tartan.IR.lower <method>_ir := rfl`, so the kernel checks the two encoders
 against the reference lowering. Certificate manifests carry the `typing_contract` judgment and `Certificate::Checker`
-rejects unknown judgment names. The bridge covers literals, variables, assignment sequences, boolean `ite` and returns
-only: calls, exceptions, loops, ivars, globals, phis, rescue, records and non-boolean branches remain hypotheses or
-cutoffs under ADR 0002, assignment is typed as a fresh binding, and the source-to-IR translation stays inside the
-trusted base described above. The decision and its limits are recorded in
-[ADR 0012](docs/adr/0012-ir-evalm-soundness.md) and in [lean/SEMANTICS.md](lean/SEMANTICS.md).
+rejects unknown judgment names. The bridge covers literals, variables, assignment sequences, boolean `ite`, returns
+and early returns normalized into branches with `ret` arms: calls, exceptions, loops, ivars, globals, phis, rescue,
+records and non-boolean branches remain hypotheses or cutoffs under ADR 0002, assignment is typed as a fresh binding,
+and the source-to-IR translation stays inside the trusted base described above. The early-return rewrite is a
+Crystal-side normalization inside the encoders, checked for encoder agreement but not proved as a source-to-IR
+translation step. The decision and its limits are recorded in [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) and in
+[lean/SEMANTICS.md](lean/SEMANTICS.md).
 
-`spec/fixtures/agrees/` holds small synthetic Ruby and Crystal sources for the four source-level shapes the bridge
-covers: an assignment sequence (`let_form.rb`), an explicit return (`return_form.rb`), a boolean branch
-(`ite_form.cr`) and a variable (`var_form.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates
-them through the real frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is
-available. `ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement
-theorem and re-checks each certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the
-fixtures.
+`spec/fixtures/agrees/` holds small synthetic Ruby and Crystal sources for the source-level shapes the bridge covers:
+an assignment sequence (`let_form.rb`), an explicit return (`return_form.rb`), a boolean branch (`ite_form.cr`), a
+variable (`var_form.cr`), and early-return and nested early-return methods (`early_return.cr`,
+`nested_early_return.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates them through the real
+frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is available.
+`ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement theorem and
+re-checks each certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the fixtures.
 
 ## Requirements
 

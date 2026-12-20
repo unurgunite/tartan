@@ -11,12 +11,12 @@ This note states what it trusts, what it limits, and what remains out of scope.
   `tartan cert --check` checks it without trusting the tool that produced it.
 - **The Lean toolchain** (`lake`, `lean`, the core library) is trusted. TARTAN executes it for every proof run, so a
   hostile toolchain on `PATH` is outside the boundary.
-- **The frontend, the AST-to-IR translator, the canonical serializer and the Lean emitter** are trusted code. The Lean
-  kernel checks that the proof matches the emitted statement, not that the statement describes the Ruby or Crystal
-  source. A defect in translation can weaken or misdescribe a theorem while Lean still accepts it, so source-to-IR
-  fidelity is assumed rather than proved. [FIDELITY.md](FIDELITY.md) describes the structural test harness that catches
-  dropped branches, widened types and dropped calls on the corpus and on targeted cases, and the human review that
-  remains necessary for new constructs.
+- **The frontend, the AST-to-IR translator, the canonical serializer, the early-return normalizer and the Lean
+  emitter** are trusted code. The Lean kernel checks that the proof matches the emitted statement, not that the
+  statement describes the Ruby or Crystal source. A defect in translation or normalization can weaken or misdescribe
+  a theorem while Lean still accepts it, so source-to-IR fidelity is assumed rather than proved.
+  [FIDELITY.md](FIDELITY.md) describes the structural test harness that catches dropped branches, widened types and
+  dropped calls on the corpus and on targeted cases, and the human review that remains necessary for new constructs.
 - **The daemon socket** is a local unix socket with mode `0600`. Any process running as the same user can send requests;
   the daemon is not a privilege boundary between local accounts.
 
