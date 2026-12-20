@@ -780,8 +780,8 @@ crystal spec
 cd lean && lake build && lake lint
 ```
 
-The commands below are checked by `scripts/check_docs.sh`; CI runs it after the binary is built, so a documented command
-that stops working fails the build.
+The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
+for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
 
 <!-- docs-check:start -->
 

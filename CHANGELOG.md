@@ -19,8 +19,8 @@ This release hardens the runner and the stores, makes the pinned toolchain repro
   check instead of growing until the machine swaps.
 - `scripts/bootstrap_lean.sh` reads `lean/lean-toolchain`, installs elan and the pinned Lean toolchain, and supports
   `--check` and `--offline` modes without running `lake build`.
-- `scripts/check_docs.sh` runs the CLI examples marked `docs-check` in `README.md`, and CI calls it after building the
-  binary so a documented command cannot rot silently.
+- `scripts/check_docs.sh` runs the CLI examples marked `docs-check` in `README.md` and checks that `COVERAGE.md` has
+  a table row for every cutoff reason; CI calls it after building the binary so documentation cannot rot silently.
 - `README.md` gains a "What a proof covers" section: `proven` is a claim about the canonical IR under the recorded
   premises, and the frontend, translator, serializer and emitter are part of the trusted base.
 - `CERTIFICATES.md` states that `cert_id` is a content hash, not a signature, and that provenance needs a trusted
