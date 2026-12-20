@@ -99,7 +99,7 @@ describe Tartan::Backends::Lean4::SemanticExpr do
     )
     lean = Tartan::Backends::Lean4::Emitter.new.emit(method)
 
-    lean.should contain("import Tartan.Semantics")
+    lean.should contain("import Tartan.IR")
     lean.should contain("def pure_expr : Tartan.Expr :=")
     lean.should contain(%((Tartan.Expr.ret (Tartan.Expr.var "x"))))
   end
@@ -111,7 +111,7 @@ describe Tartan::Backends::Lean4::SemanticExpr do
     )
     lean = Tartan::Backends::Lean4::Emitter.new.emit(method)
 
-    lean.should_not contain("import Tartan.Semantics")
+    lean.should_not contain("import Tartan.IR")
     lean.should_not contain("_expr : Tartan.Expr")
   end
 

@@ -14,8 +14,11 @@ with a `Top` goal as a cutoff rather than a proof.
 
 - `lean/Tartan/IR.lean` defines a typed subset of the canonical IR and a checked lowering to `Tartan.Expr`;
   `evalM_preserves_type_ir` proves that a typed IR expression which compiles and evaluates returns a value refining
-  its declared type while the state stays well formed. The Lean backend emits `def <method>_expr : Tartan.Expr := ...`
-  for pure-fragment methods, and certificate manifests carry the `typing_contract` judgment that the checker validates.
+  its declared type while the state stays well formed. `Tartan.IR.lower` is the reference lowering and `lower_spec`
+  proves it agrees with every `Compiles` derivation. The Lean backend emits `def <method>_expr : Tartan.Expr := ...`,
+  the corresponding `def <method>_ir : Tartan.IR.Expr := ...`, and `<method>_agrees : <method>_expr =
+  Tartan.IR.lower <method>_ir := rfl`, so the two Crystal encoders are checked against the reference lowering in the
+  kernel. Certificate manifests carry the `typing_contract` judgment that the checker validates.
 
 ## [0.2.5] — 2026-12-21
 

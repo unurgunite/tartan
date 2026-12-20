@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.Params
 
@@ -17,6 +17,11 @@ def params (_x : Tartan.Ty) : Tartan.Ty :=
 
 def params_expr : Tartan.Expr :=
   (Tartan.Expr.ret (Tartan.Expr.var "_x"))
+
+def params_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.ret (Tartan.IR.Expr.var "_x"))
+
+theorem params_agrees : params_expr = Tartan.IR.lower params_ir := rfl
 
 theorem params_sound (_x : Tartan.Ty) : Tartan.Subtype (params _x) (Tartan.Ty.intTy) := by
   exact Tartan.subtype_refl _

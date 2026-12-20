@@ -70,7 +70,7 @@ describe "Tartan::Backends::Lean4::Emitter identifiers" do
     method = hostile_method("same", ["α", "β"])
     lean = Tartan::Backends::Lean4::Emitter.new.emit(method)
 
-    binders = lean.each_line.find(&.lstrip.starts_with?("theorem ")) || raise "no theorem line"
+    binders = lean.each_line.find(&.lstrip.starts_with?("theorem same_sound")) || raise "no theorem line"
     names = binders.scan(/\((\S+) : Tartan\.Ty\)/).map(&.[1])
     names.size.should eq(2)
     names.uniq.size.should eq(2)

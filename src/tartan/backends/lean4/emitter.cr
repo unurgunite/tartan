@@ -1,5 +1,6 @@
 require "../../ir"
 require "./semantic_expr"
+require "./semantic_ir"
 
 module Tartan
   module Backends
@@ -111,7 +112,7 @@ module Tartan
           io << "-/\n\n"
           io << "import Tartan.Types\n"
           io << "import Tartan.Subtyping\n"
-          io << "import Tartan.Semantics\n" if SemanticExpr.translate(method)
+          io << "import Tartan.IR\n" if SemanticExpr.translate(method)
           io << "import Tartan.Hypotheses\n" unless method.hypotheses.empty?
           io << "\n"
           io << "namespace #{@namespace}\n\n"
@@ -130,6 +131,11 @@ module Tartan
           if expression = SemanticExpr.translate(method)
             io << "def #{name}_expr : Tartan.Expr :=\n"
             io << "  " << expression << "\n\n"
+            if ir = SemanticIR.translate(method)
+              io << "def #{name}_ir : Tartan.IR.Expr :=\n"
+              io << "  " << ir << "\n\n"
+              io << "theorem #{name}_agrees : #{name}_expr = Tartan.IR.lower #{name}_ir := rfl\n\n"
+            end
           end
         end
 

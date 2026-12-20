@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.Nominal
 
@@ -17,6 +17,11 @@ def nominal : Tartan.Ty :=
 
 def nominal_expr : Tartan.Expr :=
   (Tartan.Expr.lit (Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]) none)
+
+def nominal_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]) none)
+
+theorem nominal_agrees : nominal_expr = Tartan.IR.lower nominal_ir := rfl
 
 theorem nominal_sound : Tartan.Subtype (nominal) (Tartan.Ty.nominal "Array" [Tartan.Ty.top]) := by
   exact Tartan.Subtype.nominal ((Tartan.SubtypeList.cons (Tartan.subtype_top _) Tartan.SubtypeList.nil))

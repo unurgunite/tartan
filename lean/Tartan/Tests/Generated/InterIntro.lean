@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.InterIntro
 
@@ -17,6 +17,11 @@ def inter_intro : Tartan.Ty :=
 
 def inter_intro_expr : Tartan.Expr :=
   (Tartan.Expr.lit (Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+def inter_intro_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+theorem inter_intro_agrees : inter_intro_expr = Tartan.IR.lower inter_intro_ir := rfl
 
 theorem inter_intro_sound : Tartan.Subtype (inter_intro) (Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact (by

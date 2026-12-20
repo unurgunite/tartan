@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.InterElim
 
@@ -17,6 +17,11 @@ def inter_elim : Tartan.Ty :=
 
 def inter_elim_expr : Tartan.Expr :=
   (Tartan.Expr.lit (Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+def inter_elim_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+theorem inter_elim_agrees : inter_elim_expr = Tartan.IR.lower inter_elim_ir := rfl
 
 theorem inter_elim_sound : Tartan.Subtype (inter_elim) (Tartan.Ty.intTy) := by
   exact (by

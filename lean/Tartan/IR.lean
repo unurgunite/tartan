@@ -68,6 +68,30 @@ inductive Compiles : Expr → Tartan.Expr → Prop where
   | ret (value : Expr) (value' : Tartan.Expr) :
       Compiles value value' → Compiles (.ret value) (.ret value')
 
+/-- Reference lowering from the IR-shaped expression to the pure semantics
+expression.  This is the single definition the Crystal emitter must agree
+with; the emitter writes both the IR term and the semantic term, and the
+kernel checks them with `rfl`. -/
+def lower : Expr → Tartan.Expr
+  | .lit ty boolValue => .lit ty boolValue
+  | .var name => .var name
+  | .seq (.assign name value) body => .letE name (lower value) (lower body)
+  | .ite cond thenB elseB => .ite (lower cond) (lower thenB) (lower elseB)
+  | .ret value => .ret (lower value)
+  | _ => .lit .top none
+
+/-- The reference lowering is correct for every compiled expression. -/
+theorem lower_spec {e : Expr} {e' : Tartan.Expr} (hc : Compiles e e') : lower e = e' := by
+  induction hc with
+  | lit ty boolValue => rfl
+  | var name => rfl
+  | assignSeq name value body value' body' _ _ ihValue ihBody =>
+      simp [lower, ihValue, ihBody]
+  | ite cond thenB elseB cond' thenB' elseB' _ _ _ ihCond ihThen ihElse =>
+      simp [lower, ihCond, ihThen, ihElse]
+  | ret value value' _ ihValue =>
+      simp [lower, ihValue]
+
 /-- Every compiled IR expression is pure in the semantics. -/
 theorem compiles_pure {e : Expr} {e' : Tartan.Expr} (hc : Compiles e e') :
     Pure e' := by

@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.Tuple
 
@@ -17,6 +17,11 @@ def tuple : Tartan.Ty :=
 
 def tuple_expr : Tartan.Expr :=
   (Tartan.Expr.lit (Tartan.Ty.tuple [Tartan.Ty.intTy]) none)
+
+def tuple_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.tuple [Tartan.Ty.intTy]) none)
+
+theorem tuple_agrees : tuple_expr = Tartan.IR.lower tuple_ir := rfl
 
 theorem tuple_sound : Tartan.Subtype (tuple) (Tartan.Ty.tuple [Tartan.Ty.top]) := by
   exact Tartan.Subtype.tuple ((Tartan.SubtypeList.cons (Tartan.subtype_top _) Tartan.SubtypeList.nil))

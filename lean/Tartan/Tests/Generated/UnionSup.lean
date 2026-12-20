@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.UnionSup
 
@@ -17,6 +17,11 @@ def union_sup : Tartan.Ty :=
 
 def union_sup_expr : Tartan.Expr :=
   (Tartan.Expr.lit (Tartan.Ty.intTy) none)
+
+def union_sup_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.intTy) none)
+
+theorem union_sup_agrees : union_sup_expr = Tartan.IR.lower union_sup_ir := rfl
 
 theorem union_sup_sound : Tartan.Subtype (union_sup) (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact Tartan.Subtype.union_sup (by simp [union_sup])
