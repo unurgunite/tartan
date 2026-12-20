@@ -16,6 +16,10 @@ with a `Top` goal as a cutoff rather than a proof.
   inventing an HIR: compatible guards preserve the source contract through `Refines`, invalidation advances the block
   version and drops assumptions, and a fresh install requires a refining contract. Compile-time examples cover the
   `corpus/jit` fixture shapes; [YJIT.md](YJIT.md) and ADR 0011 separate what is proved from runtime hypotheses.
+- `lean/Tartan/Tests/ZjitFixtures.lean` states one `fixture_<stem>` theorem for every `corpus/jit` program in the
+  modelled ZJIT slice, covering Fixnum, String, Hash, BoolExact, heap-class membership and a side exit after `test`;
+  the `TartanTests` Lake target compiles all 17 without `sorry` or custom axioms, and `spec/tartan/zjit_fixtures_spec.cr`
+  requires a theorem for every `corpus/jit` fixture stem.
 - `scripts/yjit_fixtures.rb` runs every `corpus/jit` fixture under YARV and YJIT, requires a matching
   `fixture_<stem>` theorem in `lean/Tartan/Tests/YjitFixtures.lean`, checks that YJIT compiled the program, and reports
   any YARV/YJIT fingerprint difference as a candidate with a repro. The jit-diff CI job runs it after the engine
