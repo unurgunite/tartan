@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.Refl
 
 def refl : Tartan.Ty :=
   Tartan.Ty.intTy
+
+def refl_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.intTy) none)
 
 theorem refl_sound : Tartan.Subtype (refl) (Tartan.Ty.intTy) := by
   exact Tartan.subtype_refl _

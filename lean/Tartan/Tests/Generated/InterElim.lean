@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.InterElim
 
 def inter_elim : Tartan.Ty :=
   Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]
+
+def inter_elim_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
 
 theorem inter_elim_sound : Tartan.Subtype (inter_elim) (Tartan.Ty.intTy) := by
   exact (by

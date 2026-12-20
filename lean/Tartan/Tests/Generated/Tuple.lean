@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.Tuple
 
 def tuple : Tartan.Ty :=
   Tartan.Ty.tuple [Tartan.Ty.intTy]
+
+def tuple_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.tuple [Tartan.Ty.intTy]) none)
 
 theorem tuple_sound : Tartan.Subtype (tuple) (Tartan.Ty.tuple [Tartan.Ty.top]) := by
   exact Tartan.Subtype.tuple ((Tartan.SubtypeList.cons (Tartan.subtype_top _) Tartan.SubtypeList.nil))
