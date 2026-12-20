@@ -175,8 +175,8 @@ flowchart TB
     Runner -.-> Emitter
     Runner -.-> Server
     Server -.-> Serializer
-    classDef planned fill: #f6f6f6, stroke: #999, stroke-dasharray: 4 3, color: #555
-class RBS, CFE, YJIT, ZJIT, Runner, Server planned
+    classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
+    class RBS,CFE,YJIT,ZJIT,Runner,Server planned
 ```
 
 Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly;
@@ -266,83 +266,45 @@ binaries already carry the parser, so nothing is installed at run time.
 
 ## Commands
 
+Every command accepts `--help`. Output formats are described under [Output formats](#output-formats), and the exit
+statuses under [Exit codes](#exit-codes).
+
+### --version
+
 ```shell
 tartan --version
+```
+
+Prints the TARTAN version.
+
+### doctor
+
+```shell
 tartan doctor
+tartan doctor --format json
+```
+
+Checks that the Lean toolchain, `lake`, `elan` and the compiler inputs needed on this machine are present. A missing
+required tool is reported and exits `2`; a release binary does not need the source-build tools.
+
+### verify
+
+```shell
 tartan verify method.json
 tartan verify method.json --format json
 tartan verify method.json --format sarif
 tartan verify source.cr
 tartan verify script.rb --declarations signatures.json
-tartan ir source.cr
-tartan ir script.rb
-tartan ir source.cr --output methods.json
-tartan ir source.cr --format text
-tartan ir source.cr --format sarif
-tartan coverage source.cr
-tartan coverage source.cr --format json
-tartan coverage source.cr --format sarif
-tartan corpus
-tartan corpus corpus/ruby
-tartan corpus --format json
-tartan premises script.rb
-tartan premises script.rb --format sarif
-tartan cert method.json
-tartan cert method.json --format json
-tartan cert --check <bundle|cert_id>
-tartan lean method.json
-tartan lean method.json --check
-tartan lean method.json --format json
-tartan doctor --format json
-tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
-tartan zjit-audit dump.hir
-tartan declarations lib/ --output declarations.json
-tartan server
-tartan cache stats
-tartan cache stats --format json
-tartan cache prune --older-than 30
-tartan cache prune --max-size 100M
 ```
 
-`tartan ir` parses a Crystal or Ruby file, translates every fully typed method into the canonical IR, and prints a JSON
-array of method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. `--format text` prints
-one line per method, and `--format sarif` writes the cutoffs as a SARIF 2.1.0 log. Constructs outside the supported
-subset are reported as cutoffs with a hint on stderr and make the command exit `2`, because an unchecked obligation is
-not a refutation.
-
-`tartan coverage path...` translates and proves every method under the given files or directories, and reports how they
-split between proven, conditional, refuted and cut off. A file is proved with one Lean run, every method in its own
-namespace; if that run fails, the file is re-proved method by method so a single broken method cannot hide its
-neighbours' diagnostics. Every method is counted once, so the report diffs cleanly between runs.
-
-`--baseline .tartan/coverage-baseline.json` compares the run with the checked-in baseline and exits `4` on a regression;
-`--write-baseline` refreshes it. The report and the baseline are the same document. The schema lives in
-[COVERAGE.md](COVERAGE.md).
-
-`tartan corpus` translates every file under the given directory (`corpus/crystal` by default), proves each method
-through Lean, and compares the result with the `# expect: <verdict>` line at the top of the file. The runner picks the
-frontend from the extension, so `tartan corpus corpus/ruby` covers the Ruby cases. It exits `0` when every file matches
-and `1` when one does not, and it is the regression gate that keeps a violated contract from being reported as proven.
-The corpus format and the current cases live in [CORPUS.md](CORPUS.md).
-
-`tartan cert` verifies a method and writes a certificate bundle: a manifest with the toolchain pins, premises and
-axioms, the canonical IR, and the emitted Lean module, all under an id hashed from semantic inputs only. `--check`
-re-checks an existing bundle by recomputing the id, re-emitting the module from the stored IR and compiling it again.
-The layout, the id inputs and the meaning of every field live in [CERTIFICATES.md](CERTIFICATES.md).
-
-`tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it
-with `lake env lean`, or `--output PATH` to write it to a file.
-
-`tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text, with
-`--format json`, or as a SARIF 2.1.0 log with `--format sarif` for editors and code scanning. The JSON schema and the
-SARIF mapping are versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the
-method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the
-payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints one block
-per method, JSON mode one object per line, and sarif one log with every method and cutoff of the run.
+Emits the module, compiles it with `lake env lean`, and reports diagnostics as text, with `--format json`, or as a
+SARIF 2.1.0 log with `--format sarif` for editors and code scanning. The JSON schema and the SARIF mapping are
+versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the method source span,
+and every error carries the branch trace of the walked IR. Use `-` as the input path to read the payload from stdin. A
+`.cr` or `.rb` path is translated first and every method is verified; text mode prints one block per method, JSON mode
+one object per line, and sarif one log with every method and cutoff of the run.
 
 `--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md).
-`tartan declarations PATH...` converts `.rbs` and `.rbi` files (or directories walked recursively) into that document;
-unsupported constructs are reported as diagnostics instead of being widened to `untyped`.
 
 The report carries a four-valued verdict. `proven` means every obligation in the translated IR holds with nothing
 assumed, `conditional` means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff`
@@ -356,20 +318,146 @@ A premise is a call the frontend could not resolve: instead of a silent `Top` th
 parameter, so the assumption is visible in the statement. `--strict` or `--deny-assumptions` turns any open premise into
 exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open.
 
-`tartan server` serves `tartan verify` over JSON-RPC 2.0 on a unix socket, one request or a batch array per line of
-JSON, so another process checks many files over one connection without spawning the binary. The report objects and exit
-codes are the same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from the
-proof cache. `--workspace DIR` points the daemon at a Lean project outside its working directory, and clients outside
-the TARTAN checkout should send absolute file paths. The protocol, socket path and workspace rules live in
-[SERVER.md](SERVER.md).
+### ir
 
-`tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
-script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,
-`violated`, `missing` or `untyped` per premise (`--format json` for tools, `--format sarif` for editors). A premise that
-holds is a fact instead of an assumption; a violated one exits `1`, because the claim the theorem rests on is false.
+```shell
+tartan ir source.cr
+tartan ir script.rb
+tartan ir source.cr --output methods.json
+tartan ir source.cr --format text
+tartan ir source.cr --format sarif
+```
+
+Parses a Crystal or Ruby file, translates every fully typed method into the canonical IR, and prints a JSON array of
+method payloads. Feed one of them to `tartan lean` or `tartan verify` to reach Lean. `--output PATH` writes the payload
+to a file, `--format text` prints one line per method, and `--format sarif` writes the cutoffs as a SARIF 2.1.0 log.
+Constructs outside the supported subset are reported as cutoffs with a hint on stderr and make the command exit `2`,
+because an unchecked obligation is not a refutation.
+
+### lean
+
+```shell
+tartan lean method.json
+tartan lean method.json --check
+tartan lean method.json --format json
+```
+
+Reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with
+`lake env lean`, or `--output PATH` to write it to a file.
+
+### declarations
+
+```shell
+tartan declarations lib/ --output declarations.json
+```
+
+Converts `.rbs` and `.rbi` files, or directories walked recursively, into a declarations JSON document. Unsupported
+constructs are reported as diagnostics instead of being widened to `untyped`.
+
+### coverage
+
+```shell
+tartan coverage source.cr
+tartan coverage source.cr --format json
+tartan coverage source.cr --format sarif
+```
+
+Translates and proves every method under the given files or directories, and reports how they split between proven,
+conditional, refuted and cut off. A file is proved with one Lean run, every method in its own namespace; if that run
+fails, the file is re-proved method by method so a single broken method cannot hide its neighbours' diagnostics. Every
+method is counted once, so the report diffs cleanly between runs.
+
+`--baseline .tartan/coverage-baseline.json` compares the run with the checked-in baseline and exits `4` on a
+regression; `--write-baseline` refreshes it. The report and the baseline are the same document. The schema lives in
+[COVERAGE.md](COVERAGE.md).
+
+### corpus
+
+```shell
+tartan corpus
+tartan corpus corpus/ruby
+tartan corpus --format json
+```
+
+Translates every file under the given directory (`corpus/crystal` by default), proves each method through Lean, and
+compares the result with the `# expect: <verdict>` line at the top of the file. The runner picks the frontend from the
+extension, so `tartan corpus corpus/ruby` covers the Ruby cases. It exits `0` when every file matches and `1` when one
+does not, and it is the regression gate that keeps a violated contract from being reported as proven. The corpus format
+and the current cases live in [CORPUS.md](CORPUS.md).
+
+### premises
+
+```shell
+tartan premises script.rb
+tartan premises script.rb --format sarif
+```
+
+Takes the open premises from a method and checks them against the running program. It generates a Ruby script that
+loads the file and asks the value it finds whether the assumed type describes it, then reports `held`, `violated`,
+`missing` or `untyped` per premise (`--format json` for tools, `--format sarif` for editors). A premise that holds is a
+fact instead of an assumption; a violated one exits `1`, because the claim the theorem rests on is false.
+
 Only constant premises are checked today: a constant exists once the file is loaded, while a call premise would need a
 receiver and arguments. The constant is looked up the way Ruby looks it up, innermost scope first, so a read inside
 `A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
+
+### cert
+
+```shell
+tartan cert method.json
+tartan cert method.json --format json
+tartan cert --check <bundle|cert_id>
+```
+
+Verifies a method and writes a certificate bundle: a manifest with the toolchain pins, premises and axioms, the
+canonical IR, and the emitted Lean module, all under an id hashed from semantic inputs only. `--check` re-checks an
+existing bundle by recomputing the id, re-emitting the module from the stored IR and compiling it again. The layout, the
+id inputs and the meaning of every field live in [CERTIFICATES.md](CERTIFICATES.md).
+
+### server
+
+```shell
+tartan server
+```
+
+Serves `tartan verify` over JSON-RPC 2.0 on a unix socket, one request or a batch array per line of JSON, so another
+process checks many files over one connection without spawning the binary. The report objects and exit codes are the
+same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from the proof cache.
+`--workspace DIR` points the daemon at a Lean project outside its working directory, and clients outside the TARTAN
+checkout should send absolute file paths. The protocol, socket path and workspace rules live in [SERVER.md](SERVER.md).
+
+### c-audit
+
+```shell
+tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
+tartan c-audit --include spec/fixtures/cruby_c --format json spec/fixtures/cruby_c/unsafe.c
+```
+
+Reads CRuby C sources through Clang's JSON AST and checks array and string payload accesses against the type guards
+visible in the function. Exit `0` means every access is guarded, `1` reports a missing guard, and `2` is a Clang or
+option error. See [CRuby C audit](#cruby-c-audit).
+
+### zjit-audit
+
+```shell
+tartan zjit-audit dump.hir
+```
+
+Reads a ZJIT `--zjit-dump-hir` text dump and reports declared-type mismatches as triage candidates with a repro line.
+Exit `0` means no candidates, `1` means a candidate was found, and `2` is a parse or option error. See
+[ZJIT HIR audit](#zjit-hir-audit).
+
+### cache
+
+```shell
+tartan cache stats
+tartan cache stats --format json
+tartan cache prune --older-than 30
+tartan cache prune --max-size 100M
+```
+
+`tartan cache stats` reports the entry count, size and oldest entry, and `tartan cache prune` removes entries older
+than a number of days or above a size budget. See [Proof cache](#proof-cache).
 
 ## Measuring the numbers
 

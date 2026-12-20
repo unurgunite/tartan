@@ -85,3 +85,13 @@ When a real dump produces a candidate:
 The slice intentionally leaves control-flow merges, block-call edges, object shapes, patch-point invalidation, side-exit
 snapshots and code generation outside the model; a candidate touching those areas is a prompt to extend the model before
 calling it a bug.
+
+## Fixture model cases
+
+`lean/Tartan/Tests/ZjitFixtures.lean` gives every `corpus/jit` program a matching `fixture_<stem>` theorem and is
+compiled by the `TartanTests` Lake target. The straight-line ZJIT slice does not model block versions or heap shapes, so
+the theorems state the type-membership or side-exit property the fixture's hot path relies on rather than claiming to
+extract a live dump: Fixnum guards reject heap and nil values, String and Hash guards accept their exact heap class,
+`BoolExact` is disjoint from Fixnum, `jit_side_exit_ensure` takes a side exit when a String reaches a Fixnum guard, and
+`super_redefinition_after_warm` ends with a `CBool` through `test` and `ret`. All 17 theorems are proved without
+`sorry` or custom axioms.
