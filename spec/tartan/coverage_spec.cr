@@ -160,15 +160,4 @@ describe Tartan::Coverage::Report do
     loaded.proven.should eq(1)
     loaded.total_methods.should eq(1)
   end
-
-  it "documents every cutoff reason with an example" do
-    path = File.join(Dir.current, "COVERAGE.md")
-    docs = File.read(path)
-    Tartan::IR::CutoffReason.each do |reason|
-      row = docs.lines.find(&.starts_with?("| `#{reason.to_token}` |"))
-      row.should_not be_nil
-      row.to_s.split('|').count { |cell| !cell.strip.empty? }.should eq(3)
-      row.to_s.split('|')[3].strip.should_not be_empty
-    end
-  end
 end

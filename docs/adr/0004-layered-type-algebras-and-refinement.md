@@ -26,8 +26,8 @@ its own guard language. A single `EvalM` covering all of that is not a model, it
 
 `Tartan.Refines : LowTy → Ty → Prop` states that a machine representation faithfully implements a source type. The
 connection to the existing subtyping lattice is a weakening lemma: if `l₁ <: l₂` at the low level and `l₂` refines `t`,
-then `l₁` refines `t`. That lemma is what lets a JIT guard or a C tag be compared with an RBS contract without pretending
-they are the same object.
+then `l₁` refines `t`. That lemma is what lets a JIT guard or a C tag be compared with an RBS contract without
+pretending they are the same object.
 
 ### Semantics stay per layer
 

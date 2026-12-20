@@ -36,7 +36,8 @@ Opaque calls are outside this fragment. They will enter as contract hypotheses o
 
 ## Typing
 
-`HasType Γ e T` is the static judgment. A `letE` binding must use a name that is fresh in `Γ`, so the new binding does not shadow an older one. Branch arms must have the same type. The condition has type `boolTy`.
+`HasType Γ e T` is the static judgment. A `letE` binding must use a name that is fresh in `Γ`, so the new binding does
+not shadow an older one. Branch arms must have the same type. The condition has type `boolTy`.
 
 ## Evaluation
 
@@ -48,15 +49,18 @@ Opaque calls are outside this fragment. They will enter as contract hypotheses o
 - `ite` evaluates the condition and then one branch, selected by the boolean payload.
 - `ret` returns the value of its subexpression.
 
-The relation is not an executable interpreter. It is a proof object that records one evaluation step. The fuel index documents the intended cost model.
+The relation is not an executable interpreter. It is a proof object that records one evaluation step. The fuel index
+documents the intended cost model.
 
 ## Preservation
 
 `evalM_preserves_type` states:
 
-> If a pure expression has type `T`, the starting state is well formed for `Γ`, and `EvalM` returns a value `v` and state `s'`, then `Subtype v.ty T` holds and `s'` is well formed for `Γ`.
+> If a pure expression has type `T`, the starting state is well formed for `Γ`, and `EvalM` returns a value `v` and
+> state `s'`, then `Subtype v.ty T` holds and `s'` is well formed for `Γ`.
 
-The proof is by induction on the evaluation derivation. The `letE` case uses the freshness invariant to show that allocation does not disturb older bindings.
+The proof is by induction on the evaluation derivation. The `letE` case uses the freshness invariant to show that
+allocation does not disturb older bindings.
 
 ## Limits
 

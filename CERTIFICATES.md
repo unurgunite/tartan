@@ -8,13 +8,16 @@ only.
 
 A bundle is a directory named by its `cert_id` with exactly three files:
 
-| File | Content |
-| :--- | :------ |
+| File            | Content                                              |
+|:----------------|:-----------------------------------------------------|
 | `manifest.json` | hashes, verdict, premises, axioms and toolchain pins |
-| `ir.json` | the canonical IR that was proved |
-| `Module.lean` | the emitted Lean module |
+| `ir.json`       | the canonical IR that was proved                     |
+| `Module.lean`   | the emitted Lean module                              |
 
 The manifest holds no payload, so it stays small enough to read in a review. The payload lives beside it.
+
+The `cert_id` is a content hash, not a signature. It proves that the bundle is internally consistent and reproducible;
+it does not identify who produced it. Publish the id through a channel you already trust when provenance matters.
 
 ## Writing a bundle
 
@@ -100,7 +103,12 @@ changes neither the type algebra, the contracts nor the premises must not invali
     "language": "crystal",
     "symbol": "User#greet",
     "file": "src/user.cr",
-    "span": { "start_line": 12, "start_column": 3, "end_line": 18, "end_column": 5 }
+    "span": {
+      "start_line": 12,
+      "start_column": 3,
+      "end_line": 18,
+      "end_column": 5
+    }
   },
   "tcb": {
     "tartan_version": "0.1.0",
@@ -112,7 +120,7 @@ changes neither the type algebra, the contracts nor the premises must not invali
   },
   "inputs": {
     "ir_sha256": "fad49b6e...",
-    "ir_payload": { }
+    "ir_payload": {}
   },
   "hypotheses": [
     {
@@ -137,7 +145,8 @@ changes neither the type algebra, the contracts nor the premises must not invali
 
 `judgment` names which claim the proof supports: `typing_contract`, `vm_assumption` or `refinement`. Without it the
 word "sound" means different things at different layers. `verdict` and the hypothesis object are described in
-[DIAGNOSTICS.md](DIAGNOSTICS.md); the design rationale is in [docs/adr/0001](docs/adr/0001-tcb-and-certificate-bundle.md).
+[DIAGNOSTICS.md](DIAGNOSTICS.md); the design rationale is
+in [docs/adr/0001](docs/adr/0001-tcb-and-certificate-bundle.md).
 
 ## What a certificate does not prove
 

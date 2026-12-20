@@ -103,6 +103,8 @@ module Tartan
       return unless storable?(report, workspace)
       path = path_for(key)
       Dir.mkdir_p(File.dirname(path))
+      File.chmod(dir, File::Permissions.new(0o700))
+      File.chmod(File.dirname(path), File::Permissions.new(0o700))
       File.write(path, report.to_json)
     rescue IO::Error
       # A cache that cannot be written is a slower run, never a failed one.
