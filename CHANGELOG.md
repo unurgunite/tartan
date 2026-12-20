@@ -30,6 +30,10 @@ with a `Top` goal as a cutoff rather than a proof.
   intersections as diagnostics instead of widening them to `untyped`.
 - Declaration type parsing accepts `top` and `bot` and parses unions nested inside generic arguments, tuple elements and
   nilable types.
+- [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json 3.3.1 and msgpack
+  1.8.3 C extensions, and two locally generated ZJIT HIR dumps. `c-audit` now recognizes the uppercase inline
+  accessors and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`),
+  and `spec/fixtures/cruby_c/inline_accessors.c` pins that pattern.
 
 ## [0.2.3] — 2026-12-20
 

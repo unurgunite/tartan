@@ -852,8 +852,12 @@ of crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corp
 `--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
 function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
-types onto the wrong arguments. Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are
-available; linting the stub declarations alone would not exercise them meaningfully.
+types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
+functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
+[AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json and msgpack
+extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
+Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are available; linting the stub
+declarations alone would not exercise them meaningfully.
 
 ## Static tooling
 
