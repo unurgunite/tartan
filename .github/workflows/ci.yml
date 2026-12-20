@@ -250,6 +250,9 @@ jobs:
         continue-on-error: true
         run: ./bin/tartan coverage src
 
+      - name: Check emitter agreement on TARTAN and the source fixtures
+        run: ruby scripts/check_agrees.rb src spec/fixtures/agrees
+
   jit-diff:
     name: JIT differential (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest

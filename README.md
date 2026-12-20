@@ -243,6 +243,14 @@ cutoffs under ADR 0002, assignment is typed as a fresh binding, and the source-t
 trusted base described above. The decision and its limits are recorded in
 [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) and in [lean/SEMANTICS.md](lean/SEMANTICS.md).
 
+`spec/fixtures/agrees/` holds small synthetic Ruby and Crystal sources for the four source-level shapes the bridge
+covers: an assignment sequence (`let_form.rb`), an explicit return (`return_form.rb`), a boolean branch
+(`ite_form.cr`) and a variable (`var_form.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates
+them through the real frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is
+available. `ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement
+theorem and re-checks each certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the
+fixtures.
+
 ## Requirements
 
 - Crystal 1.22.3 or newer

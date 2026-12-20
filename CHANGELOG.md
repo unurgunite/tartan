@@ -19,6 +19,11 @@ with a `Top` goal as a cutoff rather than a proof.
   the corresponding `def <method>_ir : Tartan.IR.Expr := ...`, and `<method>_agrees : <method>_expr =
   Tartan.IR.lower <method>_ir := rfl`, so the two Crystal encoders are checked against the reference lowering in the
   kernel. Certificate manifests carry the `typing_contract` judgment that the checker validates.
+- `spec/fixtures/agrees/` pins the four source-level pure forms (assignment sequence, return, boolean branch and
+  variable) with synthetic Ruby and Crystal fixtures; `semantic_ir_source_spec.cr` translates them through the
+  frontends, asserts the emitted `letE`, `ret`, `ite` and `var` terms, and compiles each `_agrees` theorem when Lake
+  is present. `scripts/check_agrees.rb` reports how many proven methods emit an agreement theorem and re-checks each
+  certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the fixtures.
 
 ## [0.2.5] — 2026-12-21
 
