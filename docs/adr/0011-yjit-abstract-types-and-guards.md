@@ -15,8 +15,9 @@ The model maps a subset of YJIT types into `Tartan.LowTy`, reuses `Tartan.Refine
 guard compatibility in the direction of `Type::diff(expected, current)`. A compatible guard narrows the type, an
 incompatible guard side-exits, invalidation advances the block version and clears the active assumption, and an install
 step requires the new assumption to refine its contract. The proved results are `guard_preserves`, `step_preserves` and
-`invalidate_version`; the compile-time examples in `lean/Tartan/Tests.lean` cover the shapes of the `corpus/jit`
-fixtures.
+`invalidate_version`. `lean/Tartan/Tests/YjitFixtures.lean` names a `fixture_<stem>` theorem per `corpus/jit` program,
+and `scripts/yjit_fixtures.rb` runs those real programs under YARV and YJIT, requires the matching theorem, and reports
+a YARV/YJIT fingerprint difference as a candidate with a repro.
 
 ## Consequences
 

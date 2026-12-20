@@ -269,6 +269,9 @@ jobs:
       - name: Compare engines
         run: ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
 
+      - name: Run the YJIT fixtures against the model
+        run: ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+
   versions:
     name: Versions
     runs-on: ubuntu-latest
