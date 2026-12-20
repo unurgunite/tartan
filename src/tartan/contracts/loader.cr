@@ -1,4 +1,5 @@
 require "./entry"
+require "../limits"
 
 module Tartan
   module Contracts
@@ -41,8 +42,8 @@ module Tartan
       def parse(text : String) : IR::Type
         text = text.strip
         members = split_union(text)
-        return parse_atom(members.first) if members.size == 1
-        IR::Type::Union.new(members.map { |member| parse_atom(member) }).normalize
+        return parse_atom(members.first, 0) if members.size == 1
+        IR::Type::Union.new(members.map { |member| parse_atom(member, 0) }).normalize
       end
 
       private def split_union(text : String) : Array(String)
@@ -69,28 +70,38 @@ module Tartan
         parts
       end
 
-      private def parse_atom(text : String) : IR::Type
+      private def parse_atom(text : String, depth : Int32) : IR::Type
+        check_depth(depth)
         text = text.strip
         return PRIMITIVES[text] if PRIMITIVES.has_key?(text)
-        return nilable(text) if text.ends_with?(NILABLE)
-        return tuple(text) if text.starts_with?(TUPLE) && text.ends_with?(')')
+        return nilable(text, depth) if text.ends_with?(NILABLE)
+        return tuple(text, depth) if text.starts_with?(TUPLE) && text.ends_with?(')')
         if (open = text.index('(')) && text.ends_with?(')')
           name = text[0, open]
           inner = text[(open + 1)..-2]
-          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_atom(arg) })
+          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_atom(arg, depth + 1) })
         end
         IR::Type::Nominal.new(text)
       end
 
-      private def nilable(text : String) : IR::Type
-        inner = parse_atom(text[0, text.size - 1])
+      private def nilable(text : String, depth : Int32) : IR::Type
+        inner = parse_atom(text[0, text.size - 1], depth)
         return inner if inner.is_a?(IR::Type::Top)
         IR::Type::Union.new([inner, IR::Type::NilTy.new]).normalize
       end
 
-      private def tuple(text : String) : IR::Type
+      private def tuple(text : String, depth : Int32) : IR::Type
         inner = text[TUPLE.size, text.size - TUPLE.size - 1]
-        IR::Type::Tuple.new(inner.empty? ? [] of IR::Type : split_list(inner, ',').map { |elem| parse_atom(elem) })
+        elems = inner.empty? ? [] of IR::Type : split_list(inner, ',').map { |elem| parse_atom(elem, depth + 1) }
+        IR::Type::Tuple.new(elems)
+      end
+
+      private def check_depth(depth : Int32) : Nil
+        limit = Limits.max_type_depth
+        return unless limit
+        if depth.to_i64 > limit
+          raise Error.new("type nesting exceeds #{limit} levels (#{Limits::MAX_TYPE_DEPTH_ENV})")
+        end
       end
     end
 
@@ -156,15 +167,16 @@ module Tartan
       end
 
       def load(path : String) : Registry
-        manifest = Manifest.from_json(File.read(path))
+        manifest = Manifest.from_json(read_manifest(path))
         unless manifest.schema_version == SCHEMA_VERSION
           raise Error.new("unsupported contract manifest schema #{manifest.schema_version} in #{path}")
         end
+        validate_manifest(manifest, path)
         Registry.new(
           namespace: manifest.namespace,
           contract_set_version: manifest.contract_set_version,
           target_runtime: manifest.target_runtime,
-          entries: manifest.entries.map { |raw| entry(raw) },
+          entries: manifest.entries.map { |raw| entry(raw, path) },
         )
       rescue ex : JSON::ParseException | File::Error
         raise Error.new("cannot load contract manifest #{path}: #{ex.message}")
@@ -174,14 +186,61 @@ module Tartan
         load(default_path(language))
       end
 
-      private def entry(raw : RawEntry) : Entry
+      private def read_manifest(path : String) : String
+        if limit = Limits.max_import_bytes
+          size = File.size(path)
+          if size > limit
+            raise Error.new("contract manifest #{path} is #{size} bytes, limit is #{limit} (#{Limits::MAX_IMPORT_BYTES_ENV})")
+          end
+        end
+        File.read(path)
+      end
+
+      private def validate_manifest(manifest : Manifest, path : String) : Nil
+        if (limit = Limits.max_import_entries) && manifest.entries.size.to_i64 > limit
+          raise Error.new("contract manifest #{path} has #{manifest.entries.size} entries, limit is #{limit} (#{Limits::MAX_IMPORT_ENTRIES_ENV})")
+        end
+        if manifest.namespace.empty? || manifest.contract_set_version.empty? || manifest.target_runtime.empty?
+          raise Error.new("contract manifest #{path} has an empty namespace, version or runtime")
+        end
+        seen = Set(String).new
+        manifest.entries.each { |raw| validate_entry(raw, path, seen) }
+      end
+
+      private def validate_entry(raw : RawEntry, path : String, seen : Set(String)) : Nil
+        key = "#{raw.receiver}##{raw.method}/#{raw.arity}"
+        if raw.receiver.empty? || raw.method.empty?
+          raise Error.new("contract manifest #{path} has an entry with an empty receiver or method")
+        end
+        if raw.arity < 0 || raw.params.size != raw.arity || raw.params.any?(&.empty?)
+          raise Error.new("contract #{key} in #{path} lists #{raw.params.size} parameter names for arity #{raw.arity}")
+        end
+        if raw.return_type.strip.empty? || raw.trust.empty?
+          raise Error.new("contract #{key} in #{path} has an empty return type or trust level")
+        end
+        raise Error.new("duplicate contract #{key} in #{path}") if seen.includes?(key)
+        seen << key
+      end
+
+      private def entry(raw : RawEntry, path : String) : Entry
+        key = "#{raw.receiver}##{raw.method}/#{raw.arity}"
+        return_type = begin
+          TypeParser.parse(raw.return_type)
+        rescue ex : Error
+          raise Error.new("contract #{key} in #{path}: #{ex.message}")
+        end
+        purity = begin
+          IR::Purity.from_json_token(raw.purity)
+        rescue ex : ArgumentError
+          raise Error.new("contract #{key} in #{path}: #{ex.message}")
+        end
         Entry.new(
           receiver: raw.receiver,
           method: raw.method,
           arity: raw.arity,
           params: raw.params,
-          return_type: TypeParser.parse(raw.return_type),
-          purity: IR::Purity.from_json_token(raw.purity),
+          return_type: return_type,
+          purity: purity,
           trust: raw.trust,
         )
       end

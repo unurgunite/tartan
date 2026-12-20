@@ -81,6 +81,12 @@ so the second and third locations both work. A missing or malformed manifest is 
 Entries must be sorted by receiver, then method, then arity. The registry sorts before hashing anyway, so an unsorted
 file still produces the same `contracts_sha256`, but a sorted file diffs cleanly.
 
+Both contract manifests and declaration documents are treated as untrusted input. A document larger than
+`TARTAN_MAX_IMPORT_BYTES` (4 MiB), one with more than `TARTAN_MAX_IMPORT_ENTRIES` (10,000) entries, one with type text
+nested deeper than `TARTAN_MAX_TYPE_DEPTH` (64) levels, or one with empty names or types, an arity that disagrees with
+its parameter list, a duplicate contract key or declaration, an unknown parameter kind or an invalid purity token is
+rejected with a contract error. Set a numeric limit to `0` to disable it.
+
 ## Declared signatures
 
 A file passed with `--declarations PATH` supplies the declared types of the methods under test. TARTAN does not parse
