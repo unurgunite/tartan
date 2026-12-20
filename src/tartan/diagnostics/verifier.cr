@@ -6,6 +6,7 @@ require "./reporter"
 require "../backends/lean4/emitter"
 require "./report"
 require "../cache"
+require "../limits"
 
 module Tartan
   module Diagnostics
@@ -74,6 +75,9 @@ module Tartan
         probe : String = "",
         timeout : Time::Span? = nil,
       ) : Outcome
+        if oversized = oversized_ir_outcome(method)
+          return oversized
+        end
         settled = settled_outcome(method)
         return settled if settled
         # A probe asks Lean a question the cache cannot answer (the axiom list),
@@ -98,6 +102,21 @@ module Tartan
         cache_key : String?,
       ) : Outcome
         lean ||= Backends::Lean4::Emitter.new.emit(method)
+        if oversized = oversized_proof_outcome(method, lean, probe)
+          return oversized
+        end
+        compile_module(method, lake, workspace, lean, probe, timeout, cache_key)
+      end
+
+      private def compile_module(
+        method : IR::Method,
+        lake : String,
+        workspace : String,
+        lean : String,
+        probe : String,
+        timeout : Time::Span?,
+        cache_key : String?,
+      ) : Outcome
         hypotheses = method.hypotheses
         File.tempfile("tartan-verify", ".lean") do |file|
           file.print lean
@@ -178,6 +197,37 @@ module Tartan
           "tartan.tautological_premises",
           "error",
           "every premise restates the goal, so nothing was proved about #{method.symbol}",
+          span.try(&.file),
+          span.try(&.start_line),
+          span.try(&.start_column),
+        )
+        Report.new([diagnostic], method.hypotheses)
+      end
+
+      private def oversized_ir_outcome(method : IR::Method) : Outcome?
+        limit = Limits.max_ir_nodes
+        return unless limit
+        nodes = IR::Size.method_nodes(method)
+        return unless nodes > limit
+        message = "IR for #{method.symbol} has #{nodes} nodes, limit is #{limit} (#{Limits::MAX_IR_NODES_ENV})"
+        Outcome.new(size_limit_report(method, message), LeanResult.new("", message, false, 2))
+      end
+
+      private def oversized_proof_outcome(method : IR::Method, lean : String, probe : String) : Outcome?
+        limit = Limits.max_proof_bytes
+        return unless limit
+        bytes = (lean.bytesize + probe.bytesize).to_i64
+        return unless bytes > limit
+        message = "emitted Lean module for #{method.symbol} is #{bytes} bytes, limit is #{limit} (#{Limits::MAX_PROOF_BYTES_ENV})"
+        Outcome.new(size_limit_report(method, message), LeanResult.new("", message, false, 2))
+      end
+
+      private def size_limit_report(method : IR::Method, message : String) : Report
+        span = method.span
+        diagnostic = Diagnostic.new(
+          "tartan.search_limit_exceeded",
+          "error",
+          message,
           span.try(&.file),
           span.try(&.start_line),
           span.try(&.start_column),

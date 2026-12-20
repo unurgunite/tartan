@@ -1,0 +1,173 @@
+require "../../spec_helper"
+require "file_utils"
+
+private def declaration_fixture(name : String) : String
+  File.expand_path("../../fixtures/declarations/#{name}", __DIR__)
+end
+
+private def converter_signature(
+  result : Tartan::Contracts::Converter::Result,
+  symbol : String,
+) : Tartan::Contracts::Declarations::Signature
+  result.signatures.find! { |signature| signature.symbol == symbol }
+end
+
+private def with_converter_dir(&)
+  dir = File.join(Dir.tempdir, "tartan-converter-#{Process.pid}-#{Random.rand(1_000_000)}")
+  FileUtils.mkdir_p(File.join(dir, "nested"))
+  yield dir
+ensure
+  FileUtils.rm_rf(dir) if dir && Dir.exists?(dir)
+end
+
+describe Tartan::Contracts::Converter do
+  it "converts RBS signatures into an accepted declarations document" do
+    result = Tartan::Contracts::Converter.convert_paths([declaration_fixture("calc.rbs")])
+
+    result.source.should eq("rbs")
+    result.source_version.should start_with("tartan ")
+    result.diagnostics.size.should eq(1)
+    result.diagnostics.first.message.should contain("intersection types are not supported")
+    result.signatures.any?(&.method.==("unsupported")).should be_false
+
+    answer = converter_signature(result, "Calc#answer")
+    answer.return_type.should eq(Tartan::IR::Type::IntTy.new)
+    label = converter_signature(result, "Calc#label")
+    label.params.map(&.name).should eq(["name", "n"])
+    label.params.map(&.kind).should eq([
+      Tartan::Contracts::Declarations::Kind::Required,
+      Tartan::Contracts::Declarations::Kind::Optional,
+    ])
+    label.return_type.should eq(Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ]).normalize)
+    names = converter_signature(result, "Calc#names")
+    names.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::StringTy.new]))
+    pair = converter_signature(result, "Calc#pair")
+    pair.return_type.should eq(Tartan::IR::Type::Tuple.new([
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ]))
+
+    loaded = Tartan::Contracts::Declarations.from_json(result.document)
+    loaded.lookup("Calc", "answer", false).should_not be_nil
+    loaded.lookup("Calc", "build", true).should_not be_nil
+  end
+
+  it "converts Sorbet sigs and recovers parameter kinds from the def line" do
+    result = Tartan::Contracts::Converter.convert_paths([declaration_fixture("calc.rbi")])
+
+    result.source.should eq("sorbet")
+    result.diagnostics.size.should eq(1)
+    result.diagnostics.first.message.should contain("block and procedure types are not supported")
+    result.signatures.any?(&.method.==("unsupported")).should be_false
+
+    greet = converter_signature(result, "Calc#greet")
+    greet.params.map(&.name).should eq(["name", "count"])
+    greet.params.map(&.kind).should eq([
+      Tartan::Contracts::Declarations::Kind::Required,
+      Tartan::Contracts::Declarations::Kind::Optional,
+    ])
+    greet.return_type.should eq(Tartan::IR::Type::StringTy.new)
+    names = converter_signature(result, "Calc.names")
+    names.params.first.kind.should eq(Tartan::Contracts::Declarations::Kind::KeywordRest)
+    names.params.first.type.should eq(Tartan::IR::Type::Nominal.new("Hash", [
+      Tartan::IR::Type::SymbolTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ]))
+    names.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::StringTy.new]))
+    maybe = converter_signature(result, "Calc#maybe")
+    maybe.params.first.kind.should eq(Tartan::Contracts::Declarations::Kind::Optional)
+    maybe.params.first.type.should eq(Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::BoolTy.new,
+      Tartan::IR::Type::NilTy.new,
+    ]).normalize)
+    maybe.return_type.should eq(Tartan::IR::Type::Top.new)
+  end
+
+  it "walks directories recursively and combines RBS with Sorbet" do
+    with_converter_dir do |dir|
+      File.write(File.join(dir, "a.rbs"), "class A\n  def value: () -> Integer\nend\n")
+      File.write(File.join(dir, "nested", "b.rbi"), <<-RUBY)
+        class B
+          sig { returns(String) }
+          def name
+          end
+        end
+        RUBY
+
+      result = Tartan::Contracts::Converter.convert_paths([dir])
+      result.source.should eq("rbs+sorbet")
+      result.signatures.map(&.symbol).should eq(["A#value", "B#name"])
+      result.success?.should be_true
+    end
+  end
+
+  it "reports unsupported types without widening them to untyped" do
+    result = Tartan::Contracts::Converter.convert_source("class Bad\n  def value: () -> (Integer & String)\nend\n", "bad.rbs")
+    result.signatures.should be_empty
+    result.diagnostics.size.should eq(1)
+    result.diagnostics.first.file.should eq("bad.rbs")
+    result.diagnostics.first.line.should eq(2)
+    result.document.should contain("\"methods\":[]")
+  end
+
+  it "writes the document and diagnostics through the CLI" do
+    output = IO::Memory.new
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["declarations", declaration_fixture("calc.rbs")], output, error)
+    code.should eq(1)
+    error.to_s.should contain("intersection types are not supported")
+    JSON.parse(output.to_s)["schema_version"].should eq(1)
+  end
+
+  it "writes a clean document to a file" do
+    path = File.join(Dir.tempdir, "tartan-declarations-#{Process.pid}.json")
+    output = IO::Memory.new
+    error = IO::Memory.new
+    code = Tartan::CLI.run(["declarations", "--output", path, declaration_fixture("big_decimal_util.rbs")], output, error)
+    code.should eq(0)
+    error.to_s.should be_empty
+    JSON.parse(File.read(path))["methods"].as_a.size.should be > 1
+  ensure
+    File.delete(path) if path && File.exists?(path)
+  end
+
+  it "rejects a missing path and an unknown option" do
+    output = IO::Memory.new
+    error = IO::Memory.new
+    Tartan::CLI.run(["declarations", "/no/such/declarations.rbs"], output, error).should eq(2)
+    error.to_s.should contain("no such declaration path")
+    error.clear
+    Tartan::CLI.run(["declarations", "--bogus", declaration_fixture("calc.rbs")], output, error).should eq(2)
+    error.to_s.should contain("unknown option --bogus")
+  end
+end
+
+describe "RBS converter integration" do
+  # The fixture is bigdecimal 4.1.2 sig/big_decimal_util.rbs and the to_d body
+  # from its lib/bigdecimal/util.rb, used to check a real gem signature file
+  # against the method it describes.
+  it "converts a real gem signature file" do
+    result = Tartan::Contracts::Converter.convert_paths([declaration_fixture("big_decimal_util.rbs")])
+    result.success?.should be_true
+    result.signatures.map(&.symbol).should contain("BigDecimal#to_d")
+    loaded = Tartan::Contracts::Declarations.from_json(result.document)
+    loaded.lookup("BigDecimal", "to_d", false).should_not be_nil
+  end
+
+  it "verifies a real gem method against the converted document" do
+    source = declaration_fixture("bigdecimal_to_d.rb")
+    converted = Tartan::Contracts::Converter.convert_paths([declaration_fixture("big_decimal_util.rbs")])
+    declarations = Tartan::Contracts::Declarations.from_json(converted.document)
+    translated = Tartan::Frontends.translate_file(source, declarations)
+    method = translated.methods.find!(&.name.==("to_d"))
+    method.return_type.normalize.should eq(Tartan::IR::Type::Nominal.new("BigDecimal"))
+
+    pending!("lake is not on PATH") unless Process.find_executable("lake")
+    outcome = Tartan::Verify.file(source, declarations)
+    entry = outcome.entries.find!(&.symbol.==("BigDecimal#to_d"))
+    entry.report.verdict.should eq(Tartan::Diagnostics::Verdict::Proven)
+  end
+end

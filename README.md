@@ -221,8 +221,9 @@ translated method under the listed premises. The frontend, the AST-to-IR transla
 Lean emitter are part of the trusted base: the kernel checks that the proof matches the statement, not that the
 statement matches the Ruby or Crystal source. A translator defect can therefore weaken or misdescribe a theorem while
 Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
-core
-digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md).
+core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
+harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
+branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus.
 
 ## Requirements
 
@@ -294,6 +295,7 @@ tartan lean method.json --format json
 tartan doctor --format json
 tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
 tartan zjit-audit dump.hir
+tartan declarations lib/ --output declarations.json
 tartan server
 tartan cache stats
 tartan cache stats --format json
@@ -337,8 +339,9 @@ method source span, and every error carries the branch trace of the walked IR. U
 payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints one block
 per method, JSON mode one object per line, and sarif one log with every method and cutoff of the run.
 
-`--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md). It does not parse
-`.rbs` or `.rbi` files directly; produce the document with the RBS or Sorbet tooling you already use.
+`--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md).
+`tartan declarations PATH...` converts `.rbs` and `.rbi` files (or directories walked recursively) into that document;
+unsupported constructs are reported as diagnostics instead of being widened to `untyped`.
 
 The report carries a four-valued verdict. `proven` means every obligation in the translated IR holds with nothing
 assumed, `conditional` means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff`
@@ -560,10 +563,11 @@ Ruby has no type annotations, so the frontend makes two different assumptions th
 - A method with no declared return type is proved against the type inferred from its body. That theorem is true by
   construction, so it finds nothing; it is what you get when nothing declared a type.
 
-A file passed with `--declarations PATH` supplies the declared types, which turns both of those around. TARTAN does not
-parse RBS or Sorbet itself: a producer outside this repository turns them into the document described in
-[CONTRACTS.md](CONTRACTS.md), and the declared return type becomes the goal. A body that returns `Int` where the
-signature says `String` is then a refutation instead of a tautology. `--declarations` is accepted by `tartan ir`,
+A file passed with `--declarations PATH` supplies the declared types, which turns both of those around.
+`tartan declarations PATH...` converts RBS and Sorbet RBI files into the document described in
+[CONTRACTS.md](CONTRACTS.md), including unions, optionals, generics and tuples, and reports unsupported constructs
+instead of widening them to `untyped`. The declared return type becomes the goal, so a body that returns `Int` where
+the signature says `String` is a refutation instead of a tautology. `--declarations` is accepted by `tartan ir`,
 `tartan verify` and `tartan coverage`. Reports include a `declarations` object when a document is supplied: an `unused`
 count for the whole document, plus `missing` and `declined` symbol lists for this file.
 
@@ -790,6 +794,7 @@ for every cutoff reason; CI runs it after the binary is built, so documentation 
 ./bin/tartan ir samples/crystal/demo.cr --format json
 ./bin/tartan ir samples/crystal/demo.cr --format text
 ./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
+./bin/tartan declarations spec/fixtures/declarations/big_decimal_util.rbs > /dev/null
 ```
 
 <!-- docs-check:end -->
@@ -847,8 +852,12 @@ of crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corp
 `--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
 function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
-types onto the wrong arguments. Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are
-available; linting the stub declarations alone would not exercise them meaningfully.
+types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
+functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
+[AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json and msgpack
+extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
+Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are available; linting the stub
+declarations alone would not exercise them meaningfully.
 
 ## Static tooling
 

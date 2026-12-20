@@ -36,6 +36,12 @@ describe Tartan::Frontends::CrubyC do
     finding.span.start_line.should be > 1
   end
 
+  it "recognizes the uppercase accessors from CRuby headers" do
+    report = cruby_audit("inline_accessors.c")
+    report.findings.size.should eq(4)
+    report.findings.map(&.operation).sort!.should eq(["RARRAY_LEN", "RARRAY_PTR", "RSTRING_LEN", "RSTRING_PTR"])
+  end
+
   it "reports a file with no readable function as a cutoff" do
     path = File.join(Dir.tempdir, "tartan-cruby-empty-#{Process.pid}.c")
     File.write(path, "int only_a_prototype(long value);\n")

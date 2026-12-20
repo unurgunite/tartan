@@ -8,6 +8,50 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.2.4] — 2026-12-20
+
+This release bounds resource use, converts RBS and Sorbet signatures into declarations, adds a source-to-IR fidelity harness and publishes a triage pass over real C and ZJIT inputs.
+
+### Added
+
+- A source-to-IR fidelity harness (`spec/support/fidelity_harness.cr`, `spec/tartan/fidelity_spec.cr`) compares
+  hand-written outlines of branches, calls, blocks, exceptions, loops, multiple assignment and cutoffs against the
+  translator output, runs mutation cases for a dropped branch, widened type or dropped call, and checks the Crystal and
+  Ruby corpus in `crystal spec`. [FIDELITY.md](FIDELITY.md) records its coverage and limits.
+- Verification now enforces configurable size limits with safe defaults: `TARTAN_MAX_IR_NODES` (100,000 expression
+  nodes per method) and `TARTAN_MAX_PROOF_BYTES` (4 MiB per emitted module). An over-limit method becomes a
+  `tartan.search_limit_exceeded` cutoff before Lean starts, and the runner refuses to spawn Lean for an oversized
+  module file; `0` disables a cap.
+- Contract manifests and declaration documents are validated as untrusted input before use: byte size
+  (`TARTAN_MAX_IMPORT_BYTES`, 4 MiB), entry count (`TARTAN_MAX_IMPORT_ENTRIES`, 10,000), type nesting depth
+  (`TARTAN_MAX_TYPE_DEPTH`, 64), empty names or types, arity/parameter mismatches, duplicate keys and invalid purity
+  tokens are rejected with a contract error.
+- `tartan declarations PATH...` converts `.rbs` and Sorbet `.rbi` files, or directories walked recursively, into a
+  schema_version 1 declarations document. It maps primitives, unions, optionals, generics and tuples, recovers Sorbet
+  parameter kinds from the Ruby `def`, and reports unsupported constructs such as overloads, block types and
+  intersections as diagnostics instead of widening them to `untyped`.
+- Declaration type parsing accepts `top` and `bot` and parses unions nested inside generic arguments, tuple elements and
+  nilable types.
+- [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json 3.3.1 and msgpack
+  1.8.3 C extensions, and two locally generated ZJIT HIR dumps. `c-audit` now recognizes the uppercase inline
+  accessors and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`),
+  and `spec/fixtures/cruby_c/inline_accessors.c` pins that pattern.
+
+### Limitations
+
+- Size limits and declaration validation reject structurally invalid input; contract accuracy remains the caller's
+  responsibility.
+- The declaration converter supports a subset of RBS and Sorbet and reports overloads, block types and intersections as
+  diagnostics rather than widening them to `untyped`.
+- The fidelity harness checks selected source shapes against hand-written outlines; it does not prove the translator.
+- The C and ZJIT audits remain triage tools over narrow subsets, with false positives where constructors, caller
+  dispatch or class checks establish a type.
+
+### Measured
+
+`crystal spec` reports 593 examples with 0 failures, `./bin/ameba` 127 files with 0 failures, and
+`./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.3]`.
+
 ## [0.2.3] — 2026-12-20
 
 This release hardens the runner and the stores, makes the pinned toolchain reproducible, and states what a proof covers. No Lean theorem or IR shape changed.

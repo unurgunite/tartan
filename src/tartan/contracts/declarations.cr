@@ -2,6 +2,7 @@ require "digest/sha256"
 require "json"
 
 require "../ir"
+require "../limits"
 require "./entry"
 require "./loader"
 
@@ -215,29 +216,68 @@ module Tartan
       end
 
       def load(path : String) : Set
+        if limit = Limits.max_import_bytes
+          size = File.size(path)
+          if size > limit
+            raise Error.new("declarations #{path} is #{size} bytes, limit is #{limit} (#{Limits::MAX_IMPORT_BYTES_ENV})")
+          end
+        end
         from_json(File.read(path))
       rescue ex : File::Error
         raise Error.new("cannot read declarations #{path}: #{ex.message}")
       end
 
       def from_json(text : String) : Set
+        if limit = Limits.max_import_bytes
+          if text.bytesize.to_i64 > limit
+            raise Error.new("declarations document is #{text.bytesize} bytes, limit is #{limit} (#{Limits::MAX_IMPORT_BYTES_ENV})")
+          end
+        end
         document = Document.from_json(text)
         unless document.schema_version == SCHEMA_VERSION
           raise Error.new("unsupported declarations schema #{document.schema_version}")
         end
-        Set.new(document.source, document.source_version, document.methods.map { |raw| signature(raw) })
+        if (limit = Limits.max_import_entries) && document.methods.size.to_i64 > limit
+          raise Error.new("declarations document has #{document.methods.size} methods, limit is #{limit} (#{Limits::MAX_IMPORT_ENTRIES_ENV})")
+        end
+        signatures = document.methods.map { |raw| signature(raw) }
+        validate_unique(signatures)
+        Set.new(document.source, document.source_version, signatures)
       rescue ex : JSON::ParseException
         raise Error.new("cannot parse declarations: #{ex.message}")
       end
 
       private def signature(raw : RawSignature) : Signature
-        Signature.new(
-          raw.owner,
-          raw.method,
-          raw.class_method?,
-          raw.params.map { |param| Parameter.new(param.name, TypeParser.parse(param.type), Kind.from_token(param.kind)) },
-          TypeParser.parse(raw.return_type),
-        )
+        validate_signature(raw)
+        params = raw.params.map do |param|
+          Parameter.new(param.name, TypeParser.parse(param.type), Kind.from_token(param.kind))
+        end
+        Signature.new(raw.owner, raw.method, raw.class_method?, params, TypeParser.parse(raw.return_type))
+      end
+
+      private def validate_signature(raw : RawSignature) : Nil
+        raise Error.new("declaration method must not be empty") if raw.method.empty?
+        if owner = raw.owner
+          raise Error.new("declaration owner must not be empty") if owner.empty?
+        end
+        if raw.return_type.strip.empty?
+          raise Error.new("declaration #{raw.method.inspect} has an empty return type")
+        end
+        names = ::Set(String).new
+        raw.params.each do |param|
+          raise Error.new("declaration #{raw.method.inspect} has a parameter with an empty name") if param.name.empty?
+          raise Error.new("declaration #{raw.method.inspect} has an empty parameter type") if param.type.strip.empty?
+          raise Error.new("declaration #{raw.method.inspect} repeats parameter #{param.name.inspect}") if names.includes?(param.name)
+          names << param.name
+        end
+      end
+
+      private def validate_unique(signatures : Array(Signature)) : Nil
+        seen = ::Set(String).new
+        signatures.each do |signature|
+          raise Error.new("duplicate declaration for #{signature.symbol}") if seen.includes?(signature.symbol)
+          seen << signature.symbol
+        end
       end
     end
   end
