@@ -1,0 +1,42 @@
+# 0012 — Typed IR bridge to EvalM
+
+## Context
+
+`Tartan.Semantics` already defines a fuel-indexed operational semantics `EvalM` for a small pure ANF expression language
+and proves that evaluation preserves the static type recorded in the value environment. That theorem is about
+`Tartan.Expr`, not about the canonical `Tartan::IR` produced by the Crystal frontends. Before the verifier can call a
+certificate a `typing_contract`, it needs a typed statement about the IR itself and a lowering into the semantics that
+is checked rather than assumed.
+
+## Decision
+
+Add `Tartan.IR` in `lean/Tartan/IR.lean` as a typed subset of the canonical IR with constructors for literals,
+variables, assignment sequences, boolean `ite` and returns. A `Typed` relation ties each IR expression to a `Tartan.Ty`
+and an environment of variable types; a `Compiles` relation lowers the same expression into `Tartan.Expr`:
+
+- a literal lowers to `Tartan.Expr.lit` with its type and boolean payload;
+- a variable lowers to `Tartan.Expr.var`;
+- a `seq` whose first statement assigns a value lowers to `Tartan.Expr.letE` and the rest of the sequence;
+- a truthy `ite` over a `BoolTy` subject lowers to `Tartan.Expr.ite`;
+- a return lowers to `Tartan.Expr.ret`.
+
+The proved theorems are `compiles_pure`, `compiles_typed` and `evalM_preserves_type_ir`: a typed IR expression that
+compiles and evaluates for enough fuel produces a value whose type is a subtype of the declared type while the state
+stays well formed.
+
+On the Crystal side, `Tartan::Backends::Lean4::SemanticExpr` lowers methods inside the same pure fragment to
+`Tartan.Expr` terms and the emitter writes `def <method>_expr : Tartan.Expr := ...` for them. Methods outside the
+fragment are not lowered and keep their existing proof obligation. Certificate manifests now carry the
+`typing_contract` judgment, and `Certificate::Checker` rejects a judgment name outside `Manifest::JUDGMENTS` instead of
+silently accepting a mislabeled bundle.
+
+## Consequences
+
+The bridge gives the pure fragment a machine-checked connection from the canonical IR to the semantics that the
+preservation theorem is about, and the emitted `_expr` definition makes that connection visible in every certificate
+bundle for a pure method. It does not prove that the Ruby or Crystal source translates to the IR correctly: the
+frontend, translator and serializer remain the trusted base described in [THREAT-MODEL.md](../../THREAT-MODEL.md) and
+[FIDELITY.md](../../FIDELITY.md). Calls, exceptions, loops, ivars, globals, phis, rescue, records and non-boolean
+branches remain outside the pure fragment; they stay explicit hypotheses or cutoffs under ADR 0002. The `refinement`
+judgment is left for a later slice that models those effects, and a pure-fragment certificate is a statement about the
+typed IR, not a proof of the source program's runtime behavior.

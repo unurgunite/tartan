@@ -19,8 +19,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0009](0009-cruby-value-model.md)                    | CRuby VALUE model as a Lean vertical slice                                 | Accepted | M6        |
 | [0010](0010-zjit-hir-type-soundness.md)              | ZJIT HIR parser and straight-line type-soundness slice                     | Accepted | M7        |
 | [0011](0011-yjit-abstract-types-and-guards.md)       | YJIT abstract types, guards and block-version preservation slice           | Accepted | M7        |
+| [0012](0012-ir-evalm-soundness.md)                   | Typed IR bridge to EvalM                                                    | Accepted | M5        |
 
-## Why these eleven
+## Why these twelve
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -43,3 +44,5 @@ of things are true, and each of these ADRs pins one of them down:
   transfer model, so the unmodelled optimiser surface is named rather than assumed sound (0010);
 - YJIT is modelled through its own abstract types, guards and block versions rather than forced into HIR, and its
   preservation slice keeps the same machine-to-source refinement relation (0011).
+- the canonical IR gets a typed statement and a checked lowering into the pure `EvalM` semantics, so a
+  `typing_contract` certificate names the fragment it actually proves and leaves the rest explicit (0012).

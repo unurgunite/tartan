@@ -8,6 +8,15 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- `lean/Tartan/IR.lean` defines a typed subset of the canonical IR and a checked lowering to `Tartan.Expr`;
+  `evalM_preserves_type_ir` proves that a typed IR expression which compiles and evaluates returns a value refining
+  its declared type while the state stays well formed. The Lean backend emits `def <method>_expr : Tartan.Expr := ...`
+  for pure-fragment methods, and certificate manifests carry the `typing_contract` judgment that the checker validates.
+
 ## [0.2.5] — 2026-12-21
 
 This release models YJIT abstract types and guard preservation in Lean, maps both JIT fixture sets into the Lean model, and runs the real YJIT and ZJIT fixtures in CI.
