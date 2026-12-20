@@ -14,26 +14,35 @@ A-Normal Form IR and compiles verification obligations into Lean 4 theorems chec
 developer preview; the Crystal and Ruby frontends translate a documented subset each and the command line reads both.
 See GitHub Releases for the current scope and release notes.
 
-* [TARTAN](#tartan)
-    * [Architecture](#architecture)
-        * [Proof selection](#proof-selection)
-        * [What a proof covers](#what-a-proof-covers)
-    * [Requirements](#requirements)
-    * [Build](#build)
-    * [Commands](#commands)
-    * [Exit codes](#exit-codes)
-    * [Diagnostics](#diagnostics)
-    * [Certificates](#certificates)
-    * [Crystal frontend](#crystal-frontend)
-    * [Ruby frontend](#ruby-frontend)
-    * [Status](#status)
-    * [Development](#development)
-    * [CI and releases](#ci-and-releases)
-    * [Static tooling](#static-tooling)
+* [Architecture](#architecture)
+    * [Proof selection](#proof-selection)
+    * [What a proof covers](#what-a-proof-covers)
+* [Requirements](#requirements)
+* [Changelog](#changelog)
+* [Build](#build)
+* [Commands](#commands)
+* [Measuring the numbers](#measuring-the-numbers)
+* [Benchmarking the wall clock](#benchmarking-the-wall-clock)
+* [Output formats](#output-formats)
+* [Exit codes](#exit-codes)
+* [Diagnostics](#diagnostics)
+* [Certificates](#certificates)
+* [Crystal frontend](#crystal-frontend)
+* [Ruby frontend](#ruby-frontend)
+* [Proof cache](#proof-cache)
+* [Status](#status)
+* [JIT differential](#jit-differential)
+* [Development](#development)
+* [CI and releases](#ci-and-releases)
+* [ZJIT HIR audit](#zjit-hir-audit)
+* [CRuby C audit](#cruby-c-audit)
+* [Static tooling](#static-tooling)
 
 ## Architecture
 
-TARTAN turns a method into a canonical IR value, emits a Lean theorem for the return type, and lets Lean check the proof. `tartan verify` reports the Lean diagnostics back on the method source span. The diagram marks implemented pieces with solid lines and planned frontends and runtime pieces with dashed lines.
+TARTAN turns a method into a canonical IR value, emits a Lean theorem for the return type, and lets Lean check the
+proof. `tartan verify` reports the Lean diagnostics back on the method source span. The diagram marks implemented pieces
+with solid lines and planned frontends and runtime pieces with dashed lines.
 
 ```mermaid
 flowchart TB
@@ -158,7 +167,6 @@ flowchart TB
     Tests --> Types
     Tests --> Subtyping
     Tests --> Canonical
-
     RBS -.-> Translator
     CFE -.-> Method
     YJIT -.-> Method
@@ -166,16 +174,17 @@ flowchart TB
     Runner -.-> Emitter
     Runner -.-> Server
     Server -.-> Serializer
-
-    classDef planned fill:#f6f6f6,stroke:#999,stroke-dasharray:4 3,color:#555
-    class RBS,CFE,YJIT,ZJIT,Runner,Server planned
+    classDef planned fill: #f6f6f6, stroke: #999, stroke-dasharray: 4 3, color: #555
+class RBS, CFE, YJIT, ZJIT, Runner, Server planned
 ```
 
-Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly; `bash assets/diagrams/render.sh` produces SVG files for viewers without Mermaid support.
+Source: [assets/diagrams/architecture.mmd](assets/diagrams/architecture.mmd). GitHub renders this block directly;
+`bash assets/diagrams/render.sh` produces SVG files for viewers without Mermaid support.
 
 ### Proof selection
 
-The emitter selects a proof rule from the shape of the inferred and declared types. When no rule applies it raises `UnsupportedSubtyping` and the CLI exits 2.
+The emitter selects a proof rule from the shape of the inferred and declared types. When no rule applies it raises
+`UnsupportedSubtyping` and the CLI exits 2.
 
 ```mermaid
 flowchart TD
@@ -198,12 +207,12 @@ flowchart TD
     UnionElim -->|no| InterIntro{"D is an intersection<br/>and every member >: I?"}
     InterIntro -->|yes| II["inter_intro<br/>each member proved recursively"]
     InterIntro -->|no| Fail["UnsupportedSubtyping<br/>CLI exit 2"]
-
-    classDef failure fill:#fff0f0,stroke:#c33,color:#900
+    classDef failure fill: #fff0f0, stroke: #c33, color: #900
     class Fail failure
 ```
 
-Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mmd). Regenerate with `bash assets/diagrams/render.sh`.
+Source: [assets/diagrams/proof-selection.mmd](assets/diagrams/proof-selection.mmd). Regenerate with
+`bash assets/diagrams/render.sh`.
 
 ### What a proof covers
 
@@ -211,7 +220,8 @@ The theorem is about the canonical IR, not about the source file at runtime. `pr
 translated method under the listed premises. The frontend, the AST-to-IR translator, the canonical serializer and the
 Lean emitter are part of the trusted base: the kernel checks that the proof matches the statement, not that the
 statement matches the Ruby or Crystal source. A translator defect can therefore weaken or misdescribe a theorem while
-Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and core
+Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
+core
 digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md).
 
 ## Requirements
@@ -317,14 +327,15 @@ axioms, the canonical IR, and the emitted Lean module, all under an id hashed fr
 re-checks an existing bundle by recomputing the id, re-emitting the module from the stored IR and compiling it again.
 The layout, the id inputs and the meaning of every field live in [CERTIFICATES.md](CERTIFICATES.md).
 
-`tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it with `lake env lean`, or `--output PATH` to write it to a file.
+`tartan lean` reads a canonical method JSON payload and prints a self-contained Lean module. Add `--check` to compile it
+with `lake env lean`, or `--output PATH` to write it to a file.
 
 `tartan verify` emits the module, compiles it with `lake env lean`, and reports diagnostics as text, with
 `--format json`, or as a SARIF 2.1.0 log with `--format sarif` for editors and code scanning. The JSON schema and the
 SARIF mapping are versioned and documented in [DIAGNOSTICS.md](DIAGNOSTICS.md). Lean errors are mapped back to the
 method source span, and every error carries the branch trace of the walked IR. Use `-` as the input path to read the
 payload from stdin. A `.cr` or `.rb` path is translated first and every method is verified; text mode prints one block
-per method, json mode one object per line, and sarif one log with every method and cutoff of the run.
+per method, JSON mode one object per line, and sarif one log with every method and cutoff of the run.
 
 `--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md). It does not parse
 `.rbs` or `.rbi` files directly; produce the document with the RBS or Sorbet tooling you already use.
@@ -342,18 +353,19 @@ parameter, so the assumption is visible in the statement. `--strict` or `--deny-
 exit code `3`, and `--max-hypotheses N` exits `3` when more than `N` premises stay open.
 
 `tartan server` serves `tartan verify` over JSON-RPC 2.0 on a unix socket, one request or a batch array per line of
-JSON, so another process checks many files over one connection without spawning the binary. The report objects and
-exit codes are the same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from
-the proof cache. `--workspace DIR` points the daemon at a Lean project outside its working directory, and clients
-outside the TARTAN checkout should send absolute file paths. The protocol, socket path and workspace rules live in
+JSON, so another process checks many files over one connection without spawning the binary. The report objects and exit
+codes are the same as `tartan verify --format json`, and a repeated check of an unchanged method is answered from the
+proof cache. `--workspace DIR` points the daemon at a Lean project outside its working directory, and clients outside
+the TARTAN checkout should send absolute file paths. The protocol, socket path and workspace rules live in
 [SERVER.md](SERVER.md).
 
 `tartan premises script.rb` takes those same premises and checks them against the running program. It generates a Ruby
 script that loads the file and asks the value it finds whether the assumed type describes it, then reports `held`,
-`violated`, `missing` or `untyped` per premise (`--format json` for tools, `--format sarif` for editors). A premise that holds is a fact instead of an assumption; a violated one
-exits `1`, because the claim the theorem rests on is false. Only constant premises are checked today: a constant exists
-once the file is loaded, while a call premise would need a receiver and arguments. The constant is looked up the way Ruby
-looks it up, innermost scope first, so a read inside `A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
+`violated`, `missing` or `untyped` per premise (`--format json` for tools, `--format sarif` for editors). A premise that
+holds is a fact instead of an assumption; a violated one exits `1`, because the claim the theorem rests on is false.
+Only constant premises are checked today: a constant exists once the file is loaded, while a call premise would need a
+receiver and arguments. The constant is looked up the way Ruby looks it up, innermost scope first, so a read inside
+`A::B` finds `A::B::NAME`, then `A::NAME`, then `NAME`.
 
 ## Measuring the numbers
 
@@ -364,40 +376,39 @@ CHANGELOG.md. It needs a built `bin/tartan` and a built Lean project (`cd lean &
 
 The current repository snapshot measured by that script is:
 
-| Metric | Value |
-|---|---|
-| Crystal corpus (`./bin/tartan corpus corpus/crystal`) | 7/7 files match |
-| Ruby corpus (`./bin/tartan corpus corpus/ruby`) | 3/3 files match |
-| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 12 total, 8 proven, 0 conditional, 2 refuted, 2 cutoff |
-| Coverage ratios (same command) | proven 0.6667, effective 0.6667 |
-| Cutoffs by reason (same command) | 1 `cutoff.missing_contract`, 1 `cutoff.unsupported_syntax`, the other four 0 |
+| Metric                                                                                                       | Value                                                                        |
+|--------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
+| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 7/7 files match                                                              |
+| Ruby corpus (`./bin/tartan corpus corpus/ruby`)                                                              | 3/3 files match                                                              |
+| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 12 total, 8 proven, 0 conditional, 2 refuted, 2 cutoff                       |
+| Coverage ratios (same command)                                                                               | proven 0.6667, effective 0.6667                                              |
+| Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 1 `cutoff.unsupported_syntax`, the other four 0 |
 
-Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers
-(76 files, 1,379 methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without
-declarations; 370 proven with the declaration document, ratio 0.2683; recorded 2026-12-15) came from
-`./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with
-`--declarations DECL3`. They are marked with their date and are not checked by `--check`.
+Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
+methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
+declaration document, ratio 0.2683; recorded 2026-12-15) came from
+`./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
+are marked with their date and are not checked by `--check`.
 
 ## Benchmarking the wall clock
 
-`./scripts/benchmark.sh` times the paths a user waits on: a cold `lake env lean` compile, a cold and a
-cached `tartan verify`, a plain translation, and a cold `tartan coverage` over the Crystal corpus.
-Every metric is the median of `BENCHMARK_REPEATS` (default 5) runs after one warm-up, and the cold
-metrics set `TARTAN_NO_CACHE=1`, so the number follows Lean startup and translation, not a stored
-verdict. `./scripts/benchmark.sh --check` compares each median with the budget in
-`scripts/benchmarks.txt` and fails naming the metric that went over; budgets are upper bounds, not
-records, and CI runs the check in the coverage job. A number on a different machine moves, so a
-failure there means re-measuring and raising a budget with a reason, not a revert.
+`./scripts/benchmark.sh` times the paths a user waits on: a cold `lake env lean` compile, a cold and a cached
+`tartan verify`, a plain translation, and a cold `tartan coverage` over the Crystal corpus. Every metric is the median
+of `BENCHMARK_REPEATS` (default 5) runs after one warm-up, and the cold metrics set `TARTAN_NO_CACHE=1`, so the number
+follows Lean startup and translation, not a stored verdict. `./scripts/benchmark.sh --check` compares each median with
+the budget in `scripts/benchmarks.txt` and fails naming the metric that went over; budgets are upper bounds, not
+records, and CI runs the check in the coverage job. A number on a different machine moves, so a failure there means
+re-measuring and raising a budget with a reason, not a revert.
 
 The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 2026-12-18):
 
-| Metric | Median |
-|---|---|
-| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 33 ms |
-| Cold `tartan verify samples/crystal/demo.cr` | 777 ms |
-| Cached `tartan verify samples/crystal/demo.cr` | 6 ms |
-| Translation alone (`tartan ir samples/crystal/demo.cr`) | 6 ms |
-| Cold `tartan coverage corpus/crystal` | 1194 ms |
+| Metric                                                      | Median  |
+|-------------------------------------------------------------|---------|
+| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 33 ms   |
+| Cold `tartan verify samples/crystal/demo.cr`                | 777 ms  |
+| Cached `tartan verify samples/crystal/demo.cr`              | 6 ms    |
+| Translation alone (`tartan ir samples/crystal/demo.cr`)     | 6 ms    |
+| Cold `tartan coverage corpus/crystal`                       | 1194 ms |
 
 ## Output formats
 
@@ -420,31 +431,71 @@ JSON-RPC and accepts `--format json`. Every JSON document carries a version fiel
 `tartan verify` writes a report to stdout and usage errors to stderr. The JSON report is versioned and deterministic:
 
 ```json
-{"version":2,"verdict":"refuted","diagnostics":[{"code":"lean.tactic_error","severity":"error","message":"Tactic `apply` failed: ...","file":"src/example.cr","line":10,"column":2,"goal":"⊢ ...","trace":["return Tartan.Ty.intTy"]}],"hypotheses":[]}
+{
+  "version": 2,
+  "verdict": "refuted",
+  "diagnostics": [
+    {
+      "code": "lean.tactic_error",
+      "severity": "error",
+      "message": "Tactic `apply` failed: ...",
+      "file": "src/example.cr",
+      "line": 10,
+      "column": 2,
+      "goal": "⊢ ...",
+      "trace": [
+        "return Tartan.Ty.intTy"
+      ]
+    }
+  ],
+  "hypotheses": []
+}
 ```
 
-Fields are always present in that order. `hypotheses` lists the open premises with their stable `hyp:sha256:...` ids, so two runs over the same source produce identical ids. `file`, `line`, `column`, and `goal` are `null` when Lean did not report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text at one position stay separate. When the method has no source span, an error repeated for different generated positions is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code it produces:
+Fields are always present in that order. `hypotheses` lists the open premises with their stable `hyp:sha256:...` ids, so
+two runs over the same source produce identical ids. `file`, `line`, `column`, and `goal` are `null` when Lean did not
+report them, and `trace` is always an array. Lean prints one header per position, so when a tactic fails on several
+goals of the same line the goals are folded into one diagnostic separated by a blank line. Messages with different text
+at one position stay separate. When the method has no source span, an error repeated for different generated positions
+is folded once, and the fold keeps one goal block per error. Warnings are never folded. Codes, each with the exit code
+it produces:
 
-| Code | Meaning |
-| --- | --- |
-| `lean.unsolved_goals` | Lean left unsolved goals. |
-| `lean.tactic_error` | A tactic failed. |
-| `lean.type_mismatch` | A term has the wrong type. |
-| `lean.timeout` | Lean ran out of heartbeats. |
-| `lean.error` | Any other Lean error. |
-| `lean.warning` | A Lean warning; it never changes the exit code. |
-| `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types. |
-| `tartan.refuted_obligation` | The inferred and declared types are different primitives, so the obligation is false. |
-| `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold. |
-| `tartan.parse_error` | The method payload is not valid canonical IR JSON. |
-| `tartan.toolchain_error` | Lean or Lake is missing, or the module could not be loaded. |
-| `tartan.io_error` | The input could not be read. |
-| `tartan.internal_error` | Anything else. |
+| Code                           | Meaning                                                                               |
+|--------------------------------|---------------------------------------------------------------------------------------|
+| `lean.unsolved_goals`          | Lean left unsolved goals.                                                             |
+| `lean.tactic_error`            | A tactic failed.                                                                      |
+| `lean.type_mismatch`           | A term has the wrong type.                                                            |
+| `lean.timeout`                 | Lean ran out of heartbeats.                                                           |
+| `lean.error`                   | Any other Lean error.                                                                 |
+| `lean.warning`                 | A Lean warning; it never changes the exit code.                                       |
+| `tartan.unsupported_subtyping` | The emitter has no proof rule for the pair of types.                                  |
+| `tartan.refuted_obligation`    | The inferred and declared types are different primitives, so the obligation is false. |
+| `tartan.search_limit_exceeded` | Lean rejected a module TARTAN expected to hold.                                       |
+| `tartan.parse_error`           | The method payload is not valid canonical IR JSON.                                    |
+| `tartan.toolchain_error`       | Lean or Lake is missing, or the module could not be loaded.                           |
+| `tartan.io_error`              | The input could not be read.                                                          |
+| `tartan.internal_error`        | Anything else.                                                                        |
 
 A warning next to an error is reported as its own diagnostic:
 
 ```json
-{"version":2,"verdict":"proven","diagnostics":[{"code":"lean.warning","severity":"warning","message":"Variable name `x` is not explicitly referenced.","file":"src/example.cr","line":10,"column":2,"goal":null,"trace":[]}],"hypotheses":[]}
+{
+  "version": 2,
+  "verdict": "proven",
+  "diagnostics": [
+    {
+      "code": "lean.warning",
+      "severity": "warning",
+      "message": "Variable name `x` is not explicitly referenced.",
+      "file": "src/example.cr",
+      "line": 10,
+      "column": 2,
+      "goal": null,
+      "trace": []
+    }
+  ],
+  "hypotheses": []
+}
 ```
 
 The full schema lives in [DIAGNOSTICS.md](DIAGNOSTICS.md).
@@ -513,7 +564,8 @@ A file passed with `--declarations PATH` supplies the declared types, which turn
 parse RBS or Sorbet itself: a producer outside this repository turns them into the document described in
 [CONTRACTS.md](CONTRACTS.md), and the declared return type becomes the goal. A body that returns `Int` where the
 signature says `String` is then a refutation instead of a tautology. `--declarations` is accepted by `tartan ir`,
-`tartan verify` and `tartan coverage`. Reports include a `declarations` object when a document is supplied: an `unused` count for the whole document, plus `missing` and `declined` symbol lists for this file.
+`tartan verify` and `tartan coverage`. Reports include a `declarations` object when a document is supplied: an `unused`
+count for the whole document, plus `missing` and `declined` symbol lists for this file.
 
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
@@ -523,7 +575,7 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   parameter like `def move((x, y))` is still a cutoff, because it binds names to parts of one argument.
 - Integer, float, string, symbol, boolean, and `nil` literals.
 - Array, hash, range, regular-expression and string-interpolation literals, which are typed by the value they build:
-  `Array`, `Hash`, `Range`, `Regexp` and `String`. A list carries the union of its parts as its element type, so `[1, 2]`
+  `Array`, `Hash`, `Range`, `Regexp` and `String`. A list carries the union of its parts as its element type, so`[1, 2]`
   is `Array(Int)` and `[1, "two"]` is `Array(Int | String)`, and a hash carries the union of its values. An empty
   literal stays unparameterised: it says nothing about what will be written into it later, so it must not claim an
   element type.
@@ -568,17 +620,16 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   `array[i]`, `first`, `pop` give the element or nothing, `keys`/`values`/`chars`/`split` give a collection, `size`
   gives an integer, and `<<`/`push` give the collection back. `Foo.new` is an instance of `Foo` — an assumption, since
   a class may replace `new`, and one that only applies when the file does not type the name as something else: a
-  `def self.new` in the same file answers the call instead. `raise`
-  has the type with no values, and `a[i] = v` evaluates to `v`. A write into a collection widens what the collection
-  holds: after `a[0] = "x"` an array that held integers holds strings too, so a later read is that union rather than
-  the element type from before the write. The same holds for a hash, whose keys and values are both widened by
-  `h[:k] = v`, and for a collection held in an instance variable: `@items = []; @items[0] = "x"` leaves `@items`
-  holding strings. A hash answers for its keys as well as its values, so `{a: 1}.keys` is an array of symbols and
-  `h.map { |key, value| key }` an array of keys. A key the hash cannot hold is a check rather than a guess:
-  `{a: 1}["x"]` is `nil`, since a hash keyed by symbols has no string key, while `{a: 1, "b" => 2}` carries both kinds
-  as `Hash[String | Symbol, Int]` and answers the value or `nil` for either. On docscribe with its signatures imported this took
-  the number of goals that say something from 317 to 373 over six application gems, and from 2,174 to 3,172 over Ruby's
-  standard library, without changing the method count.
+  `def self.new` in the same file answers the call instead. `raise` has the type with no values, and `a[i] = v`
+  evaluates to `v`. A write into a collection widens what the collection holds: after `a[0] = "x"` an array that held
+  integers holds strings too, so a later read is that union rather than the element type from before the write. The same
+  holds for a hash, whose keys and values are both widened by `h[:k] = v`, and for a collection held in an instance
+  variable: `@items = []; @items[0] = "x"` leaves `@items` holding strings. A hash answers for its keys as well as its
+  values, so `{a: 1}.keys` is an array of symbols and `h.map { |key, value| key }` an array of keys. A key the hash
+  cannot hold is a check rather than a guess: `{a: 1}["x"]` is `nil`, since a hash keyed by symbols has no string key,
+  while `{a: 1, "b" => 2}` carries both kinds as `Hash[String | Symbol, Int]` and answers the value or `nil` for either.
+  On docscribe with its signatures imported this took the number of goals that say something from 317 to 373 over six
+  application gems, and from 2,174 to 3,172 over Ruby's standard library, without changing the method count.
 - Constant reads, typed by the constant's single assignment in the file. That the value survives until the read is
   not proved from the source, so the theorem carries a named premise, `Tartan.ConstantValue "NAME" (Tartan.Ty.intTy)`,
   which shows up in the manifest and makes the verdict conditional. The initializer is typed the same way a body is,
@@ -611,20 +662,20 @@ quietly shrinking what the frontend reads, and a node that gains support has to 
 Ranking those cutoffs over 1,497 gem `lib` directories (91,037 files) gives the work order. The frontend reached 92,949
 methods there and recorded 145,264 cutoffs; the largest groups were:
 
-| Cutoffs | Construct |
-| --- | ---: |
-| 16,049 | a constant path (`File::SEPARATOR`, `Gem::X`) |
-| 10,289 | a call whose return type nothing declares (`[]`, `[]=`, `attributes`, `options`) |
-| 6,463 | multiple assignment |
-| 4,315 | `super` without arguments |
-| 4,216 | `@x \|\|= v` |
-| 3,698 | `self` as a value |
-| 3,337 | method aliases |
-| 3,156 | a splat argument |
-| 2,792 | `super` with arguments |
-| 2,156 | `class << self` |
-| 2,033 | `new` with no contract |
-| 2,017 | `yield` |
+| Cutoffs |                                                                        Construct |
+|---------|---------------------------------------------------------------------------------:|
+| 16,049  |                                    a constant path (`File::SEPARATOR`, `Gem::X`) |
+| 10,289  | a call whose return type nothing declares (`[]`, `[]=`, `attributes`, `options`) |
+| 6,463   |                                                              multiple assignment |
+| 4,315   |                                                        `super` without arguments |
+| 4,216   |                                                                     `@x \|\|= v` |
+| 3,698   |                                                                `self` as a value |
+| 3,337   |                                                                   method aliases |
+| 3,156   |                                                                 a splat argument |
+| 2,792   |                                                           `super` with arguments |
+| 2,156   |                                                                  `class << self` |
+| 2,033   |                                                           `new` with no contract |
+| 2,017   |                                                                          `yield` |
 
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
@@ -656,9 +707,9 @@ answered differently there, if either table lists a signature twice, or if an en
 A verification whose inputs did not change is answered from a content-addressed store instead of starting Lean
 again: the key is the method's canonical payload, the pinned toolchain and the digest of `lean/Tartan`. A contract,
 a signature or a core lemma that changes is a miss, so a cached verdict cannot go stale. A file whose methods are all
-cached runs no Lean at all — over docscribe's library the second run takes 0.2 seconds instead of 20.
-`TARTAN_CACHE_DIR` moves the store and `TARTAN_NO_CACHE=1` turns it off. `tartan cert` always compiles, because the
-certificate records which axioms the proof used.
+cached runs no Lean at all — over docscribe's library the second run takes 0.2 seconds instead of 20. `TARTAN_CACHE_DIR`
+moves the store and `TARTAN_NO_CACHE=1` turns it off. `tartan cert` always compiles, because the certificate records
+which axioms the proof used.
 
 A verdict reached before `lake build` has produced the core's olean is not stored, under any diagnostic code: the
 message such a run prints describes the workspace, not the method, and serving it later would hide the fixed build.
@@ -670,22 +721,22 @@ live in their own store and are never touched by prune.
 
 TARTAN is a developer preview. The canonical type algebra, Crystal IR, Lean 4 emitter, pure semantics, subtyping
 metatheory, normalization soundness, pointwise normalization idempotence, and the `tartan_solve` and `tartan_narrow`
-tactics are in place. `tartan cert` writes and re-checks certificate bundles, and `tartan verify` reports a
-four-valued verdict: a call the frontend cannot resolve becomes a named premise instead of a silent `Top`. The emitter chains rules, so an intersection below a union no longer stops at an execution limit.
-`tartan verify` compiles the emitted module, parses Lean failures, maps them to the method source span, and reports a
-versioned JSON or text diagnostic with the IR branch trace. A rejection only counts as a refutation when the obligation
-is provably false, that is when the inferred and declared types are different primitives; any other rejection is a limit
-(`tartan.search_limit_exceeded`, exit 2) because the tool, not the code, fell short. Folding keeps one goal block per folded
-error and never folds warnings. Release notes live on GitHub Releases.
+tactics are in place. `tartan cert` writes and re-checks certificate bundles, and `tartan verify` reports a four-valued
+verdict: a call the frontend cannot resolve becomes a named premise instead of a silent `Top`. The emitter chains rules,
+so an intersection below a union no longer stops at an execution limit. `tartan verify` compiles the emitted module,
+parses Lean failures, maps them to the method source span, and reports a versioned JSON or text diagnostic with the IR
+branch trace. A rejection only counts as a refutation when the obligation is provably false, that is when the inferred
+and declared types are different primitives; any other rejection is a limit (`tartan.search_limit_exceeded`, exit 2)
+because the tool, not the code, fell short. Folding keeps one goal block per folded error and never folds warnings.
+Release notes live on GitHub Releases.
 
 The Crystal frontend translates a documented subset of Crystal into the canonical IR, reports the rest as per-method
-cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The
-stdlib method result types it relies on come from a declarative contract set in `contracts/crystal/core.json`, not from
-tables in code, so the trusted path keeps no hardcoded heuristics. A call the contract set cannot resolve becomes a
-premise instead of a silent `Top`, so the method is reported as `conditional` rather than `proven`. The Ruby frontend
-mirrors that shape: it parses with prism, maps prism nodes onto the same neutral tree, and the command line reads `.rb`
-directly, so a Ruby file reaches a compiled Lean theorem. What Ruby still lacks is declared types, which arrive with
-RBS and Sorbet contracts.
+cutoffs, and `tartan ir` and `tartan coverage` expose it from the command line. The stdlib method result types it relies
+on come from a declarative contract set in `contracts/crystal/core.json`, not from tables in code, so the trusted path
+keeps no hardcoded heuristics. A call the contract set cannot resolve becomes a premise instead of a silent `Top`, so
+the method is reported as `conditional` rather than `proven`. The Ruby frontend mirrors that shape: it parses with
+prism, maps prism nodes onto the same neutral tree, and the command line reads `.rb` directly, so a Ruby file reaches a
+compiled Lean theorem. What Ruby still lacks is declared types, which arrive with RBS and Sorbet contracts.
 
 ## JIT differential
 
@@ -716,8 +767,8 @@ every case.
 
 Two rules keep a green run meaningful. Engines are grouped by version, because comparing 3.4 against 4.0 would mix JIT
 behaviour with release differences. Every program run also reports `compiled_iseq_count`, because without it "the
-engines agree" may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so CI
-compares YARV against YJIT and ZJIT stays a local run.
+engines agree" may mean only that the JIT never compiled anything. ZJIT is not in the Linux builds of Ruby 4.0 yet, so
+CI compares YARV against YJIT and ZJIT stays a local run.
 
 ## Development
 
@@ -729,45 +780,41 @@ crystal spec
 cd lean && lake build && lake lint
 ```
 
-The commands below are checked by `scripts/check_docs.sh`; CI runs it after the binary is built, so a documented
-command that stops working fails the build.
+The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
+for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
 
 <!-- docs-check:start -->
+
 ```shell
 ./bin/tartan --version
 ./bin/tartan ir samples/crystal/demo.cr --format json
 ./bin/tartan ir samples/crystal/demo.cr --format text
 ./bin/tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/safe.c
 ```
+
 <!-- docs-check:end -->
 
 ## CI and releases
 
-GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies
-the Lean project. The `ci` job is the required status check on release branches.
-On `master`, both `check` and `ci` are required.
+GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies the Lean project. The `ci` job is the
+required status check on release branches. On `master`, both `check` and `ci` are required.
 
 macOS runs only when a `workflow_dispatch` run sets its `macos` input to true. It is not part of `ci` and it is allowed
 to fail, so a slow or red macOS run is reported but never blocks a merge on its own.
 
-Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS
-binaries. The binary does not bundle Lean, so `tartan doctor` reports a missing
-toolchain and exits 2.
+Release tags use `vX.Y.Z` and publish a source archive plus Linux and macOS binaries. The binary does not bundle Lean,
+so `tartan doctor` reports a missing toolchain and exits 2.
 
 ## ZJIT HIR audit
 
-`tartan zjit-audit` reads the text dump printed by Ruby's ZJIT with
-`--zjit-dump-hir` and reports mismatches between the declared HIR types and a
-small set of transfer rules as bug candidates with source locations and repro
-commands. The parser keeps functions, blocks, virtual-register types, opcodes
-and operands from the dump; the Lean slice in `lean/Tartan/ZJIT.lean` proves
-that well-typed straight-line guards, Fixnum operations, truthiness tests and
-returns either side-exit or preserve the register-type invariant. No captured
-dump is checked in: the specs build a small synthetic dump in memory, and you
-pass a dump you produced locally. The instruction rules, modelled subset, limits and
-candidate triage steps live in [ZJIT.md](ZJIT.md); parsing and candidate checks
-are documented in
-[ADR 0010](docs/adr/0010-zjit-hir-type-soundness.md).
+`tartan zjit-audit` reads the text dump printed by Ruby's ZJIT with `--zjit-dump-hir` and reports mismatches between the
+declared HIR types and a small set of transfer rules as bug candidates with source locations and repro commands. The
+parser keeps functions, blocks, virtual-register types, opcodes and operands from the dump; the Lean slice in
+`lean/Tartan/ZJIT.lean` proves that well-typed straight-line guards, Fixnum operations, truthiness tests and returns
+either side-exit or preserve the register-type invariant. No captured dump is checked in: the specs build a small
+synthetic dump in memory, and you pass a dump you produced locally. The instruction rules, modelled subset, limits and
+candidate triage steps live in [ZJIT.md](ZJIT.md); parsing and candidate checks are documented
+in [ADR 0010](docs/adr/0010-zjit-hir-type-soundness.md).
 
 ```shell
 ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
@@ -777,39 +824,31 @@ ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
 
 ## CRuby C audit
 
-`tartan c-audit` reads CRuby C sources through Clang's JSON AST and reports
-array and string payload accesses (`RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN`,
-`RSTRING_PTR`) that are not preceded by `RB_TYPE_P` or `Check_Type` on the same
-variable.
+`tartan c-audit` reads CRuby C sources through Clang's JSON AST and reports array and string payload accesses
+(`RARRAY_LEN`, `RARRAY_PTR`, `RSTRING_LEN`, `RSTRING_PTR`) that are not preceded by `RB_TYPE_P` or `Check_Type` on the
+same variable.
 
 ```shell
 tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/unsafe.c
 ```
 
-It exits 0 when every access is guarded, 1 when a missing guard is found, and
-2 when Clang or an option fails. `--format json` emits each finding with its
-file, function and source span. The audit is deliberately narrow: guards are
-tracked through function bodies and `if` branches, and constructs outside that
-slice stay visible in the LowIR instead of being claimed as proved.
+It exits 0 when every access is guarded, 1 when a missing guard is found, and 2 when Clang or an option fails.
+`--format json` emits each finding with its file, function and source span. The audit is deliberately narrow: guards are
+tracked through function bodies and `if` branches, and constructs outside that slice stay visible in the LowIR instead
+of being claimed as proved.
 
-Guard tracking follows negated conditions, early-return guards and loop
-conditions: `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after
-the `if`, a `while` or `for` condition protects its body, and a `do` body is
-checked before its condition. The C fixtures are also checked with
-`clang -fsyntax-only -Wall -Wextra -Werror`
-by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries adapted
-bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`,
-`vm_insnhelper.c`) so the parser is exercised on real CRuby shapes; unsupported
-statements such as `goto` and switches become per-function cutoffs instead of
-crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus
-fixture to CRuby 3.4.5. `--declarations PATH` links C function symbols to
-RBS-derived declarations, so `c-audit --format json` reports each function's
-linked return type and `tartan ir`/`verify` on a `.c` file uses linked
-parameter and return types instead of `Top`. A signature is linked only when
-its parameter count matches the C function, so a stale declaration cannot
-shift types onto the wrong arguments. Clang-Tidy and Cppcheck are left
-for full CRuby sources once pinned Ruby headers are available; linting the stub
-declarations alone would not exercise them meaningfully.
+Guard tracking follows negated conditions, early-return guards and loop conditions:
+`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`, a `while` or `for` condition protects its
+body, and a `do` body is checked before its condition. The C fixtures are also checked with
+`clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
+adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
+exercised on real CRuby shapes; unsupported statements such as `goto` and switches become per-function cutoffs instead
+of crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
+`--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
+function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
+`Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
+types onto the wrong arguments. Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are
+available; linting the stub declarations alone would not exercise them meaningfully.
 
 ## Static tooling
 
@@ -822,6 +861,5 @@ shards build ameba catalyst
 `./bin/ameba` loads the `Metrics/MethodLength` rule from
 `ameba-method_length`. `./bin/catalyst` runs the performance rules in CI mode.
 
-Golden Lean modules live in `lean/Tartan/Tests/Generated` and are checked by
-`crystal spec`. Regenerate them after emitter changes with
-`crystal run scripts/generate_golden.cr`.
+Golden Lean modules live in `lean/Tartan/Tests/Generated` and are checked by `crystal spec`. Regenerate them after
+emitter changes with `crystal run scripts/generate_golden.cr`.

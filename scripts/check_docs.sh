@@ -35,4 +35,25 @@ while IFS= read -r command; do
   fi
 done <<< "$commands"
 
-echo "check_docs.sh: documented commands passed"
+tokens="$(grep -o '"cutoff\.[a-z_]*"' src/tartan/ir/cutoff_reason.cr | tr -d '"' | sort -u)"
+if [[ -z "$tokens" ]]; then
+  echo "check_docs.sh: no cutoff tokens found in src/tartan/ir/cutoff_reason.cr" >&2
+  exit 2
+fi
+
+while IFS= read -r token; do
+  if ! awk -F'|' -v token="$token" '
+    function trim(value) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", value); return value }
+    {
+      first = trim($2)
+      gsub(/`/, "", first)
+      if (NF >= 5 && first == token && trim($3) != "" && trim($4) != "") found = 1
+    }
+    END { exit found ? 0 : 1 }
+  ' COVERAGE.md; then
+    echo "check_docs.sh: COVERAGE.md has no table row for $token" >&2
+    exit 1
+  fi
+done <<< "$tokens"
+
+echo "check_docs.sh: documented commands and cutoff table passed"

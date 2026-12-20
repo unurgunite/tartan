@@ -16,14 +16,14 @@ reports cannot be compared. Coverage has to be a first-class number with a close
 `Tartan::IR::CutoffReason` has exactly six values. Adding a seventh requires changing this ADR, `DIAGNOSTICS.md` and
 the exhaustive spec, which is the point: the vocabulary cannot drift.
 
-| Code | Meaning |
-| :--- | :------ |
-| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration. |
-| `cutoff.missing_contract` | A required signature or annotation is absent. |
-| `cutoff.dynamic_dispatch` | Dynamic `send`, or dispatch on a receiver that cannot be resolved to a contract. |
-| `cutoff.metaprogramming` | `define_method`, `method_missing`, `eval`, `class_eval`, `instance_eval`. |
-| `cutoff.unsupported_syntax` | An AST construct that is not lowered to canonical IR yet. |
-| `cutoff.external_dependency` | A C extension, FFI call or unmodeled runtime primitive with no declared contract. |
+| Code                           | Meaning                                                                                                  |
+|:-------------------------------|:---------------------------------------------------------------------------------------------------------|
+| `cutoff.declared_shape`        | A write widens a collection whose shape came from an annotation or declaration.                          |
+| `cutoff.missing_contract`      | A required signature or annotation is absent.                                                            |
+| `cutoff.dynamic_dispatch`      | Dynamic `send`, or dispatch on a receiver that cannot be resolved to a contract.                         |
+| `cutoff.metaprogramming`       | `define_method`, `method_missing`, `eval`, `class_eval`, `instance_eval`.                                |
+| `cutoff.unsupported_syntax`    | An AST construct that is not lowered to canonical IR yet.                                                |
+| `cutoff.external_dependency`   | A C extension, FFI call or unmodeled runtime primitive with no declared contract.                        |
 | `cutoff.search_limit_exceeded` | A Lean heartbeat, depth or timeout limit was reached, or Lean rejected a module TARTAN expected to hold. |
 
 A cutoff event carries the reason code, the symbol, an optional source position and a human detail string. The detail
@@ -72,7 +72,13 @@ the same document:
     }
   },
   "methods": [
-    {"file":"src/a.cr","symbol":"A#f","verdict":"proven","unproven_hypotheses":0,"cutoff_reason":null}
+    {
+      "file": "src/a.cr",
+      "symbol": "A#f",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    }
   ]
 }
 ```

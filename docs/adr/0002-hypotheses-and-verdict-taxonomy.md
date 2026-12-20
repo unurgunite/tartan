@@ -121,13 +121,13 @@ Verdicts are always four-valued in the JSON report and in the manifest: `proven`
 
 CLI exit codes keep the existing meaning and add one strict mode:
 
-| Code | Meaning |
-| :--- | :------ |
-| 0 | `proven`, or `conditional` under the default policy |
-| 1 | `refuted`, a type soundness violation was found |
-| 2 | parse, toolchain, IO or internal failure, and any `cutoff` when strict |
-| 3 | `conditional` with open hypotheses under `--strict` or `--deny-assumptions`, or when open hypotheses exceed `--max-hypotheses N` |
-| 4 | a coverage gate failed (ADR 0003), added after the verdict codes |
+| Code | Meaning                                                                                                                          |
+|:-----|:---------------------------------------------------------------------------------------------------------------------------------|
+| 0    | `proven`, or `conditional` under the default policy                                                                              |
+| 1    | `refuted`, a type soundness violation was found                                                                                  |
+| 2    | parse, toolchain, IO or internal failure, and any `cutoff` when strict                                                           |
+| 3    | `conditional` with open hypotheses under `--strict` or `--deny-assumptions`, or when open hypotheses exceed `--max-hypotheses N` |
+| 4    | a coverage gate failed (ADR 0003), added after the verdict codes                                                                 |
 
 The default policy accepts conditional results because a conditional certificate is still a true statement about the
 program: it says the method is well typed whenever its assumptions hold. Strict mode is for CI that wants a hard floor.

@@ -1,8 +1,8 @@
 # Coverage report schema
 
 `tartan coverage <path>...` translates and proves every method under the given files or directories (`.cr` and `.rb`
-alike), then reports how they split between proven, conditional, refuted and cut off. The report is versioned and deterministic, so two runs over
-the same source produce byte-identical output.
+alike), then reports how they split between proven, conditional, refuted and cut off. The report is versioned and
+deterministic, so two runs over the same source produce byte-identical output.
 
 `--write-baseline` stores the report unchanged, so the baseline in `.tartan/coverage-baseline.json` is the same document
 that `--format json` prints. There is one format to keep honest, not two. `--format sarif` projects the same report to
@@ -61,8 +61,20 @@ file per method under `~/.cache/tartan/proofs` (`$XDG_CACHE_HOME` is honoured).
     }
   },
   "methods": [
-    {"file":"samples/crystal/demo.cr","symbol":"A#label","verdict":"proven","unproven_hypotheses":0,"cutoff_reason":null},
-    {"file":"samples/crystal/demo.cr","symbol":"A#frob","verdict":"conditional","unproven_hypotheses":2,"cutoff_reason":null}
+    {
+      "file": "samples/crystal/demo.cr",
+      "symbol": "A#label",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "samples/crystal/demo.cr",
+      "symbol": "A#frob",
+      "verdict": "conditional",
+      "unproven_hypotheses": 2,
+      "cutoff_reason": null
+    }
   ]
 }
 ```
@@ -73,16 +85,16 @@ that define the same method name stay apart. A cutoff names the method it happen
 method appears once however the run reached it: Lean proves the type a method carries without looking at its body, so a
 proof and a cutoff recorded inside the same body are two facts about one method, and the entry keeps the proof.
 
-| Field | Meaning |
-| --- | --- |
-| `total_methods` | Every def in scope, including private and unannotated methods. |
-| `proven` | Methods whose type obligation Lean proved with nothing assumed. |
-| `conditional` | Methods proven only under undischarged hypotheses. |
-| `refuted` | Methods where the obligation is false. |
-| `cutoff` | Methods the frontend could not translate, or the run could not check, or whose goal says nothing, one reason each. |
-| `unproven_hypotheses_total` | Hypotheses still open across the run. |
-| `proven_ratio` | `proven / total_methods`, rounded to four places. |
-| `effective_proven_ratio` | `(proven + conditional) / total_methods`, rounded to four places. |
+| Field                       | Meaning                                                                                                            |
+|-----------------------------|--------------------------------------------------------------------------------------------------------------------|
+| `total_methods`             | Every def in scope, including private and unannotated methods.                                                     |
+| `proven`                    | Methods whose type obligation Lean proved with nothing assumed.                                                    |
+| `conditional`               | Methods proven only under undischarged hypotheses.                                                                 |
+| `refuted`                   | Methods where the obligation is false.                                                                             |
+| `cutoff`                    | Methods the frontend could not translate, or the run could not check, or whose goal says nothing, one reason each. |
+| `unproven_hypotheses_total` | Hypotheses still open across the run.                                                                              |
+| `proven_ratio`              | `proven / total_methods`, rounded to four places.                                                                  |
+| `effective_proven_ratio`    | `(proven + conditional) / total_methods`, rounded to four places.                                                  |
 
 `conditional` counts as covered in `effective_proven_ratio` but never in `proven_ratio`, and
 `unproven_hypotheses_total` is printed next to both, so an assumption cannot hide inside a ratio.
@@ -107,14 +119,14 @@ field for every object, so it does not change that answer.
 A cutoff names one method and carries exactly one reason from a closed set. A site that needs a seventh reason means
 the taxonomy is wrong, not that the site is special.
 
-| Reason | Cause | Example |
-| --- | --- | --- |
-| `cutoff.declared_shape` | A write widens a collection whose shape came from an annotation or declaration, so the declared promise is no longer true. | `def add(x : Array(Int32)); x << "s"; end` |
-| `cutoff.missing_contract` | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal. | a method whose inferred goal is `Top` |
-| `cutoff.dynamic_dispatch` | The receiver type is unknown, so the call target cannot be resolved. | a method call on a value whose type is `Top` |
-| `cutoff.metaprogramming` | Macros, `{{ }}`, `{% %}`, and `method_missing`. | `macro` or `def method_missing` |
-| `cutoff.unsupported_syntax` | A construct with no IR shape yet. | `abstract def f` without a body |
-| `cutoff.external_dependency` | `require`, `lib`, `fun`, and other code outside the file. | `require "json"` |
+| Reason                         | Cause                                                                                                                              | Example                                         |
+|--------------------------------|------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------|
+| `cutoff.declared_shape`        | A write widens a collection whose shape came from an annotation or declaration, so the declared promise is no longer true.         | `def add(x : Array(Int32)); x << "s"; end`      |
+| `cutoff.missing_contract`      | The method or a call lacks a declared type, including a method whose goal is `Top` and one whose premises only restate its goal.   | a method whose inferred goal is `Top`           |
+| `cutoff.dynamic_dispatch`      | The receiver type is unknown, so the call target cannot be resolved.                                                               | a method call on a value whose type is `Top`    |
+| `cutoff.metaprogramming`       | Macros, `{{ }}`, `{% %}`, and `method_missing`.                                                                                    | `macro` or `def method_missing`                 |
+| `cutoff.unsupported_syntax`    | A construct with no IR shape yet.                                                                                                  | `abstract def f` without a body                 |
+| `cutoff.external_dependency`   | `require`, `lib`, `fun`, and other code outside the file.                                                                          | `require "json"`                                |
 | `cutoff.search_limit_exceeded` | The proof search, the emitter or the toolchain could not finish the obligation, or Lean rejected a module TARTAN expected to hold. | a recursive union that exceeds the search limit |
 
 A method is also counted here rather than as conditional when every premise it carries only restates its own goal: such

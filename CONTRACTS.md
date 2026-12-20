@@ -19,9 +19,10 @@ contracts/
 
 The two manifests share their primitive entries, because `Integer#+` describes the primitive and not the language, but
 they are separate files so each set of claims names the runtime it describes. They are not copies of each other, and
-copying one into the other is a mistake that has been made: Ruby calls `String#include?` where Crystal calls `includes?`,
+copying one into the other is a mistake that has been made: Ruby calls `String#include?` where Crystal calls`includes?`,
 and Ruby's `Float#ceil` answers an Integer where Crystal's answers a Float. A Ruby table that says `Float` for `ceil` is
-a false claim, not a stale one, and a claim about a method Ruby does not have is dead weight that will never match a call.
+a false claim, not a stale one, and a claim about a method Ruby does not have is dead weight that will never match a
+call.
 
 A spec keeps the Crystal-only spellings out of the Ruby table (`String#includes?`, `starts_with?`, `ends_with?`,
 `Int#//`, `Float#//`), and another checks that each table lists one signature once and states the arity that signature
@@ -56,7 +57,9 @@ so the second and third locations both work. A missing or malformed manifest is 
       "receiver": "Int",
       "method": "+",
       "arity": 1,
-      "params": ["Int"],
+      "params": [
+        "Int"
+      ],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -65,15 +68,15 @@ so the second and third locations both work. A missing or malformed manifest is 
 }
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `receiver` | Receiver type name, such as `Int`, `String`, `Array`, `Hash`. |
-| `method` | Method name, including operators. |
-| `arity` | Number of explicit arguments. |
-| `params` | Parameter type names. Recorded for audit; resolution uses `arity`. |
-| `return_type` | Result type in the contract type language. |
-| `purity` | `pure`, `read_only`, `stateful`, or `opaque`. |
-| `trust` | `axiom_tcb`, `hypothesis`, or `verified`. |
+| Field         | Meaning                                                            |
+|---------------|--------------------------------------------------------------------|
+| `receiver`    | Receiver type name, such as `Int`, `String`, `Array`, `Hash`.      |
+| `method`      | Method name, including operators.                                  |
+| `arity`       | Number of explicit arguments.                                      |
+| `params`      | Parameter type names. Recorded for audit; resolution uses `arity`. |
+| `return_type` | Result type in the contract type language.                         |
+| `purity`      | `pure`, `read_only`, `stateful`, or `opaque`.                      |
+| `trust`       | `axiom_tcb`, `hypothesis`, or `verified`.                          |
 
 Entries must be sorted by receiver, then method, then arity. The registry sorts before hashing anyway, so an unsorted
 file still produces the same `contracts_sha256`, but a sorted file diffs cleanly.
@@ -95,24 +98,30 @@ construction.
       "owner": "Calc",
       "method": "bump",
       "class_method": false,
-      "params": [{ "name": "value", "type": "Int", "kind": "required" }],
+      "params": [
+        {
+          "name": "value",
+          "type": "Int",
+          "kind": "required"
+        }
+      ],
       "return_type": "Int"
     }
   ]
 }
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `owner` | Enclosing module or class, nested as `Outer::Inner`. `null` for a top-level method. |
-| `method` | Method name. |
-| `class_method` | `true` for a method defined on the singleton, matching the IR's own field. |
-| `params[].name` | Parameter name, which must match the source for the binding to line up. |
-| `params[].type` | Declared parameter type. |
-| `params[].kind` | `required`, `optional`, `rest`, `keyword`, `keyword_rest` or `block`. |
-| `return_type` | Declared result type. This becomes the theorem goal. |
-| `source` | Where the claims came from, such as `rbs` or `sorbet`. |
-| `source_version` | Version of the producer, so a reader can tell which claim it was. |
+| Field            | Meaning                                                                             |
+|------------------|-------------------------------------------------------------------------------------|
+| `owner`          | Enclosing module or class, nested as `Outer::Inner`. `null` for a top-level method. |
+| `method`         | Method name.                                                                        |
+| `class_method`   | `true` for a method defined on the singleton, matching the IR's own field.          |
+| `params[].name`  | Parameter name, which must match the source for the binding to line up.             |
+| `params[].type`  | Declared parameter type.                                                            |
+| `params[].kind`  | `required`, `optional`, `rest`, `keyword`, `keyword_rest` or `block`.               |
+| `return_type`    | Declared result type. This becomes the theorem goal.                                |
+| `source`         | Where the claims came from, such as `rbs` or `sorbet`.                              |
+| `source_version` | Version of the producer, so a reader can tell which claim it was.                   |
 
 A signature is matched by owner, name and the class-method flag, so `Calc#bump` and `Calc.bump` are different
 declarations. An annotation in the source wins over an imported signature, because the source is closer to the code.
