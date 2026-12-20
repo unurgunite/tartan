@@ -8,7 +8,9 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.6] — 2026-12-21
+
+This release connects the canonical IR to Lean's `EvalM` semantics, proves that a typed pure-fragment expression preserves its type when evaluated, and checks that the emitted `Tartan.Expr` agrees with the reference lowering in the kernel.
 
 ### Added
 
@@ -28,6 +30,16 @@ with a `Top` goal as a cutoff rather than a proof.
   distributes the continuation into both arms, so `return 1 if flag; 2` emits an `ite` with a `ret` arm and a final
   value arm. Nested early returns use the same rewrite, and the emitted `_agrees` theorem still checks the two
   encoders against `Tartan.IR.lower`. The rewrite is a Crystal-side normalization, not a proved source-to-IR step.
+
+### Limitations
+
+- The IR bridge covers the pure fragment: literals, variables, fresh assignment sequences, boolean `truthy` branches and returns, plus early-return normalization; calls, exceptions, loops, phi merges, global/ivar/constant reads and non-`Bool` or `is_a`/`is_nil` branches remain outside the fragment and do not emit an agreement theorem.
+- The bridge requires assignment bindings to be fresh in the Lean typing rule, and the early-return normalization is a Crystal-side encoder step rather than a proved source-to-IR transformation; the frontend, serializer and emitters remain the trusted base.
+- Certificate validation checks the `typing_contract` judgment name but does not yet tie a pure-fragment bundle to its specific theorem or emit witnesses for refuted obligations.
+
+### Measured
+
+`crystal spec` reports 621 examples with 0 failures, `./bin/ameba` 141 files with 0 failures, `lake build` completes 81 jobs with `lake lint` passing, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.5]`.
 
 ## [0.2.5] — 2026-12-21
 
