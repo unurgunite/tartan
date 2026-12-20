@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.UnionSup
 
 def union_sup : Tartan.Ty :=
   Tartan.Ty.intTy
+
+def union_sup_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.intTy) none)
 
 theorem union_sup_sound : Tartan.Subtype (union_sup) (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact Tartan.Subtype.union_sup (by simp [union_sup])

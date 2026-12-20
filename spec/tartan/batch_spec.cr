@@ -33,7 +33,8 @@ describe Tartan::Backends::Lean4::BatchEmitter do
 
     batch.items.map(&.namespace).should eq(["Tartan.Batch.M0", "Tartan.Batch.M1"])
     batch.source.lines.count(&.starts_with?("namespace ")).should eq(2)
-    batch.source.lines.count(&.starts_with?("import ")).should eq(2)
+    batch.source.lines.count(&.starts_with?("import ")).should eq(3)
+    batch.source.lines.count(&.starts_with?("import Tartan.Semantics")).should eq(1)
   end
 
   it "imports Hypotheses once when any method has a premise" do
