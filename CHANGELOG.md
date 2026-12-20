@@ -8,6 +8,19 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- Verification now enforces configurable size limits with safe defaults: `TARTAN_MAX_IR_NODES` (100,000 expression
+  nodes per method) and `TARTAN_MAX_PROOF_BYTES` (4 MiB per emitted module). An over-limit method becomes a
+  `tartan.search_limit_exceeded` cutoff before Lean starts, and the runner refuses to spawn Lean for an oversized
+  module file; `0` disables a cap.
+- Contract manifests and declaration documents are validated as untrusted input before use: byte size
+  (`TARTAN_MAX_IMPORT_BYTES`, 4 MiB), entry count (`TARTAN_MAX_IMPORT_ENTRIES`, 10,000), type nesting depth
+  (`TARTAN_MAX_TYPE_DEPTH`, 64), empty names or types, arity/parameter mismatches, duplicate keys and invalid purity
+  tokens are rejected with a contract error.
+
 ## [0.2.3] — 2026-12-20
 
 This release hardens the runner and the stores, makes the pinned toolchain reproducible, and states what a proof covers. No Lean theorem or IR shape changed.

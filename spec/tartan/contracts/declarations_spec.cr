@@ -1,5 +1,21 @@
 require "../../spec_helper"
 
+private def with_decl_env(name : String, value : String?, &)
+  original = ENV[name]?
+  if value
+    ENV[name] = value
+  else
+    ENV.delete(name)
+  end
+  yield
+ensure
+  if original
+    ENV[name] = original
+  else
+    ENV.delete(name)
+  end
+end
+
 private def declarations_json(methods : String, source : String = "rbs") : String
   <<-JSON
     {
@@ -99,6 +115,58 @@ describe Tartan::Contracts::Declarations do
   it "rejects malformed JSON" do
     expect_raises(Tartan::Contracts::Error, "cannot parse declarations") do
       Tartan::Contracts::Declarations.from_json("{")
+    end
+  end
+
+  it "rejects a document larger than the import byte limit" do
+    with_decl_env("TARTAN_MAX_IMPORT_BYTES", "32") do
+      expect_raises(Tartan::Contracts::Error, /limit is 32/) do
+        load_declarations(signature_json("label", "Int"))
+      end
+    end
+  end
+
+  it "rejects more methods than the import entry limit" do
+    with_decl_env("TARTAN_MAX_IMPORT_ENTRIES", "1") do
+      methods = "#{signature_json("one", "Int")}, #{signature_json("two", "Int")}"
+      expect_raises(Tartan::Contracts::Error, /has 2 methods, limit is 1/) do
+        load_declarations(methods)
+      end
+    end
+  end
+
+  it "rejects duplicate declarations" do
+    signature = signature_json("label", "Int")
+    expect_raises(Tartan::Contracts::Error, /duplicate declaration for Calc#label/) do
+      load_declarations("#{signature}, #{signature}")
+    end
+  end
+
+  it "rejects empty names and types" do
+    expect_raises(Tartan::Contracts::Error, /method must not be empty/) do
+      load_declarations(signature_json("", "Int"))
+    end
+    expect_raises(Tartan::Contracts::Error, /empty return type/) do
+      load_declarations(signature_json("label", ""))
+    end
+    expect_raises(Tartan::Contracts::Error, /empty parameter type/) do
+      params = %({"name": "value", "type": "", "kind": "required"})
+      load_declarations(signature_json("label", "Int", params: params))
+    end
+  end
+
+  it "rejects repeated parameter names" do
+    params = %({"name": "value", "type": "Int", "kind": "required"}, {"name": "value", "type": "Int", "kind": "required"})
+    expect_raises(Tartan::Contracts::Error, /repeats parameter "value"/) do
+      load_declarations(signature_json("label", "Int", params: params))
+    end
+  end
+
+  it "rejects deeply nested type text" do
+    with_decl_env("TARTAN_MAX_TYPE_DEPTH", "2") do
+      expect_raises(Tartan::Contracts::Error, /type nesting exceeds 2 levels/) do
+        load_declarations(signature_json("label", "Array(Array(Array(Int)))"))
+      end
     end
   end
 end

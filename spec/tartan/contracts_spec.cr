@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "file_utils"
 
 private def contracts_registry
   Tartan::Contracts.default
@@ -197,6 +198,87 @@ describe "language contract manifests" do
       keys = registry.entries.map(&key)
       keys.sort!.uniq.should eq(keys)
       registry.entries.each { |entry| entry.params.size.should eq(entry.arity) }
+    end
+  end
+end
+
+private def with_contract_env(name : String, value : String?, &)
+  original = ENV[name]?
+  if value
+    ENV[name] = value
+  else
+    ENV.delete(name)
+  end
+  yield
+ensure
+  if original
+    ENV[name] = original
+  else
+    ENV.delete(name)
+  end
+end
+
+private def with_contract_manifest(entries : String, &)
+  dir = File.join(Dir.tempdir, "tartan-contracts-validation-#{Process.pid}-#{Random.rand(1_000_000)}")
+  Dir.mkdir(dir)
+  path = File.join(dir, "core.json")
+  File.write(path, <<-JSON)
+    {"schema_version":1,"namespace":"crystal","contract_set_version":"test",
+     "target_runtime":"crystal","entries":[#{entries}]}
+    JSON
+  yield path
+ensure
+  FileUtils.rm_rf(dir) if dir && Dir.exists?(dir)
+end
+
+private def contract_entry(receiver : String = "String", method : String = "frobnicate", arity : Int32 = 0, params : String = "", return_type : String = "String") : String
+  %({"receiver":"#{receiver}","method":"#{method}","arity":#{arity},"params":[#{params}],"return_type":"#{return_type}","purity":"pure","trust":"axiom_tcb"})
+end
+
+describe "contract manifest validation" do
+  it "rejects a manifest larger than the import byte limit" do
+    with_contract_env("TARTAN_MAX_IMPORT_BYTES", "32") do
+      with_contract_manifest(contract_entry) do |path|
+        expect_raises(Tartan::Contracts::Error, /limit is 32/) do
+          Tartan::Contracts::Loader.load(path)
+        end
+      end
+    end
+  end
+
+  it "rejects more entries than the import entry limit" do
+    with_contract_env("TARTAN_MAX_IMPORT_ENTRIES", "1") do
+      with_contract_manifest("#{contract_entry(method: "one")}, #{contract_entry(method: "two")}") do |path|
+        expect_raises(Tartan::Contracts::Error, /has 2 entries, limit is 1/) do
+          Tartan::Contracts::Loader.load(path)
+        end
+      end
+    end
+  end
+
+  it "rejects duplicate contract keys" do
+    with_contract_manifest("#{contract_entry}, #{contract_entry}") do |path|
+      expect_raises(Tartan::Contracts::Error, /duplicate contract String#frobnicate\/0/) do
+        Tartan::Contracts::Loader.load(path)
+      end
+    end
+  end
+
+  it "rejects an arity that disagrees with the parameter list" do
+    with_contract_manifest(contract_entry(arity: 1)) do |path|
+      expect_raises(Tartan::Contracts::Error, /lists 0 parameter names for arity 1/) do
+        Tartan::Contracts::Loader.load(path)
+      end
+    end
+  end
+
+  it "rejects deeply nested type text" do
+    with_contract_env("TARTAN_MAX_TYPE_DEPTH", "2") do
+      with_contract_manifest(contract_entry(return_type: "Array(Array(Array(Int)))")) do |path|
+        expect_raises(Tartan::Contracts::Error, /type nesting exceeds 2 levels/) do
+          Tartan::Contracts::Loader.load(path)
+        end
+      end
     end
   end
 end

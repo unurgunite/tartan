@@ -4,6 +4,7 @@ require "../diagnostics/verifier"
 require "../diagnostics/lean_runner"
 require "../certificate"
 require "../cache"
+require "../limits"
 
 module Tartan
   module Coverage
@@ -53,6 +54,7 @@ module Tartan
         # A method that says nothing never joins the batch: Lean would accept the
         # module and the report would count it as proven.
         methods = without_hollow(file, methods, entries)
+        methods = without_oversized(file, methods, entries)
         methods = with_cache(file, methods, entries)
         return entries if methods.empty?
         prove(file, methods, entries, timeouts)
@@ -99,6 +101,18 @@ module Tartan
         Cache.store(Cache.key(method, @workspace, @lake), report, @workspace)
       end
 
+      # Methods whose IR exceeds the node budget never enter a batch module:
+      # the emitter itself would have to walk the same tree.
+      private def without_oversized(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
+        limit = Limits.max_ir_nodes
+        return methods unless limit
+        allowed, oversized = methods.partition { |method| IR::Size.method_nodes(method) <= limit }
+        oversized.each do |method|
+          entries << Entry.new(file, method.symbol, "cutoff", method.hypotheses.size, CUTOFF_REASON)
+        end
+        allowed
+      end
+
       # Drops the methods with nothing to prove, recording each as a cutoff.
       private def without_hollow(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
         proven, hollow = methods.partition { |method| !hollow?(method) }
@@ -117,6 +131,9 @@ module Tartan
       # The batch succeeded only when Lean accepted the whole module.
       private def run_batch(methods : Array(IR::Method), timeouts : Timeouts) : Bool
         batch = Backends::Lean4::BatchEmitter.new(methods)
+        if limit = Limits.max_proof_bytes
+          return false if batch.source.bytesize.to_i64 > limit
+        end
         File.tempfile("tartan-batch", ".lean") do |file|
           file.print batch.source
           file.flush
