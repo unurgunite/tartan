@@ -8,6 +8,15 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- A source-to-IR fidelity harness (`spec/support/fidelity_harness.cr`, `spec/tartan/fidelity_spec.cr`) compares
+  hand-written outlines of branches, calls, blocks, exceptions, loops, multiple assignment and cutoffs against the
+  translator output, runs mutation cases for a dropped branch, widened type or dropped call, and checks the Crystal and
+  Ruby corpus in `crystal spec`. [FIDELITY.md](FIDELITY.md) records its coverage and limits.
+
 ## [0.2.3] — 2026-12-20
 
 This release hardens the runner and the stores, makes the pinned toolchain reproducible, and states what a proof covers. No Lean theorem or IR shape changed.

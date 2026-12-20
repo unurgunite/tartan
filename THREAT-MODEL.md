@@ -14,7 +14,9 @@ This note states what it trusts, what it limits, and what remains out of scope.
 - **The frontend, the AST-to-IR translator, the canonical serializer and the Lean emitter** are trusted code. The Lean
   kernel checks that the proof matches the emitted statement, not that the statement describes the Ruby or Crystal
   source. A defect in translation can weaken or misdescribe a theorem while Lean still accepts it, so source-to-IR
-  fidelity is assumed rather than proved.
+  fidelity is assumed rather than proved. [FIDELITY.md](FIDELITY.md) describes the structural test harness that catches
+  dropped branches, widened types and dropped calls on the corpus and on targeted cases, and the human review that
+  remains necessary for new constructs.
 - **The daemon socket** is a local unix socket with mode `0600`. Any process running as the same user can send requests;
   the daemon is not a privilege boundary between local accounts.
 
@@ -51,7 +53,8 @@ This note states what it trusts, what it limits, and what remains out of scope.
   its shape and prunes signatures that do not match the source, not whether the declared types are the ones the
   program should have.
 - `proven` describes the canonical IR under the recorded premises, not the runtime behaviour of the source file or the
-  absence of bugs in it.
+  absence of bugs in it. The fidelity harness is a testing strategy rather than a verified translator, so a translation
+  defect outside its expectations can still reach Lean.
 - Declaration paths are opened with the daemon's own privileges. A client that can talk to the socket can already ask it
   to read any file the user can read, so the path is not restricted.
 
