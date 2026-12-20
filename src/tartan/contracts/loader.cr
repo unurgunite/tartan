@@ -33,6 +33,10 @@ module Tartan
         "nil"     => IR::Type::NilTy.new,
         "untyped" => IR::Type::Top.new,
         "void"    => IR::Type::Top.new,
+        "top"     => IR::Type::Top.new,
+        "Top"     => IR::Type::Top.new,
+        "bot"     => IR::Type::Bot.new,
+        "Bot"     => IR::Type::Bot.new,
         "self"    => IR::Type::SelfTy.new,
       }
 
@@ -40,10 +44,13 @@ module Tartan
       TUPLE   = "Tuple("
 
       def parse(text : String) : IR::Type
-        text = text.strip
+        parse_text(text.strip, 0)
+      end
+
+      private def parse_text(text : String, depth : Int32) : IR::Type
         members = split_union(text)
-        return parse_atom(members.first, 0) if members.size == 1
-        IR::Type::Union.new(members.map { |member| parse_atom(member, 0) }).normalize
+        return parse_atom(members.first, depth) if members.size == 1
+        IR::Type::Union.new(members.map { |member| parse_atom(member, depth) }).normalize
       end
 
       private def split_union(text : String) : Array(String)
@@ -79,20 +86,20 @@ module Tartan
         if (open = text.index('(')) && text.ends_with?(')')
           name = text[0, open]
           inner = text[(open + 1)..-2]
-          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_atom(arg, depth + 1) })
+          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_text(arg, depth + 1) })
         end
         IR::Type::Nominal.new(text)
       end
 
       private def nilable(text : String, depth : Int32) : IR::Type
-        inner = parse_atom(text[0, text.size - 1], depth)
+        inner = parse_text(text[0, text.size - 1], depth)
         return inner if inner.is_a?(IR::Type::Top)
         IR::Type::Union.new([inner, IR::Type::NilTy.new]).normalize
       end
 
       private def tuple(text : String, depth : Int32) : IR::Type
         inner = text[TUPLE.size, text.size - TUPLE.size - 1]
-        elems = inner.empty? ? [] of IR::Type : split_list(inner, ',').map { |elem| parse_atom(elem, depth + 1) }
+        elems = inner.empty? ? [] of IR::Type : split_list(inner, ',').map { |elem| parse_text(elem, depth + 1) }
         IR::Type::Tuple.new(elems)
       end
 

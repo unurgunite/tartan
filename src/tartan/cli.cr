@@ -36,6 +36,7 @@ module Tartan
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
+        declarations Convert RBS and Sorbet RBI into a declarations document
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -339,6 +340,25 @@ module Tartan
       error.
       TEXT
 
+    DECLARATIONS_USAGE = <<-TEXT
+      Usage: tartan declarations [options] PATH...
+
+      Convert RBS (.rbs) and Sorbet RBI (.rbi) signatures into the
+      schema_version 1 declarations document that `tartan verify --declarations`
+      reads.  Directories are walked recursively.
+
+      Options:
+        -o, --output PATH   Write the document to PATH (default: stdout)
+        -h, --help          Show this help
+
+      Unsupported constructs are printed as `file:line: message` on stderr and
+      omitted rather than widened to untyped, so the rest of the document stays
+      usable.
+
+      Exit codes: 0 every signature was converted, 1 an unsupported construct
+      was found, 2 execution or option error.
+      TEXT
+
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
@@ -371,13 +391,14 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "c-audit"    then c_audit(argv[1..], output, error)
-      when "zjit-audit" then zjit_audit(argv[1..], output, error)
-      when "doctor"     then doctor(argv[1..], output, error)
-      when "lean"       then lean(argv[1..], output, error, input)
-      when "verify"     then verify(argv[1..], output, error, input)
-      when "ir"         then ir(argv[1..], output, error, input)
-      when "coverage"   then coverage(argv[1..], output, error, input)
+      when "c-audit"      then c_audit(argv[1..], output, error)
+      when "zjit-audit"   then zjit_audit(argv[1..], output, error)
+      when "declarations" then declarations(argv[1..], output, error)
+      when "doctor"       then doctor(argv[1..], output, error)
+      when "lean"         then lean(argv[1..], output, error, input)
+      when "verify"       then verify(argv[1..], output, error, input)
+      when "ir"           then ir(argv[1..], output, error, input)
+      when "coverage"     then coverage(argv[1..], output, error, input)
       when "corpus", "cert", "premises"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
@@ -2075,6 +2096,89 @@ module Tartan
       output.to_s.lines.first?.to_s.strip
     rescue
       "unknown"
+    end
+
+    # Parsed options for the `declarations` command.
+    class DeclarationsOptions
+      property output_path : String?
+      getter paths = [] of String
+    end
+
+    private def self.declarations(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print DECLARATIONS_USAGE
+        return EXIT_OK
+      end
+      options = parse_declarations_args(args, error) || return EXIT_ERROR
+      if options.paths.empty?
+        error.puts "tartan declarations: expected at least one .rbs, .rbi or directory path"
+        return EXIT_ERROR
+      end
+      result = Contracts::Converter.convert_paths(options.paths)
+      result.diagnostics.each { |diagnostic| error.puts diagnostic.to_s }
+      return EXIT_ERROR unless write_declarations(result.document, options.output_path, output, error)
+      result.success? ? EXIT_OK : EXIT_REFUTED
+    rescue ex : Contracts::Error | File::Error
+      error.puts "tartan declarations: #{ex.message}"
+      EXIT_ERROR
+    end
+
+    private def self.parse_declarations_args(args : Array(String), error : IO) : DeclarationsOptions?
+      options = DeclarationsOptions.new
+      index = 0
+      while index < args.size
+        step = parse_declarations_arg(args, index, options, error)
+        return unless step
+        index += step
+      end
+      options
+    end
+
+    private def self.parse_declarations_arg(
+      args : Array(String),
+      index : Int32,
+      options : DeclarationsOptions,
+      error : IO,
+    ) : Int32?
+      arg = args[index]
+      return declaration_output(args[index + 1]?, arg, options, error, 2) if arg == "-o" || arg == "--output"
+      if arg.starts_with?("--output=")
+        return declaration_output(arg["--output=".size..], arg, options, error, 1)
+      end
+      return unknown_declaration_option(arg, error) if arg.starts_with?("-")
+      options.paths << arg
+      1
+    end
+
+    private def self.declaration_output(
+      value : String?,
+      arg : String,
+      options : DeclarationsOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan declarations: #{arg} requires a value"
+        return
+      end
+      options.output_path = value
+      step
+    end
+
+    private def self.unknown_declaration_option(arg : String, error : IO) : Int32?
+      error.puts "tartan declarations: unknown option #{arg}"
+    end
+
+    private def self.write_declarations(document : String, path : String?, output : IO, error : IO) : Bool
+      if path
+        File.write(path, document + "\n")
+      else
+        output.puts document
+      end
+      true
+    rescue ex : File::Error
+      error.puts "tartan declarations: cannot write #{path}: #{ex.message}"
+      false
     end
   end
 end
