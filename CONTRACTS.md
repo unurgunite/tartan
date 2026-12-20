@@ -81,12 +81,18 @@ so the second and third locations both work. A missing or malformed manifest is 
 Entries must be sorted by receiver, then method, then arity. The registry sorts before hashing anyway, so an unsorted
 file still produces the same `contracts_sha256`, but a sorted file diffs cleanly.
 
+Both contract manifests and declaration documents are treated as untrusted input. A document larger than
+`TARTAN_MAX_IMPORT_BYTES` (4 MiB), one with more than `TARTAN_MAX_IMPORT_ENTRIES` (10,000) entries, one with type text
+nested deeper than `TARTAN_MAX_TYPE_DEPTH` (64) levels, or one with empty names or types, an arity that disagrees with
+its parameter list, a duplicate contract key or declaration, an unknown parameter kind or an invalid purity token is
+rejected with a contract error. Set a numeric limit to `0` to disable it.
+
 ## Declared signatures
 
-A file passed with `--declarations PATH` supplies the declared types of the methods under test. TARTAN does not parse
-RBS or Sorbet: a producer outside this repository turns those files into this document. Without it, a language with no
-annotations has nothing to prove against, and the goal becomes the type inferred from the body, which is true by
-construction.
+A file passed with `--declarations PATH` supplies the declared types of the methods under test. `tartan declarations`
+converts RBS and Sorbet RBI files into this document, and any other producer can write the JSON directly. Without it, a
+language with no annotations has nothing to prove against, and the goal becomes the type inferred from the body, which
+is true by construction.
 
 ```json
 {
@@ -169,8 +175,30 @@ each report, so a JSON client sees the same usage as stderr.
 `--declarations -` reads the document from stdin, so a producer can pipe it straight in:
 
 ```bash
-your-rbs-producer lib/ | tartan verify lib/foo.rb --declarations -
+tartan declarations lib/ | tartan verify lib/foo.rb --declarations -
 ```
+
+### Converting RBS and Sorbet
+
+`tartan declarations PATH...` converts `.rbs` and `.rbi` files into a schema_version 1 document. Paths may be files or
+directories, and directories are walked recursively; a mixed tree produces one document with `source` set to `rbs`,
+`sorbet` or `rbs+sorbet`, and `source_version` naming the converter version. `--output PATH` writes the document to a
+file instead of stdout.
+
+```bash
+tartan declarations lib/ sig/ --output declarations.json
+tartan verify lib/foo.rb --declarations declarations.json
+```
+
+The converter maps primitives, unions, optionals, generics and tuples into the type language below. RBS method types
+use the same parameter kinds as the document, and `def self?.foo` emits both the singleton and instance signatures.
+Sorbet `sig` blocks provide parameter and return types, while the following `def` line provides parameter names and
+kinds; `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and `T::Boolean` are understood.
+
+Unsupported constructs are reported as `file:line: message` on stderr and the command exits `1`, while supported
+methods still produce a usable document. Overloaded methods, block and procedure types, intersections (`A & B`,
+`T.all`) and types outside the mapping are omitted rather than widened to `untyped`, so a diagnostic always names what
+was left out.
 
 ## Type language
 

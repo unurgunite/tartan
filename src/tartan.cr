@@ -1,4 +1,5 @@
 require "./tartan/version"
+require "./tartan/limits"
 require "./tartan/cli"
 require "./tartan/ir"
 require "./tartan/premises"

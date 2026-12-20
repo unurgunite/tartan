@@ -1,3 +1,5 @@
+require "../limits"
+
 module Tartan
   module Diagnostics
     struct LeanResult
@@ -41,10 +43,24 @@ module Tartan
       end
 
       def run(lake : String, path : String, chdir : String, timeout : Time::Span? = nil) : LeanResult
+        if limit = Limits.max_proof_bytes
+          if size = file_size(path)
+            if size > limit
+              message = "Lean module #{path} is #{size} bytes, limit is #{limit} (#{Limits::MAX_PROOF_BYTES_ENV})"
+              return LeanResult.new("", message, false, 2)
+            end
+          end
+        end
         stdout_path = File.tempname("tartan-lean-out")
         stderr_path = File.tempname("tartan-lean-err")
         status = capture(lake, path, chdir, timeout, stdout_path, stderr_path)
         LeanResult.new(take(stdout_path), take(stderr_path), status.success?, status.exit_code? || 128 + status.system_exit_status.to_i32)
+      end
+
+      private def file_size(path : String) : Int64?
+        File.size(path)
+      rescue File::Error
+        nil
       end
 
       # Output goes to files rather than pipes.  A pipe stays open as long as any

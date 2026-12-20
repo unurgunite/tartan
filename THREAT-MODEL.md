@@ -36,6 +36,14 @@ This note states what it trusts, what it limits, and what remains out of scope.
   timed-out `verify` answers `-32000`, and its slot is released when the error is sent.
 - Certificate manifests are untrusted: the proof file they name must be a plain file inside the bundle directory, so a
   manifest cannot point the checker at another file on disk.
+- IR size and proof size are bounded before Lean starts: `TARTAN_MAX_IR_NODES` (100,000 expression nodes per method)
+  and `TARTAN_MAX_PROOF_BYTES` (4 MiB per emitted module). An over-limit method becomes a cutoff
+  (`tartan.search_limit_exceeded`), and the runner refuses to spawn Lean for an oversized module file. `0` disables
+  either cap.
+- Imported contract manifests and declaration documents are parsed as untrusted data: byte size
+  (`TARTAN_MAX_IMPORT_BYTES`, 4 MiB), entry count (`TARTAN_MAX_IMPORT_ENTRIES`, 10,000), type nesting depth
+  (`TARTAN_MAX_TYPE_DEPTH`, 64), empty names or types, arity/parameter mismatches, duplicate contract keys or
+  declarations, unknown parameter kinds and invalid purity tokens are rejected before use. `0` disables a numeric cap.
 - Emitted Lean escapes identifiers and string literals before writing modules.
 
 ## Out of scope / known gaps
@@ -46,9 +54,10 @@ This note states what it trusts, what it limits, and what remains out of scope.
 - The Lean runner does not isolate the process from the filesystem or the network: generated code is Lean source plus
   the core library, and a proof judged by TARTAN is expected to be untrusted only in the sense that the certificate
   check recompiles it. Lean's own sandboxing is not enabled.
-- Imported contracts (`TARTAN_CONTRACTS`, `contracts/*.json`) and Lean core modules in the workspace are trusted inputs;
-  a modified workspace can prove anything, which is why the certificate manifest records the core and contracts digests
-  and reports them as stale when they change.
+- The semantic accuracy of imported contracts (`TARTAN_CONTRACTS`, `contracts/*.json`) and Lean core modules in the
+  workspace is trusted: they are shape-checked as untrusted data, but a modified workspace can still prove anything,
+  which is why the certificate manifest records the core and contracts digests and reports them as stale when they
+  change.
 - A declaration document is untrusted input, but its semantic accuracy is the caller's responsibility: TARTAN validates
   its shape and prunes signatures that do not match the source, not whether the declared types are the ones the
   program should have.

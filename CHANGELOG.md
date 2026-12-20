@@ -16,6 +16,20 @@ with a `Top` goal as a cutoff rather than a proof.
   hand-written outlines of branches, calls, blocks, exceptions, loops, multiple assignment and cutoffs against the
   translator output, runs mutation cases for a dropped branch, widened type or dropped call, and checks the Crystal and
   Ruby corpus in `crystal spec`. [FIDELITY.md](FIDELITY.md) records its coverage and limits.
+- Verification now enforces configurable size limits with safe defaults: `TARTAN_MAX_IR_NODES` (100,000 expression
+  nodes per method) and `TARTAN_MAX_PROOF_BYTES` (4 MiB per emitted module). An over-limit method becomes a
+  `tartan.search_limit_exceeded` cutoff before Lean starts, and the runner refuses to spawn Lean for an oversized
+  module file; `0` disables a cap.
+- Contract manifests and declaration documents are validated as untrusted input before use: byte size
+  (`TARTAN_MAX_IMPORT_BYTES`, 4 MiB), entry count (`TARTAN_MAX_IMPORT_ENTRIES`, 10,000), type nesting depth
+  (`TARTAN_MAX_TYPE_DEPTH`, 64), empty names or types, arity/parameter mismatches, duplicate keys and invalid purity
+  tokens are rejected with a contract error.
+- `tartan declarations PATH...` converts `.rbs` and Sorbet `.rbi` files, or directories walked recursively, into a
+  schema_version 1 declarations document. It maps primitives, unions, optionals, generics and tuples, recovers Sorbet
+  parameter kinds from the Ruby `def`, and reports unsupported constructs such as overloads, block types and
+  intersections as diagnostics instead of widening them to `untyped`.
+- Declaration type parsing accepts `top` and `bot` and parses unions nested inside generic arguments, tuple elements and
+  nilable types.
 
 ## [0.2.3] — 2026-12-20
 
