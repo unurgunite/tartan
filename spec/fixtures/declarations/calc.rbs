@@ -1,0 +1,8 @@
+class Calc
+  def self.build: (Integer count) -> String
+  def answer: () -> Integer
+  def label: (String name, ?Integer? n) -> (String | nil)
+  def names: () -> Array[String]
+  def pair: () -> [Integer, String]
+  def unsupported: () -> (Integer & String)
+end
