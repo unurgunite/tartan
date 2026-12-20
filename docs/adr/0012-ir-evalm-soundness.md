@@ -20,21 +20,28 @@ and an environment of variable types; a `Compiles` relation lowers the same expr
 - a truthy `ite` over a `BoolTy` subject lowers to `Tartan.Expr.ite`;
 - a return lowers to `Tartan.Expr.ret`.
 
+`Tartan.IR.lower` is the reference lowering that implements these rules, and `lower_spec` proves that every
+`Compiles` derivation agrees with it. The bridge types each assignment as a fresh binding (`Typed.assignSeq` requires
+`Γ name = none`); rebinding an existing local is outside the fragment and is left to a later slice.
+
 The proved theorems are `compiles_pure`, `compiles_typed` and `evalM_preserves_type_ir`: a typed IR expression that
 compiles and evaluates for enough fuel produces a value whose type is a subtype of the declared type while the state
 stays well formed.
 
 On the Crystal side, `Tartan::Backends::Lean4::SemanticExpr` lowers methods inside the same pure fragment to
-`Tartan.Expr` terms and the emitter writes `def <method>_expr : Tartan.Expr := ...` for them. Methods outside the
-fragment are not lowered and keep their existing proof obligation. Certificate manifests now carry the
-`typing_contract` judgment, and `Certificate::Checker` rejects a judgment name outside `Manifest::JUDGMENTS` instead of
-silently accepting a mislabeled bundle.
+`Tartan.Expr` terms and the emitter writes `def <method>_expr : Tartan.Expr := ...` for them. For the same methods
+`Tartan::Backends::Lean4::SemanticIR` writes `def <method>_ir : Tartan.IR.Expr := ...`, and the emitter adds
+`theorem <method>_agrees : <method>_expr = Tartan.IR.lower <method>_ir := rfl`, so the kernel checks that both Crystal
+encoders agree with the reference lowering. Methods outside the fragment are not lowered and keep their existing
+proof obligation. Certificate manifests now carry the `typing_contract` judgment, and `Certificate::Checker` rejects
+a judgment name outside `Manifest::JUDGMENTS` instead of silently accepting a mislabeled bundle.
 
 ## Consequences
 
 The bridge gives the pure fragment a machine-checked connection from the canonical IR to the semantics that the
-preservation theorem is about, and the emitted `_expr` definition makes that connection visible in every certificate
-bundle for a pure method. It does not prove that the Ruby or Crystal source translates to the IR correctly: the
+preservation theorem is about, and the emitted `_expr`, `_ir` and `_agrees` definitions make that connection visible in
+every certificate bundle for a pure method. The `_agrees` theorem closes the gap between the two Crystal encoders and
+the reference lowering, but it is not a proof that the Ruby or Crystal source translates to the IR correctly: the
 frontend, translator and serializer remain the trusted base described in [THREAT-MODEL.md](../../THREAT-MODEL.md) and
 [FIDELITY.md](../../FIDELITY.md). Calls, exceptions, loops, ivars, globals, phis, rescue, records and non-boolean
 branches remain outside the pure fragment; they stay explicit hypotheses or cutoffs under ADR 0002. The `refinement`

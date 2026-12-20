@@ -31,6 +31,18 @@ private theorem letProgramCompiles :
   · exact Compiles.lit _ _
   · exact Compiles.var "x"
 
+/-- The reference lowering agrees with the explicit semantic term. -/
+example : lower letProgram = .ret (.letE "x" (.lit .intTy none) (.var "x")) := rfl
+
+/-- `lower_spec` turns a compilation proof into the same equality. -/
+example : lower letProgram = .ret (.letE "x" (.lit .intTy none) (.var "x")) :=
+  lower_spec letProgramCompiles
+
+/-- Branches lower structurally. -/
+example :
+    lower (.ite (.lit .boolTy (some true)) (.lit .intTy none) (.lit .stringTy none)) =
+      .ite (.lit .boolTy (some true)) (.lit .intTy none) (.lit .stringTy none) := rfl
+
 private def intValue : Value := ⟨.intTy, none⟩
 
 private theorem letProgramEval :

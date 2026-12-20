@@ -1,4 +1,5 @@
 require "../../ir"
+require "./lean_string"
 
 module Tartan
   module Backends
@@ -19,7 +20,7 @@ module Tartan
           if expr.is_a?(IR::Literal)
             translate_literal(expr)
           elsif expr.is_a?(IR::Var)
-            "(Tartan.Expr.var #{lean_string(expr.name)})"
+            "(Tartan.Expr.var #{LeanString.escape(expr.name)})"
           elsif expr.is_a?(IR::Seq)
             translate_sequence(expr.exprs)
           elsif expr.is_a?(IR::Branch)
@@ -41,6 +42,7 @@ module Tartan
         end
 
         private def translate_sequence(exprs : Array(IR::Expr)) : String?
+          return if exprs.empty?
           return translate_expr(exprs.first) if exprs.size == 1
 
           first = exprs.first
@@ -52,7 +54,7 @@ module Tartan
           value = translate_expr(first.value)
           return unless value
 
-          "(Tartan.Expr.letE #{lean_string(first.name)} #{value} #{body})"
+          "(Tartan.Expr.letE #{LeanString.escape(first.name)} #{value} #{body})"
         end
 
         private def translate_branch(expr : IR::Branch) : String?
@@ -70,37 +72,6 @@ module Tartan
         private def translate_return(expr : IR::Return) : String?
           value = translate_expr(expr.value)
           value ? "(Tartan.Expr.ret #{value})" : nil
-        end
-
-        # Lean string literals accept the same escapes as JSON for the common
-        # control characters; other control bytes become `\uXXXX`.
-        private def lean_string(value : String) : String
-          String.build do |io|
-            io << '"'
-            value.each_char { |char| write_escaped(io, char) }
-            io << '"'
-          end
-        end
-
-        private def write_escaped(io : IO, char : Char) : Nil
-          case char
-          when '\\'
-            io << "\\\\"
-          when '"'
-            io << "\\\""
-          when '\n'
-            io << "\\n"
-          when '\r'
-            io << "\\r"
-          when '\t'
-            io << "\\t"
-          else
-            if char.ord < 0x20
-              io << "\\u" << char.ord.to_s(16).rjust(4, '0')
-            else
-              io << char
-            end
-          end
         end
       end
     end

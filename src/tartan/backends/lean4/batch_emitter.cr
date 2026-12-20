@@ -31,7 +31,7 @@ module Tartan
           source = String.build do |io|
             io << "import Tartan.Types\n"
             io << "import Tartan.Subtyping\n"
-            io << "import Tartan.Semantics\n" if methods.any? { |method| SemanticExpr.translate(method) }
+            io << "import Tartan.IR\n" if methods.any? { |method| SemanticExpr.translate(method) }
             io << "import Tartan.Hypotheses\n" if methods.any? { |method| !method.hypotheses.empty? }
             io << '\n'
             methods.each_with_index do |method, index|

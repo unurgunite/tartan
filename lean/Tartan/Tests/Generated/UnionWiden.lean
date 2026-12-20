@@ -8,7 +8,7 @@
 
 import Tartan.Types
 import Tartan.Subtyping
-import Tartan.Semantics
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.UnionWiden
 
@@ -17,6 +17,11 @@ def union_widen : Tartan.Ty :=
 
 def union_widen_expr : Tartan.Expr :=
   (Tartan.Expr.lit (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+def union_widen_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+theorem union_widen_agrees : union_widen_expr = Tartan.IR.lower union_widen_ir := rfl
 
 theorem union_widen_sound : Tartan.Subtype (union_widen) (Tartan.Ty.union [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact (by
