@@ -820,7 +820,8 @@ parser keeps functions, blocks, virtual-register types, opcodes and operands fro
 either side-exit or preserve the register-type invariant. No captured dump is checked in: the specs build a small
 synthetic dump in memory, and you pass a dump you produced locally. The instruction rules, modelled subset, limits and
 candidate triage steps live in [ZJIT.md](ZJIT.md); parsing and candidate checks are documented
-in [ADR 0010](docs/adr/0010-zjit-hir-type-soundness.md).
+in [ADR 0010](docs/adr/0010-zjit-hir-type-soundness.md). CI generates a real dump for every `corpus/jit` program and
+audits it, skipping the runtime check when the Ruby build has no ZJIT.
 
 ```shell
 ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir

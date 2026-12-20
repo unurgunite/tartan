@@ -21,6 +21,9 @@ with a `Top` goal as a cutoff rather than a proof.
   any YARV/YJIT fingerprint difference as a candidate with a repro. The jit-diff CI job runs it after the engine
   comparison and checks Ruby 3.4 and 4.0; a Ruby leg without YJIT reports the fixture wiring check instead of failing
   the build.
+- `scripts/zjit_fixtures.rb` generates a real HIR dump for every `corpus/jit` program with `--disable-gems`, audits
+  each one with `tartan zjit-audit`, and skips the runtime check when the Ruby build has no ZJIT. The ZJIT CI job runs it
+  on Ruby 4.0 and never commits captured dumps.
 
 ## [0.2.4] — 2026-12-20
 

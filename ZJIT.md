@@ -10,7 +10,7 @@ No captured dump is checked in: the specs build a small synthetic dump in memory
 and Ruby:
 
 ```shell
-ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
+ruby --disable-gems --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
 ```
 
 The dump contains `Optimized HIR:` sections with function headers `fn name@file:line:`, basic blocks `bbN(params):`,
@@ -28,6 +28,16 @@ declared types, opcodes and top-level operands.
 Exit codes are `0` when no candidate is found, `1` when a candidate is found, and `2` for a parse or option error. Text
 output prints `file:source_line: function: message (dump line N)` followed by a `repro:` line. JSON output includes the
 parsed function summary and each candidate.
+
+## CI check
+
+`scripts/zjit_fixtures.rb` generates a HIR dump for every `corpus/jit` program with the Ruby on the machine and
+`--disable-gems`, runs `tartan zjit-audit --format json` over each dump, and requires the audit to parse at least one
+function. Dumps live in a temporary directory and are deleted afterwards, so no captured compiler output enters the
+repository. The CI job installs Ruby 4.0 and skips the runtime check when that build has no ZJIT; a leg where ZJIT is
+present reports the number of functions, candidates and failures. Candidates are printed but do not fail the job,
+because a candidate is a triage lead rather than a proof; `--fail-on-candidate` exists for a triage run that wants a
+non-zero exit.
 
 ## Modelled subset and Lean theorem
 
