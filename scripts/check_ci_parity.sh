@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Fail when the CI workflow or the documented local gate list loses a gate.
+set -euo pipefail
+
+root="${TARTAN_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+cd "$root"
+
+ci_text="$(cat .github/workflows/ci.yml .github/actions/crystal-check/action.yml)"
+readme_text="$(sed -n '/^## Development$/,/^## /p' README.md)"
+missing=0
+
+require_ci() {
+  local name="$1" pattern="$2"
+  if ! grep -Fq -- "$pattern" <<< "$ci_text"; then
+    echo "check_ci_parity.sh: CI is missing the $name gate ($pattern)" >&2
+    missing=1
+  fi
+}
+
+require_readme() {
+  local name="$1" pattern="$2"
+  if ! grep -Fq -- "$pattern" <<< "$readme_text"; then
+    echo "check_ci_parity.sh: README Development is missing the $name gate ($pattern)" >&2
+    missing=1
+  fi
+}
+
+require_both() {
+  require_ci "$1" "$2"
+  require_readme "$1" "$2"
+}
+
+require_both "formatting" "crystal tool format --check"
+require_both "specs" "crystal spec"
+require_both "ameba" "./bin/ameba"
+require_both "catalyst" "./bin/catalyst --ci"
+require_both "check_docs" "./scripts/check_docs.sh"
+require_both "measure" "./scripts/measure.sh --check"
+require_both "benchmark" "./scripts/benchmark.sh --check"
+require_both "lint_c" "./scripts/lint_c.sh"
+require_both "corpus crystal" "./bin/tartan corpus corpus/crystal"
+require_both "corpus ruby" "./bin/tartan corpus corpus/ruby"
+require_both "generated files" "./scripts/check_generated.sh"
+require_both "CI parity" "./scripts/check_ci_parity.sh"
+# The round-trip check is being added separately; gate it as soon as its script exists.
+if [[ -f "$root/scripts/check_round_trip.rb" ]]; then
+  require_both "round trip" "ruby scripts/check_round_trip.rb"
+fi
+require_readme "Lean build" "lake build"
+require_readme "Lean lint" "lake lint"
+require_ci "Lean action" "leanprover/lean-action@v1"
+require_ci "Lean build" "build: true"
+require_ci "Lean lint" "lint: true"
+require_ci "Lean tests" "lake build TartanTests"
+
+if [[ "$missing" -ne 0 ]]; then
+  exit 1
+fi
+
+echo "check_ci_parity.sh: CI, the composite action and README list every gate"

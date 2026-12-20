@@ -893,10 +893,19 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ## Development
 
 ```shell
-crystal tool format --check src spec bin scripts
-crystal spec
+./scripts/with_prism.sh crystal tool format --check src spec bin scripts
+./scripts/with_prism.sh shards build tartan ameba catalyst
+./scripts/with_prism.sh crystal spec
 ./bin/ameba
 ./bin/catalyst --ci src spec bin scripts
+./scripts/measure.sh --check
+./scripts/benchmark.sh --check
+./scripts/lint_c.sh
+./scripts/check_docs.sh
+./bin/tartan corpus corpus/crystal
+./bin/tartan corpus corpus/ruby
+./scripts/check_ci_parity.sh
+./scripts/check_generated.sh
 cd lean && lake build && lake lint
 ```
 
