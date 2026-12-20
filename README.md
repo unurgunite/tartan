@@ -221,8 +221,9 @@ translated method under the listed premises. The frontend, the AST-to-IR transla
 Lean emitter are part of the trusted base: the kernel checks that the proof matches the statement, not that the
 statement matches the Ruby or Crystal source. A translator defect can therefore weaken or misdescribe a theorem while
 Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
-core
-digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md).
+core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
+harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
+branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus.
 
 ## Requirements
 
