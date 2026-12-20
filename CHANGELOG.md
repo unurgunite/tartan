@@ -8,37 +8,44 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.3] — 2026-12-20
+
+This release hardens the runner and the stores, makes the pinned toolchain reproducible, and states what a proof covers. No Lean theorem or IR shape changed.
 
 ### Added
 
 - The Lean compiler runs with `--memory=4096`, enforced by Lean itself on every platform. `TARTAN_LEAN_MEMORY_MB`
   changes the cap and `0` disables it; the limit is passed before Lean starts, so a runaway proof hits Lean's memory
   check instead of growing until the machine swaps.
-- `scripts/bootstrap_lean.sh` installs elan and the pinned Lean toolchain, with `--check` and `--offline` modes for
-  machines that must not download anything.
-- The documentation now names the translation boundary behind every verdict: `proven` is a claim about the canonical IR
-  under the recorded premises, and the frontend, translator and emitter are part of the trusted base.
+- `scripts/bootstrap_lean.sh` reads `lean/lean-toolchain`, installs elan and the pinned Lean toolchain, and supports
+  `--check` and `--offline` modes without running `lake build`.
 - `scripts/check_docs.sh` runs the CLI examples marked `docs-check` in `README.md`, and CI calls it after building the
   binary so a documented command cannot rot silently.
+- `README.md` gains a "What a proof covers" section: `proven` is a claim about the canonical IR under the recorded
+  premises, and the frontend, translator, serializer and emitter are part of the trusted base.
 - `CERTIFICATES.md` states that `cert_id` is a content hash, not a signature, and that provenance needs a trusted channel.
 
 ### Changed
 
-- `THREAT-MODEL.md` records the memory cap, the trusted translation boundary, and the pinned dependencies that decide a
-  verdict: `shard.lock`, the Batteries commit and Lean toolchain, the prism version, the CRuby fixture release and the CI
-  clang version.
+- `THREAT-MODEL.md` records the memory cap, the trusted translation boundary and the pinned dependencies that decide a
+  verdict: `shard.lock`, the Batteries commit and Lean toolchain, prism 2.2.0, the CRuby fixture release and CI clang-14.
 - The proof cache and certificate store set their root and entry directories to mode `0700`, so another local user
   cannot read stored verdicts or bundles by default.
-- The README describes declaration input as a JSON document rather than direct RBS or Sorbet parsing.
-
-## [Unreleased]
-
-### Changed
-
 - `tartan doctor` requires the C compiler and the pinned prism cache only in a source checkout. A released binary
   links prism statically and reports those tools as optional, so a clean machine with Lean and lake passes without a
   Crystal build environment. Clang is optional outside a checkout and the C audit reports its own error when it is absent.
+- The README describes declaration input as a JSON document rather than direct RBS or Sorbet parsing.
+
+### Limitations
+
+- The memory cap is Lean's own check, not an OS rlimit: a process that ignores Lean's limit is not killed by the kernel.
+- The install branch of `scripts/bootstrap_lean.sh` is not exercised on CI; only `--check` and `--offline` are tested there.
+- `proven` still assumes the translation from source to canonical IR is correct; that boundary is documented but not proved.
+- The libclang decision remains deferred to the C frontend work; `tartan c-audit` shells out to the Clang driver.
+
+### Measured
+
+`crystal spec` reports 562 examples with 0 failures, `./bin/ameba` 115 files with 0 failures, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.2]`.
 
 ## [0.2.2] — 2026-12-19
 
