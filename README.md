@@ -17,6 +17,7 @@ See GitHub Releases for the current scope and release notes.
 * [Architecture](#architecture)
     * [Proof selection](#proof-selection)
     * [What a proof covers](#what-a-proof-covers)
+    * [IR to EvalM](#ir-to-evalm)
 * [Requirements](#requirements)
 * [Changelog](#changelog)
 * [Build](#build)
@@ -225,6 +226,19 @@ Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL
 core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
 harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
 branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus.
+
+### IR to EvalM
+
+`lean/Tartan/IR.lean` adds a typed subset of the canonical IR and a `Compiles` relation that lowers it into the pure
+`Tartan.Expr` semantics from `lean/Tartan/Semantics.lean`. `evalM_preserves_type_ir` proves that a typed IR expression
+which compiles and evaluates produces a value whose type is a subtype of its declared type while the state stays well
+formed. The Crystal backend lowers methods in that fragment to `Tartan.Expr` terms and emits a
+`def <method>_expr : Tartan.Expr := ...` definition in the module; certificate manifests carry the `typing_contract`
+judgment and `Certificate::Checker` rejects unknown judgment names. The bridge covers literals, variables, assignment
+sequences, boolean `ite` and returns only: calls, exceptions, loops, ivars, globals, phis, rescue, records and
+non-boolean branches remain hypotheses or cutoffs under ADR 0002, and the source-to-IR translation stays inside the
+trusted base described above. The decision and its limits are recorded in
+[ADR 0012](docs/adr/0012-ir-evalm-soundness.md) and in [lean/SEMANTICS.md](lean/SEMANTICS.md).
 
 ## Requirements
 
