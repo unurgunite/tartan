@@ -35,6 +35,7 @@ See GitHub Releases for the current scope and release notes.
 * [Development](#development)
 * [CI and releases](#ci-and-releases)
 * [ZJIT HIR audit](#zjit-hir-audit)
+* [YJIT abstract types](#yjit-abstract-types)
 * [CRuby C audit](#cruby-c-audit)
 * [Static tooling](#static-tooling)
 
@@ -826,6 +827,16 @@ ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
 ./bin/tartan zjit-audit dump.hir
 ./bin/tartan zjit-audit --format json dump.hir
 ```
+
+## YJIT abstract types
+
+YJIT has no HIR. [YJIT.md](YJIT.md) records the slice of YJIT's abstract types, guards and block-version invalidation
+modelled in `lean/Tartan/YJIT.lean` ([ADR 0011](docs/adr/0011-yjit-abstract-types-and-guards.md)): a compatible guard
+narrows a value without losing the source contract it refines, invalidation drops the assumption and advances the block
+version, and a fresh block installs a new assumption that again refines its contract. The examples in
+`lean/Tartan/Tests.lean` follow the shapes of the `corpus/jit` fixtures; the runtime differential harness remains
+`scripts/jit_diff_pilot.rb`, and a mismatch from it is a candidate with a repro rather than a Lean proof about YJIT.
+The model does not cover code generation, shape transitions, inline caches or invalidation triggers.
 
 ## CRuby C audit
 

@@ -18,8 +18,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0008](0008-canonical-ir-and-determinism.md)         | Canonical IR and deterministic output                                      | Accepted | M3        |
 | [0009](0009-cruby-value-model.md)                    | CRuby VALUE model as a Lean vertical slice                                 | Accepted | M6        |
 | [0010](0010-zjit-hir-type-soundness.md)              | ZJIT HIR parser and straight-line type-soundness slice                     | Accepted | M7        |
+| [0011](0011-yjit-abstract-types-and-guards.md)       | YJIT abstract types, guards and block-version preservation slice           | Accepted | M7        |
 
-## Why these ten
+## Why these eleven
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -39,4 +40,6 @@ of things are true, and each of these ADRs pins one of them down:
 - the CRuby runtime model starts as a small, axiom-free slice whose GC and shape-table assumptions stay explicit
   hypotheses rather than smuggled invariants (0009);
 - the ZJIT HIR audit separates a parsed text dump and bug-candidate triage from a small, proved straight-line
-  transfer model, so the unmodelled optimiser surface is named rather than assumed sound (0010).
+  transfer model, so the unmodelled optimiser surface is named rather than assumed sound (0010);
+- YJIT is modelled through its own abstract types, guards and block versions rather than forced into HIR, and its
+  preservation slice keeps the same machine-to-source refinement relation (0011).

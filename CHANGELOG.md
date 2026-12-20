@@ -8,6 +8,15 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- `lean/Tartan/YJIT.lean` models a slice of YJIT's abstract types, guards and block-version invalidation without
+  inventing an HIR: compatible guards preserve the source contract through `Refines`, invalidation advances the block
+  version and drops assumptions, and a fresh install requires a refining contract. Compile-time examples cover the
+  `corpus/jit` fixture shapes; [YJIT.md](YJIT.md) and ADR 0011 separate what is proved from runtime hypotheses.
+
 ## [0.2.4] — 2026-12-20
 
 This release bounds resource use, converts RBS and Sorbet signatures into declarations, adds a source-to-IR fidelity harness and publishes a triage pass over real C and ZJIT inputs.

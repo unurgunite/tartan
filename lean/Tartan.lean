@@ -9,3 +9,4 @@ import Tartan.LowTypes
 import Tartan.Refinement
 import Tartan.CRuby
 import Tartan.ZJIT
+import Tartan.YJIT
