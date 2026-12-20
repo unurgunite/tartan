@@ -15,7 +15,7 @@ with a `Top` goal as a cutoff rather than a proof.
 - Refuted obligations carry a `witness` field in JSON, text and SARIF output: a finite value of the inferred primitive type together with the inferred and declared types.
 - `scripts/check_ci_parity.sh` compares the CI workflow, the composite Crystal action and the README Development gate list, and `scripts/check_generated.sh` regenerates the Lean golden modules and embedded emitter digest in a temporary directory and fails on drift; both run in CI and the local gate list.
 - `spec/tartan/mutation_spec.cr` and `MUTATIONS.md` add mutation self-tests for wrong returns, falsified declarations, corrupted IR, tampered certificate modules, removed branches and calls, C guard mutations, ZJIT guard removal, unsupported converter syntax and repeated-run controls.
-
+- `scripts/check_not_weakened.py`, `scripts/audited_theorems.txt` and `.github/workflows/not-weakened.yml` refuse pull requests that remove examples, theorems, guarded files or CI jobs, add a `sorry` or custom axiom, add a lint suppression, lower the coverage baseline or raise a benchmark budget.
 ## [0.2.6] — 2026-12-21
 
 This release connects the canonical IR to Lean's `EvalM` semantics, proves that a typed pure-fragment expression preserves its type when evaluated, and checks that the emitted `Tartan.Expr` agrees with the reference lowering in the kernel.

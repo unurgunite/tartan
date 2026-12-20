@@ -1,0 +1,18 @@
+# Theorems that must keep existing. A pull request that deletes one of these
+# names fails the not-weakened check even if the build still passes.
+evalM_preserves_type
+evalM_preserves_type_ir
+lower_spec
+compiles_pure
+compiles_typed
+guard_preserves
+guard_pass_of_compatible
+guard_side_exit_of_incompatible
+step_preserves
+invalidate_version
+step_sound
+program_sound
+checkType_some
+freeze_preserves_invariant
+liveSubset_preserves_invariant
+heap_refines_nominal
