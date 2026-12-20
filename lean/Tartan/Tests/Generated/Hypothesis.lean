@@ -8,12 +8,21 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 import Tartan.Hypotheses
 
 namespace Tartan.Tests.Generated.Hypothesis
 
 def assumed : Tartan.Ty :=
   Tartan.Ty.intTy
+
+def assumed_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.intTy) none)
+
+def assumed_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.intTy) none)
+
+theorem assumed_agrees : assumed_expr = Tartan.IR.lower assumed_ir := rfl
 
 theorem assumed_sound (_h1 : Tartan.CallTyping "String#frobnicate" Tartan.Ty.intTy) : Tartan.Subtype (assumed) (Tartan.Ty.intTy) := by
   exact Tartan.subtype_refl _

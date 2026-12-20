@@ -8,11 +8,20 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.Proc
 
 def proc : Tartan.Ty :=
   Tartan.Ty.proc [Tartan.Ty.top] (Tartan.Ty.intTy)
+
+def proc_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.proc [Tartan.Ty.top] (Tartan.Ty.intTy)) none)
+
+def proc_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.proc [Tartan.Ty.top] (Tartan.Ty.intTy)) none)
+
+theorem proc_agrees : proc_expr = Tartan.IR.lower proc_ir := rfl
 
 theorem proc_sound : Tartan.Subtype (proc) (Tartan.Ty.proc [Tartan.Ty.intTy] (Tartan.Ty.top)) := by
   exact Tartan.Subtype.proc ((Tartan.SubtypeList.cons (Tartan.subtype_top _) Tartan.SubtypeList.nil)) (Tartan.subtype_top _)

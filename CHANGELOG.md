@@ -8,6 +8,39 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.2.6] — 2026-12-21
+
+This release connects the canonical IR to Lean's `EvalM` semantics, proves that a typed pure-fragment expression preserves its type when evaluated, and checks that the emitted `Tartan.Expr` agrees with the reference lowering in the kernel.
+
+### Added
+
+- `lean/Tartan/IR.lean` defines a typed subset of the canonical IR and a checked lowering to `Tartan.Expr`;
+  `evalM_preserves_type_ir` proves that a typed IR expression which compiles and evaluates returns a value refining
+  its declared type while the state stays well formed. `Tartan.IR.lower` is the reference lowering and `lower_spec`
+  proves it agrees with every `Compiles` derivation. The Lean backend emits `def <method>_expr : Tartan.Expr := ...`,
+  the corresponding `def <method>_ir : Tartan.IR.Expr := ...`, and `<method>_agrees : <method>_expr =
+  Tartan.IR.lower <method>_ir := rfl`, so the two Crystal encoders are checked against the reference lowering in the
+  kernel. Certificate manifests carry the `typing_contract` judgment that the checker validates.
+- `spec/fixtures/agrees/` pins the four source-level pure forms (assignment sequence, return, boolean branch and
+  variable) with synthetic Ruby and Crystal fixtures; `semantic_ir_source_spec.cr` translates them through the
+  frontends, asserts the emitted `letE`, `ret`, `ite` and `var` terms, and compiles each `_agrees` theorem when Lake
+  is present. `scripts/check_agrees.rb` reports how many proven methods emit an agreement theorem and re-checks each
+  certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the fixtures.
+- Early returns in statement position are normalized by the pure IR encoders: a branch before a continuation
+  distributes the continuation into both arms, so `return 1 if flag; 2` emits an `ite` with a `ret` arm and a final
+  value arm. Nested early returns use the same rewrite, and the emitted `_agrees` theorem still checks the two
+  encoders against `Tartan.IR.lower`. The rewrite is a Crystal-side normalization, not a proved source-to-IR step.
+
+### Limitations
+
+- The IR bridge covers the pure fragment: literals, variables, fresh assignment sequences, boolean `truthy` branches and returns, plus early-return normalization; calls, exceptions, loops, phi merges, global/ivar/constant reads and non-`Bool` or `is_a`/`is_nil` branches remain outside the fragment and do not emit an agreement theorem.
+- The bridge requires assignment bindings to be fresh in the Lean typing rule, and the early-return normalization is a Crystal-side encoder step rather than a proved source-to-IR transformation; the frontend, serializer and emitters remain the trusted base.
+- Certificate validation checks the `typing_contract` judgment name but does not yet tie a pure-fragment bundle to its specific theorem or emit witnesses for refuted obligations.
+
+### Measured
+
+`crystal spec` reports 621 examples with 0 failures, `./bin/ameba` 141 files with 0 failures, `lake build` completes 81 jobs with `lake lint` passing, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.5]`.
+
 ## [0.2.5] — 2026-12-21
 
 This release models YJIT abstract types and guard preservation in Lean, maps both JIT fixture sets into the Lean model, and runs the real YJIT and ZJIT fixtures in CI.

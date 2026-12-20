@@ -8,11 +8,20 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.NestedUnion
 
 def nested_union : Tartan.Ty :=
   Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]
+
+def nested_union_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+def nested_union_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+theorem nested_union_agrees : nested_union_expr = Tartan.IR.lower nested_union_ir := rfl
 
 theorem nested_union_sound : Tartan.Subtype (nested_union) (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact Tartan.subtype_refl _

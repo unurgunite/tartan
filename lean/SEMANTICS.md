@@ -62,6 +62,26 @@ documents the intended cost model.
 The proof is by induction on the evaluation derivation. The `letE` case uses the freshness invariant to show that
 allocation does not disturb older bindings.
 
+## IR bridge
+
+`lean/Tartan/IR.lean` defines a typed subset of the canonical IR (`Tartan.IR.Expr`) with literals, variables, assignment
+sequences, boolean `ite` and returns. `Tartan.IR.Typed` relates an IR expression to a `Tartan.Ty` under a `TyEnv`, and
+`Tartan.IR.Compiles` lowers the same expression to a `Tartan.Expr`: an assignment sequence becomes `letE`, a truthy
+branch over a `BoolTy` subject becomes `ite`, and a return becomes `ret`. `Tartan.IR.lower` is the reference lowering
+and `lower_spec` proves that every `Compiles` derivation agrees with it. `evalM_preserves_type_ir` combines the
+typing relation, the lowering and `evalM_preserves_type` to show that a typed IR expression which compiles and
+evaluates returns a value whose type is a subtype of its declared type while the state stays well formed. On the
+Crystal side `Tartan::Backends::Lean4::SemanticExpr` emits the corresponding `Tartan.Expr` terms and `SemanticIR` emits
+the `Tartan.IR.Expr` terms; the emitter writes `<method>_expr`, `<method>_ir`, and
+`<method>_agrees : <method>_expr = Tartan.IR.lower <method>_ir := rfl`, so the kernel checks that the two encoders agree
+with the reference lowering. Present statement-position branches distribute their continuation into both arms before
+encoding, so early returns become an `ite` with a `ret` arm and nested early returns are rewritten the same way; that
+rewrite is a trusted Crystal-side encoder step (`PureSequence`), not a theorem about the raw IR. The fragment does not
+cover calls, exceptions, loops, ivars, globals, phis, rescue, records or non-boolean branches; those remain hypotheses
+or cutoffs, and the source-to-IR translation itself stays in the trusted base. Assignments are typed as fresh bindings
+(`Γ name = none`), so rebinding an existing local is outside the fragment. See
+[ADR 0012](../docs/adr/0012-ir-evalm-soundness.md).
+
 ## Limits
 
 - No opaque calls, exceptions, loops, or recursion yet.

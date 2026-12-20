@@ -1,4 +1,6 @@
 require "../../ir"
+require "./semantic_expr"
+require "./semantic_ir"
 
 module Tartan
   module Backends
@@ -78,6 +80,7 @@ module Tartan
           name = lean_ident(method.name)
           io << "namespace " << namespace << "\n\n"
           write_definition(io, name, method, inferred)
+          write_expression(io, name, method)
           write_theorem(io, method, proof_for(inferred, declared, name))
           io << "end " << namespace << "\n"
         end
@@ -90,6 +93,7 @@ module Tartan
           String.build do |io|
             write_header(io, method, inferred, declared, refuted)
             write_definition(io, name, method, inferred)
+            write_expression(io, name, method)
             write_theorem(io, method, proof || proof_for(inferred, declared, name))
             io << "end #{@namespace}\n"
           end
@@ -108,6 +112,7 @@ module Tartan
           io << "-/\n\n"
           io << "import Tartan.Types\n"
           io << "import Tartan.Subtyping\n"
+          io << "import Tartan.IR\n" if SemanticExpr.translate(method)
           io << "import Tartan.Hypotheses\n" unless method.hypotheses.empty?
           io << "\n"
           io << "namespace #{@namespace}\n\n"
@@ -120,6 +125,18 @@ module Tartan
             io << "def #{name} #{unused_binders(method)} : Tartan.Ty :=\n"
           end
           io << "  " << inferred.to_lean << "\n\n"
+        end
+
+        private def write_expression(io : IO, name : String, method : IR::Method) : Nil
+          if expression = SemanticExpr.translate(method)
+            io << "def #{name}_expr : Tartan.Expr :=\n"
+            io << "  " << expression << "\n\n"
+            if ir = SemanticIR.translate(method)
+              io << "def #{name}_ir : Tartan.IR.Expr :=\n"
+              io << "  " << ir << "\n\n"
+              io << "theorem #{name}_agrees : #{name}_expr = Tartan.IR.lower #{name}_ir := rfl\n\n"
+            end
+          end
         end
 
         private def write_theorem(io : IO, method : IR::Method, proof : String)

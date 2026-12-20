@@ -8,11 +8,20 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.InterNarrow
 
 def inter_narrow : Tartan.Ty :=
   Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]
+
+def inter_narrow_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+def inter_narrow_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.lit (Tartan.Ty.inter [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
+
+theorem inter_narrow_agrees : inter_narrow_expr = Tartan.IR.lower inter_narrow_ir := rfl
 
 theorem inter_narrow_sound : Tartan.Subtype (inter_narrow) (Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact (by
