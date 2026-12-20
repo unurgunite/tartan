@@ -251,8 +251,16 @@ jobs:
         run: ./bin/tartan coverage src
 
   jit-diff:
-    name: JIT differential
+    name: JIT differential (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ruby: '3.4'
+            pilot_flag: --ruby34
+          - ruby: '4.0'
+            pilot_flag: --ruby40
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -260,14 +268,71 @@ jobs:
       - name: Install Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '3.4'
+          ruby-version: ${{ matrix.ruby }}
 
       # YARV against YJIT on a corpus of programs that provoke guards. Seconds
       # to run and deterministic, so it may hold up a merge. ZJIT is not in the
       # Linux builds of Ruby 4.0 yet, so it stays a local run:
       #   ruby scripts/jit_diff_pilot.rb --ruby40 PATH --corpus-dir corpus/jit
       - name: Compare engines
-        run: ruby scripts/jit_diff_pilot.rb --ruby34 "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+        run: |
+          set -euo pipefail
+          if ruby --disable-gems --yjit -e 'exit(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? 0 : 1)' 2>/dev/null; then
+            ruby scripts/jit_diff_pilot.rb ${{ matrix.pilot_flag }} "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+            ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --corpus-dir corpus/jit --fail-on-diff
+          else
+            echo "YJIT is not available on Ruby ${{ matrix.ruby }}; checking fixture wiring only."
+            ruby scripts/yjit_fixtures.rb --models-only
+          fi
+
+  zjit:
+    name: ZJIT audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Cache libprism
+        uses: actions/cache@v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
+      - name: Build tartan
+        run: shards build tartan
+
+      - name: Install Ruby with ZJIT
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
+      # ZJIT is not available in every Ruby build. The runner skips the dump
+      # check when the Ruby was built without it, and otherwise generates every
+      # dump locally, so no captured compiler output is committed.
+      - name: Generate dumps and audit them
+        run: ruby scripts/zjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
 
   versions:
     name: Versions
@@ -310,6 +375,7 @@ jobs:
       - corpus
       - coverage
       - jit-diff
+      - zjit
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -320,4 +386,5 @@ jobs:
           test "${{ needs.corpus.result }}" = "success"
           test "${{ needs.coverage.result }}" = "success"
           test "${{ needs.jit-diff.result }}" = "success"
+          test "${{ needs.zjit.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"

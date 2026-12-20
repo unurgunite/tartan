@@ -33,4 +33,6 @@ The parser and audit can be exercised today on real Ruby 4.0.3 dumps through `ta
 gives a precise statement to extend when the supported HIR subset grows. The slice deliberately excludes control flow
 merges beyond a single straight-line list, block-call edges, object-shape guards, patch-point invalidation, side-exit
 snapshots and code generation; a candidate from the audit is triage material for a repro, not a proof of a ZJIT defect.
-The `ZJIT.md` report records the rules, the current candidate count and the repro template.
+`lean/Tartan/Tests/ZjitFixtures.lean` maps each `corpus/jit` fixture to a named `fixture_<stem>` theorem in the
+modelled slice, compiled by `TartanTests`; the `ZJIT.md` report records the rules, the fixture mapping, the current
+candidate count and the repro template.

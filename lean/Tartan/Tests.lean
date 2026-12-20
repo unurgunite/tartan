@@ -7,6 +7,8 @@
 -/
 import Tartan
 import Tartan.Tests.Generated
+import Tartan.Tests.YjitFixtures
+import Tartan.Tests.ZjitFixtures
 import Tartan.Tactics
 
 open Tartan
@@ -367,3 +369,87 @@ example (types : ZJIT.TyEnv) (env : ZJIT.Env) (program : List Insn) (result : St
   program_sound hm hw hs
 
 end ZjitHirSoundness
+
+/-!
+## YJIT abstract types and guards
+
+A compatible guard narrows a value while keeping the source contract it refines.
+Invalidation bumps the block version and drops assumptions until a fresh block
+installs one. The fixtures below mirror the shapes exercised by the runtime
+differential corpus under `corpus/jit/`.
+-/
+
+section YjitGuards
+
+open Tartan.YJIT
+
+/-- A Fixnum guard may narrow an unknown immediate or unknown value. -/
+example : YType.compatible .fixnum .unknown = true := by
+  simp [YType.compatible]
+
+/-- A TArray guard accepts a value known only to be a heap object. -/
+example : YType.compatible .tArray .unknownHeap = true := by
+  simp [YType.compatible, YType.isHeap]
+
+/-- A class-exact Array guard may refine a TArray assumption. -/
+example : YType.compatible .cArray .tArray = true := by
+  simp [YType.compatible]
+
+/-- A Fixnum guard cannot pass on a value known to be a heap object. -/
+example : YType.compatible .fixnum .unknownHeap = false := by
+  simp [YType.compatible, YType.isHeap]
+
+/-- Passing a String guard on UnknownHeap refines the `String` contract. -/
+example :
+    RefinesType .unknownHeap (.nominal "Object" []) →
+      RefinesType .tString (.nominal "Object" []) := by
+  intro hr
+  exact guard_preserves (by simp [YType.compatible, YType.isHeap]) hr
+
+/-- Passing an Array guard on a TArray value keeps the nominal Array contract. -/
+example :
+    RefinesType .tArray (.nominal "Array" []) →
+      RefinesType .cArray (.nominal "Array" []) := by
+  intro hr
+  exact guard_preserves (by simp [YType.compatible]) hr
+
+/-- A guard on a value that cannot be a Fixnum side-exits. -/
+example : guard .fixnum .tString = .sideExit :=
+  guard_side_exit_of_incompatible (by simp [YType.compatible])
+
+/-- The initial modelled block state is valid. -/
+example : Invariant { version := 0, active := none } := by
+  simp [Invariant]
+
+/-- Installing a Fixnum assumption that refines `Int` keeps the invariant. -/
+example
+    (hr : RefinesType .fixnum .intTy) :
+    Invariant
+      { version := 0, active := some { version := 0, ty := .fixnum, contract := .intTy } } := by
+  exact step_preserves (by simp [YJIT.Invariant] : Invariant { version := 0, active := none })
+    (Step.install { version := 0, active := none } .fixnum .intTy hr)
+
+/-- A guard narrowing after warm-up preserves the invariant. -/
+example
+    (e : Entry) (h : YType.compatible .cArray e.ty = true)
+    (hinv : Invariant
+      { version := 3, active := some e }) :
+    Invariant { version := 3, active := some { e with ty := .cArray } } := by
+  exact step_preserves hinv (Step.narrow { version := 3, active := some e } e rfl .cArray h)
+
+/-- Invalidation drops the active assumption and advances the version. -/
+example
+    (s : YJIT.State) (hinv : Invariant s) :
+    Invariant { version := s.version + 1, active := none } := by
+  exact step_preserves hinv (Step.invalidate s)
+
+/-- A recompiled block after invalidation installs a fresh versioned assumption. -/
+example
+    (hr : RefinesType .tArray (.nominal "Array" [])) :
+    Invariant
+      { version := 4,
+        active := some { version := 4, ty := .tArray, contract := .nominal "Array" [] } } := by
+  exact step_preserves (by simp [YJIT.Invariant] : Invariant { version := 4, active := none })
+    (Step.install { version := 4, active := none } .tArray (.nominal "Array" []) hr)
+
+end YjitGuards

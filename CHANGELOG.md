@@ -8,6 +8,48 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.2.5] — 2026-12-21
+
+This release models YJIT abstract types and guard preservation in Lean, maps both JIT fixture sets into the Lean model, and runs the real YJIT and ZJIT fixtures in CI.
+
+### Added
+
+- `lean/Tartan/YJIT.lean` models a slice of YJIT's abstract types, guards and block-version invalidation without
+  inventing an HIR: compatible guards preserve the source contract through `Refines`, invalidation advances the block
+  version and drops assumptions, and a fresh install requires a refining contract. Compile-time examples cover the
+  `corpus/jit` fixture shapes; [YJIT.md](YJIT.md) and ADR 0011 separate what is proved from runtime hypotheses.
+- `lean/Tartan/Tests/ZjitFixtures.lean` states one `fixture_<stem>` theorem for every `corpus/jit` program in the
+  modelled ZJIT slice, covering Fixnum, String, Hash, BoolExact, heap-class membership and a side exit after `test`;
+  the `TartanTests` Lake target compiles all 17 without `sorry` or custom axioms, and `spec/tartan/zjit_fixtures_spec.cr`
+  requires a theorem for every `corpus/jit` fixture stem.
+- `scripts/yjit_fixtures.rb` runs every `corpus/jit` fixture under YARV and YJIT, requires a matching
+  `fixture_<stem>` theorem in `lean/Tartan/Tests/YjitFixtures.lean`, checks that YJIT compiled the program, and reports
+  any YARV/YJIT fingerprint difference as a candidate with a repro. The jit-diff CI job runs it after the engine
+  comparison and checks Ruby 3.4 and 4.0; a Ruby leg without YJIT reports the fixture wiring check instead of failing
+  the build.
+- `scripts/zjit_fixtures.rb` generates a real HIR dump for every `corpus/jit` program with `--disable-gems`, audits
+  each one with `tartan zjit-audit`, and skips the runtime check when the Ruby build has no ZJIT. The ZJIT CI job runs it
+  on Ruby 4.0 and never commits captured dumps.
+
+### Changed
+
+- The README command reference puts every command under its own subheading with examples and short descriptions, and
+  the inline architecture diagram matches its source diagram so GitHub renders it again.
+
+### Limitations
+
+- The YJIT model is a Lean slice of the abstract-type and block-version rules, not a dump-extracted proof about the
+  runtime JIT; YJIT exposes no guard-type dump, so fixture cases map to the model by hand.
+- The ZJIT fixture theorems state type-membership and side-exit properties in the straight-line slice; they do not
+  extract live dumps or model control-flow merges, object shapes, invalidation or code generation.
+- The YJIT and ZJIT fixture runners compare behaviour and require compilation; they do not pin exact compiled or
+  invalidation counters across Ruby versions, and ZJIT candidates are triage leads rather than proofs.
+
+### Measured
+
+`crystal spec` reports 595 examples with 0 failures, `./bin/ameba` 129 files with 0 failures, `lake build` completes 77
+jobs with `lake lint` passing, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.4]`.
+
 ## [0.2.4] — 2026-12-20
 
 This release bounds resource use, converts RBS and Sorbet signatures into declarations, adds a source-to-IR fidelity harness and publishes a triage pass over real C and ZJIT inputs.
