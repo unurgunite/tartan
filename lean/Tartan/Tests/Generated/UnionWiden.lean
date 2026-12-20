@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.UnionWiden
 
 def union_widen : Tartan.Ty :=
   Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]
+
+def union_widen_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]) none)
 
 theorem union_widen_sound : Tartan.Subtype (union_widen) (Tartan.Ty.union [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
   exact (by

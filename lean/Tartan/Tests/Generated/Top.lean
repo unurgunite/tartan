@@ -8,11 +8,15 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.Semantics
 
 namespace Tartan.Tests.Generated.Top
 
 def top_result : Tartan.Ty :=
   Tartan.Ty.intTy
+
+def top_result_expr : Tartan.Expr :=
+  (Tartan.Expr.lit (Tartan.Ty.intTy) none)
 
 theorem top_result_sound : Tartan.Subtype (top_result) (Tartan.Ty.top) := by
   exact Tartan.subtype_top _
