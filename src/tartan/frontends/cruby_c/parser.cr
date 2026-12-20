@@ -439,10 +439,15 @@ module Tartan
 
         GUARDS   = {"rb_type_p", "check_type", "RB_TYPE_P", "Check_Type"}
         ACCESSES = {
-          "rarray_len"  => "RARRAY_LEN",
-          "rarray_ptr"  => "RARRAY_PTR",
-          "rstring_len" => "RSTRING_LEN",
-          "rstring_ptr" => "RSTRING_PTR",
+          "rarray_len"   => "RARRAY_LEN",
+          "rb_array_len" => "RARRAY_LEN",
+          "RARRAY_LEN"   => "RARRAY_LEN",
+          "rarray_ptr"   => "RARRAY_PTR",
+          "RARRAY_PTR"   => "RARRAY_PTR",
+          "rstring_len"  => "RSTRING_LEN",
+          "RSTRING_LEN"  => "RSTRING_LEN",
+          "rstring_ptr"  => "RSTRING_PTR",
+          "RSTRING_PTR"  => "RSTRING_PTR",
         }
 
         def guard_name?(name : String) : Bool
