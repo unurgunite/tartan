@@ -12,36 +12,51 @@ ROOT = File.expand_path('..', __dir__)
 BINARY = File.expand_path(ENV.fetch('TARTAN_BIN', 'bin/tartan'), ROOT)
 
 def pure_body?(expr)
+  pure_with?(expr, nil)
+end
+
+def pure_with?(expr, continuation)
   return false unless expr.is_a?(Hash)
 
   case expr['kind']
   when 'literal', 'var'
-    true
+    continuation ? pure_with?(continuation, nil) : true
+  when 'assign'
+    !continuation.nil? && pure_with?(expr['value'], nil) && pure_with?(continuation, nil)
   when 'return'
-    pure_body?(expr['value'])
+    pure_with?(expr['value'], nil)
   when 'seq'
-    pure_sequence?(expr['exprs'])
+    pure_sequence?(expr['exprs'], continuation)
   when 'branch'
-    pure_branch?(expr)
+    pure_branch?(expr, continuation)
   else
     false
   end
 end
 
-def pure_sequence?(exprs)
-  return false unless exprs.is_a?(Array) && !exprs.empty?
-  return pure_body?(exprs.first) if exprs.size == 1
+def pure_sequence?(exprs, continuation)
+  return false unless exprs.is_a?(Array)
+  return(!continuation.nil? && pure_with?(continuation, nil)) if exprs.empty?
 
-  first = exprs.first
-  first.is_a?(Hash) && first['kind'] == 'assign' && pure_body?(first['value']) &&
-    pure_body?('kind' => 'seq', 'exprs' => exprs.drop(1))
+  rest = exprs.drop(1)
+  combined =
+    if rest.empty?
+      continuation
+    elsif continuation.nil?
+      rest.size == 1 ? rest.first : { 'kind' => 'seq', 'exprs' => rest }
+    else
+      { 'kind' => 'seq', 'exprs' => rest + [continuation] }
+    end
+  pure_with?(exprs.first, combined)
 end
 
-def pure_branch?(expr)
+def pure_branch?(expr, continuation)
   subject = expr['subject']
   expr['predicate'] == 'truthy' && subject.is_a?(Hash) &&
     subject.dig('static_type', 'kind') == 'bool' &&
-    pure_body?(subject) && pure_body?(expr['then']) && pure_body?(expr['else'])
+    pure_with?(subject, nil) &&
+    pure_with?(expr['then'], continuation) &&
+    pure_with?(expr['else'], continuation)
 end
 
 def symbol_for(method)

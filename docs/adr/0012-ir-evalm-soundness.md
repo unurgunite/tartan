@@ -20,6 +20,13 @@ and an environment of variable types; a `Compiles` relation lowers the same expr
 - a truthy `ite` over a `BoolTy` subject lowers to `Tartan.Expr.ite`;
 - a return lowers to `Tartan.Expr.ret`.
 
+The Crystal encoders also normalize statement-position early returns before lowering: a `seq` whose first expression
+is a branch distributes the continuation into both arms, a `ret` arm ignores the continuation, and pure
+statement-position literals or variables are dropped. Thus `return 1 if flag; 2` becomes a branch whose then arm is
+`ret 1` and whose else arm is `2`. This rewrite lives in `Tartan::Backends::Lean4::PureSequence` and is shared by
+`SemanticExpr` and `SemanticIR`; the per-method `_agrees` theorem checks their agreement, but the rewrite itself is a
+trusted encoder step rather than a theorem about the raw IR.
+
 `Tartan.IR.lower` is the reference lowering that implements these rules, and `lower_spec` proves that every
 `Compiles` derivation agrees with it. The bridge types each assignment as a fresh binding (`Typed.assignSeq` requires
 `Γ name = none`); rebinding an existing local is outside the fragment and is left to a later slice.
@@ -42,8 +49,9 @@ The bridge gives the pure fragment a machine-checked connection from the canonic
 preservation theorem is about, and the emitted `_expr`, `_ir` and `_agrees` definitions make that connection visible in
 every certificate bundle for a pure method. The `_agrees` theorem closes the gap between the two Crystal encoders and
 the reference lowering, but it is not a proof that the Ruby or Crystal source translates to the IR correctly: the
-frontend, translator and serializer remain the trusted base described in [THREAT-MODEL.md](../../THREAT-MODEL.md) and
-[FIDELITY.md](../../FIDELITY.md). Calls, exceptions, loops, ivars, globals, phis, rescue, records and non-boolean
-branches remain outside the pure fragment; they stay explicit hypotheses or cutoffs under ADR 0002. The `refinement`
-judgment is left for a later slice that models those effects, and a pure-fragment certificate is a statement about the
-typed IR, not a proof of the source program's runtime behavior.
+frontend, translator, pure-sequence normalizer and serializer remain the trusted base described in
+[THREAT-MODEL.md](../../THREAT-MODEL.md) and [FIDELITY.md](../../FIDELITY.md). Calls, exceptions, loops, ivars,
+globals, phis, rescue, records and non-boolean branches remain outside the pure fragment; they stay explicit
+hypotheses or cutoffs under ADR 0002. The `refinement` judgment is left for a later slice that models those effects,
+and a pure-fragment certificate is a statement about the typed IR, not a proof of the source program's runtime
+behavior.

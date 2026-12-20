@@ -80,6 +80,20 @@ describe Tartan::Backends::Lean4::SemanticIR do
     Tartan::Backends::Lean4::SemanticIR.translate_expr(raise_expr).should be_nil
   end
 
+  it "refuses an early return whose continuation is outside the fragment" do
+    branch = Tartan::IR::Branch.new(
+      Tartan::IR::Predicate::Truthy,
+      Tartan::IR::Literal.new(true),
+      Tartan::IR::Return.new(Tartan::IR::Literal.new(1)),
+      Tartan::IR::Literal.new(nil),
+    )
+    call = Tartan::IR::Call.new("Int32#+", [Tartan::IR::Literal.new(1)], semantic_ir_int_type)
+    body = Tartan::IR::Seq.new([branch, call])
+
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(body).should be_nil
+    Tartan::Backends::Lean4::SemanticIR.translate_expr(body).should be_nil
+  end
+
   it "encodes every golden method that the semantic encoder lowers" do
     Tartan::SpecSupport::EmitterGoldenFixtures.all.each do |_stem, method|
       next unless Tartan::Backends::Lean4::SemanticExpr.translate(method)
