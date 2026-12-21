@@ -315,6 +315,7 @@ module Tartan
           when OpAssignNode      then translate_op_assign(node)
           when MultiAssignNode   then translate_multi_assign(node)
           when LoopNode          then translate_loop(node)
+          when TypeDeclNode      then translate_type_decl(node)
           else                        translate_leaf(node)
           end
         end
@@ -569,6 +570,25 @@ module Tartan
         private def translate_assign(node : AssignNode) : IR::Expr
           value = translate_expr(node.value)
           @locals[node.name] = value.static_type.normalize
+          IR::Assign.new(node.name, value).with_span(node.span)
+        end
+
+        # A typed declaration says what the local holds from that point on.  A
+        # name the translator already bound at another type is a contradiction,
+        # not a refinement, so it is a cutoff rather than a guess.
+        private def translate_type_decl(node : TypeDeclNode) : IR::Expr
+          declared = node.declared_type.normalize
+          current = @locals[node.name]?
+          if current && current.normalize != declared
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "type declaration for #{node.name} says #{declared.to_lean}, the local is #{current.to_lean}",
+              node.span,
+            )
+          end
+          @locals[node.name] = declared
+          value = node.value.try { |child| translate_expr(child) }
+          return IR::Literal.new(nil).with_span(node.span) unless value
           IR::Assign.new(node.name, value).with_span(node.span)
         end
 
