@@ -17,6 +17,9 @@ with a `Top` goal as a cutoff rather than a proof.
 - The Crystal frontend reads instance variable reads and writes, constants, local `op=` and multiple assignment,
   and array, tuple, range, regex and char literals and string interpolation. Class variables, named tuple literals
   and constant writes inside a method stay cutoffs.
+- The `not weakened` guard runs on `pull_request` instead of `pull_request_target`. The latter never started: every
+  run concluded `startup_failure` in zero seconds with no check run, in this repository and in another project using
+  the same trigger. The guard still checks out the base commit and executes no pull request code.
 - `scripts/check_self_coverage.sh` keeps `tartan coverage src` above the floor recorded in
   `scripts/self_coverage.txt`, so a release that reads less of TARTAN's own source fails instead of quietly lowering
   the number in the release notes. CI runs it in the coverage job. A macro stays a `metaprogramming` cutoff, now pinned
