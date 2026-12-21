@@ -8,7 +8,9 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.7] — 2026-12-21
+
+This release adds the checks that keep the verifier honest: a witness for every refuted obligation, a mutation self-test corpus, a guard that refuses pull requests weakening the checks, a behavioural round trip of the pure IR, and scripts that keep CI, local gates and generated files in sync.
 
 ### Added
 
@@ -17,6 +19,17 @@ with a `Top` goal as a cutoff rather than a proof.
 - `spec/tartan/mutation_spec.cr` and `MUTATIONS.md` add mutation self-tests for wrong returns, falsified declarations, corrupted IR, tampered certificate modules, removed branches and calls, C guard mutations, ZJIT guard removal, unsupported converter syntax and repeated-run controls.
 - `scripts/check_not_weakened.py`, `scripts/audited_theorems.txt` and `.github/workflows/not-weakened.yml` refuse pull requests that remove examples, theorems, guarded files or CI jobs, add a `sorry` or custom axiom, add a lint suppression, lower the coverage baseline or raise a benchmark budget.
 - `scripts/check_round_trip.rb` prints the pure part of each translated method back to Ruby and compares its behaviour with the source on a small input grid. It covers literals, variables, assignments and sequences, the three branch predicates and returns, and refuses any other node. The `--self-test` control catches a program that evaluates a side effect twice; the Crystal CI job runs the check over `samples` and `corpus`.
+
+### Limitations
+
+- The witness names a value of the inferred primitive type and the two types; it is not a full counterexample trace, and non-primitive obligations and cutoffs carry no witness.
+- The round-trip printer covers only the pure fragment; calls, exceptions, loops, ivar/global/constant accesses and side-effecting changes stay outside it, and `corpus/jit` fixtures are skipped because they redefine methods at runtime.
+- The not-weakened guard runs on pull requests targeting `master` and release branches after its workflow exists on the base branch, and it compares counts and guarded files rather than judging whether a rewrite preserves the intent of a check.
+
+### Measured
+
+`crystal spec` reports 639 examples with 0 failures, `./bin/ameba` 146 files with 0 failures, `lake build` completes 81 jobs with `lake lint` passing, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.6]`.
+
 ## [0.2.6] — 2026-12-21
 
 This release connects the canonical IR to Lean's `EvalM` semantics, proves that a typed pure-fragment expression preserves its type when evaluated, and checks that the emitted `Tartan.Expr` agrees with the reference lowering in the kernel.
