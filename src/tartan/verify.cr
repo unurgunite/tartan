@@ -117,6 +117,7 @@ module Tartan
         method.span.try(&.file),
         method.span.try(&.start_line),
         method.span.try(&.start_column),
+        witness: Diagnostics::Witness.describe(method),
       )
       Diagnostics::Report.new([diagnostic], method.hypotheses, Diagnostics::Verdict::Refuted)
     end
