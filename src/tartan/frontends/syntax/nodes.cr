@@ -359,6 +359,25 @@ module Tartan
         end
       end
 
+      # A typed local declaration: `x : T` or `x : T = value`.
+      #
+      # The declared type is the variable's static type even though the value
+      # may be narrower, so a later read is typed by the declaration.
+      class TypeDeclNode < Node
+        getter name : String
+        getter declared_type : IR::Type
+        getter value : Node?
+
+        def initialize(
+          @name : String,
+          @declared_type : IR::Type,
+          @value : Node? = nil,
+          span : IR::SourceSpan? = nil,
+        )
+          super(span)
+        end
+      end
+
       # A call, with an optional receiver.
       class CallNode < Node
         getter receiver : Node?

@@ -14,6 +14,11 @@ with a `Top` goal as a cutoff rather than a proof.
 
 - The Crystal frontend reads `unless`, `case`/`when`, `&&`/`||`, `while`/`until` and `begin`/`rescue`. A `rescue`
   variable is now recorded on the IR node instead of being typed and then dropped, so both frontends keep it.
+- The Crystal frontend accepts default parameter values, generic constructors such as `Array(Int32).new`, typed local
+  declarations, type aliases, and `include`/`extend`. A default value is skipped rather than evaluated, a declaration
+  types the local, and an enum is a cutoff that names its members.
+- Four `Nil`-returning declarations in the CLI and the daemon now end in `nil` instead of returning a number or a
+  boolean. The newly readable declarations turned them into refuted methods when TARTAN checked its own source.
 - The Crystal frontend reads instance variable reads and writes, constants, local `op=` and multiple assignment,
   and array, tuple, range, regex and char literals and string interpolation. Class variables, named tuple literals
   and constant writes inside a method stay cutoffs.

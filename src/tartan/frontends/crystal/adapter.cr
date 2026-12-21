@@ -59,13 +59,71 @@ module Tartan
           end
         end
 
-        # Nodes that leave the case dispatch: modifiers, control flow, state and
-        # literals.  Nil means "not one of those", so dispatch keeps looking.
+        # Nodes that leave the case dispatch: modifiers, control flow, state,
+        # literals and declarations.  Nil means "not one of those", so dispatch
+        # keeps looking.
         private def convert_outside(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
           mechanical(node, file, span) ||
             convert_control(node, file, span) ||
             convert_state(node, file, span) ||
-            convert_literal(node, file, span)
+            convert_literal(node, file, span) ||
+            convert_declaration(node, file, span)
+        end
+
+        # Declarations that only describe types.  A type alias names a nominal
+        # type, which type syntax already reads by name, so the declaration
+        # itself says nothing the IR records.  An enum names members the
+        # compiler turns into types, which the IR does not model.
+        private def convert_declaration(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
+          case node
+          when ::Crystal::Alias
+            NopNode.new(span)
+          when ::Crystal::EnumDef
+            raise Unsupported.new(
+              IR::CutoffReason::Metaprogramming,
+              "enums are not modelled: #{node.name.names.last} (#{enum_members(node)})",
+              span,
+            )
+          when ::Crystal::TypeDeclaration
+            convert_type_decl(node, file, span)
+          end
+        end
+
+        private def enum_members(node : ::Crystal::EnumDef) : String
+          names = node.members.compact_map { |member| member.as?(::Crystal::Arg).try(&.name) }
+          names.join(", ")
+        end
+
+        # A local declaration keeps the declared type even when the value is
+        # narrower, so a later read is typed by the declaration.  A field or a
+        # class variable is a different construct: the IR has no per-class
+        # table for declared slots, so it stays a cutoff.
+        private def convert_type_decl(
+          node : ::Crystal::TypeDeclaration,
+          file : String,
+          span : IR::SourceSpan?,
+        ) : Node
+          target = node.var
+          unless target.is_a?(::Crystal::Var)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "only a local type declaration is modelled: #{declaration_target(target)}",
+              span,
+            )
+          end
+          declared = type_of(node.declared_type, span)
+          value = node.value.try { |child| convert(child, file) }
+          TypeDeclNode.new(target.name, declared, value, span)
+        end
+
+        private def declaration_target(node : ::Crystal::ASTNode) : String
+          case node
+          when ::Crystal::Var         then node.name
+          when ::Crystal::InstanceVar then node.name
+          when ::Crystal::ClassVar    then node.name
+          when ::Crystal::Path        then node.names.join("::")
+          else                             node.class.to_s
+          end
         end
 
         # Control flow that lowers onto the neutral tree's branch, loop and rescue
@@ -166,6 +224,11 @@ module Tartan
           case node
           when ::Crystal::VisibilityModifier
             convert(node.exp, file)
+          when ::Crystal::Include, ::Crystal::Extend
+            # Method lookup is not modelled, so including or extending a module
+            # adds no type the IR records: the methods of this file keep the
+            # types their own bodies give them, as the Ruby frontend assumes.
+            NopNode.new(span)
           when ::Crystal::Require, ::Crystal::LibDef, ::Crystal::FunDef,
                ::Crystal::ExternalVar, ::Crystal::Annotation
             NopNode.new(span)
@@ -219,7 +282,7 @@ module Tartan
             IR::CutoffReason::Metaprogramming
           when ::Crystal::Require, ::Crystal::LibDef, ::Crystal::FunDef, ::Crystal::ExternalVar
             IR::CutoffReason::ExternalDependency
-          when ::Crystal::Include, ::Crystal::Extend, ::Crystal::TypeDef
+          when ::Crystal::TypeDef
             IR::CutoffReason::DynamicDispatch
           else
             IR::CutoffReason::UnsupportedSyntax
@@ -286,16 +349,16 @@ module Tartan
           unsupported_node(ex, span)
         end
 
+        # A default value is never evaluated: it runs in the caller's scope and
+        # only says the argument is optional.  Its type comes from the
+        # restriction, and a default with no restriction is `Top` because the
+        # compiler infers one and the IR does not.
         private def convert_arg(arg : ::Crystal::Arg, file : String) : ParamNode
-          if arg.default_value
-            raise Unsupported.new(
-              IR::CutoffReason::UnsupportedSyntax,
-              "default parameter values are not supported: #{arg.name}",
-              span_of(arg, file),
-            )
-          end
           type = arg.restriction.try { |restriction| type_of(restriction, span_of(arg, file)) }
-          ParamNode.new(arg.name, type, span_of(arg, file))
+          defaulted = !arg.default_value.nil?
+          type ||= IR::Type::Top.new if defaulted
+          kind = defaulted ? :optional : :required
+          ParamNode.new(arg.name, type, span_of(arg, file), nil, kind)
         end
 
         private def convert_assign(node : ::Crystal::Assign, file : String, span : IR::SourceSpan?) : Node
@@ -477,6 +540,9 @@ module Tartan
         end
 
         private def convert_call(node : ::Crystal::Call, file : String, span : IR::SourceSpan?) : Node
+          if node.name == "new" && (generic = node.obj).is_a?(::Crystal::Generic)
+            return construct_generic(generic, node, file, span)
+          end
           if node.block
             raise Unsupported.new(
               IR::CutoffReason::UnsupportedSyntax,
@@ -487,6 +553,20 @@ module Tartan
           receiver = node.obj.try { |obj| convert(obj, file) }
           args = node.args.map { |arg| convert(arg, file) }
           CallNode.new(receiver, node.name, args, nil, span)
+        end
+
+        # `Array(Int32).new`: the constructor call names the generic type, so
+        # the value carries the type arguments the expression spelled out.
+        private def construct_generic(
+          generic : ::Crystal::Generic,
+          node : ::Crystal::Call,
+          file : String,
+          span : IR::SourceSpan?,
+        ) : Node
+          args = node.args.map { |arg| convert(arg, file) }
+          type = type_of(generic, span)
+          name = type.is_a?(IR::Type::Nominal) ? type.name : generic.name.to_s
+          ConstructNode.new(name, args, type, span)
         end
 
         private def optional(node : ::Crystal::ASTNode?, file : String) : Node?
