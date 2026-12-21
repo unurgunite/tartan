@@ -87,10 +87,18 @@ effect nodes lower to `Tartan.Expr.effect`/`Tartan.IR.Expr.effect`, whose `HasTy
 constructors carry the recorded result type and a state-preservation premise, so a call, read, write or literal
 comparison is a named hypothesis rather than a claim; the encoders tag each node with its origin (`call:<callee>`,
 `ivar:<name>`, `global-write:<name>`, `const:<name>`, `eq-literal`, `responds-to:<method>`) and require every operand to
-be a literal or a variable, binding a statement-position effect to a generated `#seq` local. The fragment does not
-cover raise, rescue, loops, phis, records, non-boolean truthy branches, narrowing over a non-variable subject or effect
-nodes with compound operands; those remain cutoffs, and the source-to-IR translation itself stays in the trusted base.
-See [ADR 0012](../docs/adr/0012-ir-evalm-soundness.md).
+be a literal or a variable, binding a statement-position effect to a generated `#seq` local.
+
+A `raise` lowers to `Tartan.Expr.raiseException`/`Tartan.IR.Expr.raiseException`, typed at any type (`HasType.raiseException`)
+and stepping to the bottom type, so a raising body leaves the goal to the handler. A `rescue` lowers to `rescue`, whose
+`HasType.rescue` needs both the body and the handler below the result type and whose `EvalM` steps into the handler
+only when the body's value type is `bot`. A `loop` lowers to `loop`, which needs a `BoolTy` condition, the body type
+and `nil` both below the result type, and whose `EvalM` rules stop on a false condition with `nil` and recurse at the
+same fuel for one more iteration. A `phi` lowers to `Tartan.Expr.effect "phi" ty` and `Tartan.IR.Expr.phi names ty`,
+where `Typed.phi` requires every named binding to be below `ty`; the encoders accept it only when every incoming value
+is a plain variable read. The fragment does not cover records, non-boolean truthy branches, narrowing over a
+non-variable subject or effect nodes with compound operands; those remain cutoffs, and the source-to-IR translation
+itself stays in the trusted base. See [ADR 0012](../docs/adr/0012-ir-evalm-soundness.md).
 
 ## Limits
 

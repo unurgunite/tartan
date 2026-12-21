@@ -35,7 +35,21 @@ module Tartan
           elsif normalized.is_a?(IR::Return)
             translate_return(normalized)
           else
-            translate_opaque(normalized)
+            translate_tail(normalized) || translate_opaque(normalized)
+          end
+        end
+
+        # Raises, rescues, loops and phis lower to their own terms; anything
+        # else falls through to the opaque effect encoder.
+        private def translate_tail(expr : IR::Expr) : String?
+          if expr.is_a?(IR::Raise)
+            translate_raise(expr)
+          elsif expr.is_a?(IR::Rescue)
+            translate_rescue(expr)
+          elsif expr.is_a?(IR::Loop)
+            translate_loop(expr)
+          elsif expr.is_a?(IR::Phi)
+            translate_phi(expr)
           end
         end
 
@@ -92,6 +106,34 @@ module Tartan
           return unless cond && then_branch && else_branch
 
           "(Tartan.IR.Expr.narrow #{kind} #{cond} (#{test_type.normalize.to_lean}) #{then_branch} #{else_branch})"
+        end
+
+        private def translate_raise(expr : IR::Raise) : String?
+          value = translate_expr(expr.value)
+          value ? "(Tartan.IR.Expr.raiseException #{value})" : nil
+        end
+
+        private def translate_rescue(expr : IR::Rescue) : String?
+          body = translate_expr(expr.body)
+          handler = translate_expr(expr.rescue_body)
+          return unless body && handler
+
+          "(Tartan.IR.Expr.rescue #{body} #{handler})"
+        end
+
+        private def translate_loop(expr : IR::Loop) : String?
+          cond = translate_expr(expr.condition)
+          body = translate_expr(expr.body)
+          return unless cond && body
+
+          "(Tartan.IR.Expr.loop #{cond} #{body})"
+        end
+
+        private def translate_phi(expr : IR::Phi) : String?
+          names = BridgeNode.phi_names(expr)
+          return unless names
+
+          "(Tartan.IR.Expr.phi #{LeanString.list(names)} (#{expr.static_type.normalize.to_lean}))"
         end
 
         private def translate_return(expr : IR::Return) : String?

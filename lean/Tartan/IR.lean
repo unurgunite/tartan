@@ -4,9 +4,10 @@
   `Tartan.IR` models the ANF-shaped expression forms that the Crystal frontend
   produces for the pure fragment, and connects them to `Tartan.Expr` from
   `Tartan.Semantics`.  The fragment covers literals, variables, assignment
-  sequencing (`let`), boolean branches (`ite`), and returns.  Calls, exceptions,
-  loops, and instance-variable operations are deliberately outside this
-  fragment; they enter as hypotheses under ADR 0002.
+  sequencing (`let`), boolean branches (`ite`), narrowing branches, returns,
+  raises, rescues, loops, and opaque effect nodes.  Calls, reads and writes are
+  carried as effect nodes discharged by hypotheses under ADR 0002; a phi is
+  typed by its incoming bindings and lowered to an effect node.
 -/
 import Tartan.Semantics
 
@@ -33,6 +34,18 @@ inductive Expr where
   /-- An opaque effectful node carrying a tag, arguments and its recorded result
   type.  It is discharged by an explicit hypothesis, never by execution. -/
   | effect (tag : String) (ty : Ty)
+  /-- A raise.  It is typed `bot`: no value of that type is ever returned, so a
+  surrounding rescue sees the exceptional outcome. -/
+  | raiseException (value : Expr)
+  /-- A rescue.  The body runs, and the handler runs when the body raised. -/
+  | rescue (body : Expr) (handler : Expr)
+  /-- A loop.  The condition is checked before every body step and the loop
+  evaluates to `nil` when it is false. -/
+  | loop (cond : Expr) (body : Expr)
+  /-- A phi: the merged value of the named bindings.  It is typed by the
+  common supertype of those bindings and lowered to an effect node, because the
+  model does not track per-predecessor environments. -/
+  | phi (names : List String) (ty : Ty)
   /-- A return of a value. -/
   | ret (value : Expr)
   deriving Repr
@@ -73,6 +86,23 @@ inductive Typed : TyEnv → Expr → Ty → Prop where
       Typed Γ (.narrow kind subject testTy thenB elseB) T
   | effect (Γ : TyEnv) (tag : String) (ty : Ty) :
       Typed Γ (.effect tag ty) ty
+  | raiseException (Γ : TyEnv) (value : Expr) (U T : Ty) :
+      Typed Γ value U → Typed Γ (.raiseException value) T
+  | rescue (Γ : TyEnv) (body handler : Expr) (U V T : Ty) :
+      Typed Γ body U →
+      Typed Γ handler V →
+      Subtype U T →
+      Subtype V T →
+      Typed Γ (.rescue body handler) T
+  | loop (Γ : TyEnv) (cond body : Expr) (U T : Ty) :
+      Typed Γ cond .boolTy →
+      Typed Γ body U →
+      Subtype U T →
+      Subtype .nilTy T →
+      Typed Γ (.loop cond body) T
+  | phi (Γ : TyEnv) (names : List String) (ty : Ty) :
+      (∀ name U, name ∈ names → Γ name = some U → Subtype U ty) →
+      Typed Γ (.phi names ty) ty
   | ret (Γ : TyEnv) (value : Expr) (T : Ty) :
       Typed Γ value T → Typed Γ (.ret value) T
 
@@ -88,6 +118,10 @@ def lower : Expr → Tartan.Expr
   | .narrow kind subject testTy thenB elseB =>
       .narrow kind (lower subject) testTy (lower thenB) (lower elseB)
   | .effect tag ty => .effect tag ty
+  | .raiseException value => .raiseException (lower value)
+  | .rescue body handler => .rescue (lower body) (lower handler)
+  | .loop cond body => .loop (lower cond) (lower body)
+  | .phi _names ty => .effect "phi" ty
   | .ret value => .ret (lower value)
   | _ => .lit .top none
 
@@ -115,6 +149,18 @@ inductive Compiles : Expr → Tartan.Expr → Prop where
         (.narrow kind subject' testTy thenB' elseB')
   | effect (tag : String) (ty : Ty) :
       Compiles (.effect tag ty) (.effect tag ty)
+  | raiseException (value : Expr) (value' : Tartan.Expr) :
+      Compiles value value' → Compiles (.raiseException value) (.raiseException value')
+  | rescue (body handler : Expr) (body' handler' : Tartan.Expr) :
+      Compiles body body' →
+      Compiles handler handler' →
+      Compiles (.rescue body handler) (.rescue body' handler')
+  | loop (cond body : Expr) (cond' body' : Tartan.Expr) :
+      Compiles cond cond' →
+      Compiles body body' →
+      Compiles (.loop cond body) (.loop cond' body')
+  | phi (names : List String) (ty : Ty) :
+      Compiles (.phi names ty) (.effect "phi" ty)
   | ret (value : Expr) (value' : Tartan.Expr) :
       Compiles value value' → Compiles (.ret value) (.ret value')
 
@@ -130,6 +176,12 @@ theorem lower_spec {e : Expr} {e' : Tartan.Expr} (hc : Compiles e e') : lower e 
   | narrow kind subject thenB elseB testTy subject' thenB' elseB' _ _ _ ihSubject ihThen ihElse =>
       simp [lower, ihSubject, ihThen, ihElse]
   | effect tag ty => simp [lower]
+  | raiseException value value' _ ihValue => simp [lower, ihValue]
+  | rescue body handler body' handler' _ _ ihBody ihHandler =>
+      simp [lower, ihBody, ihHandler]
+  | loop cond body cond' body' _ _ ihCond ihBody =>
+      simp [lower, ihCond, ihBody]
+  | phi names ty => simp [lower]
   | ret value value' _ ihValue =>
       simp [lower, ihValue]
 
@@ -146,6 +198,11 @@ theorem compiles_pure {e : Expr} {e' : Tartan.Expr} (hc : Compiles e e') :
   | narrow kind subject thenB elseB testTy subject' thenB' elseB' _ _ _ ihSubject ihThen ihElse =>
       exact Pure.narrow ihSubject ihThen ihElse
   | effect tag ty => exact Pure.effect tag ty
+  | raiseException value value' _ ihValue => exact Pure.raiseException ihValue
+  | rescue body handler body' handler' _ _ ihBody ihHandler =>
+      exact Pure.rescue ihBody ihHandler
+  | loop cond body cond' body' _ _ ihCond ihBody => exact Pure.loop ihCond ihBody
+  | phi names ty => exact Pure.effect "phi" ty
   | ret value value' _ ihValue => exact Pure.ret ihValue
 
 /-- The IR typing judgment transfers to the semantics typing judgment through
@@ -194,6 +251,23 @@ theorem compiles_typed {Γ : TyEnv} {e : Expr} {T : Ty} {e' : Tartan.Expr}
   | effect Γ tag ty =>
       cases hc with
       | effect _ _ => exact HasType.effect Γ tag ty
+  | raiseException Γ value U T hvalue ihValue =>
+      cases hc with
+      | raiseException _ _ hcValue =>
+          exact HasType.raiseException Γ _ U T (ihValue hcValue)
+  | rescue Γ body handler U V T hbody hhandler hSubBody hSubHandler ihBody ihHandler =>
+      cases hc with
+      | rescue _ _ _ _ hcBody hcHandler =>
+          exact HasType.rescue Γ _ _ U V T
+            (ihBody hcBody) (ihHandler hcHandler) hSubBody hSubHandler
+  | loop Γ cond body U T hcond hbody hSubBody hSubNil ihCond ihBody =>
+      cases hc with
+      | loop _ _ _ _ hcCond hcBody =>
+          exact HasType.loop Γ _ _ U T
+            (ihCond hcCond) (ihBody hcBody) hSubBody hSubNil
+  | phi Γ names ty hIncoming =>
+      cases hc with
+      | phi _ _ => exact HasType.effect Γ "phi" ty
   | ret Γ value T hvalue ihValue =>
       cases hc with
       | ret _ _ hcValue => exact HasType.ret Γ _ T (ihValue hcValue)

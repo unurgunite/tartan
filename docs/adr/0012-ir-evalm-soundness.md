@@ -22,6 +22,12 @@ and an environment of variable types; a `Compiles` relation lowers the same expr
   subject in the then arm under `Typed.narrowVar` and steps according to `NarrowMatch`;
 - an opaque call, read, write, literal equality test or `respond_to?` lowers to an `effect` node tagged with its
   origin, whose result type and state preservation are `HasType.effect`/`EvalM.effect` hypotheses;
+- a `raise` lowers to `raiseException`, typed at any type and stepping to `bot`; a `rescue` lowers to `rescue`, whose
+  body and handler must both be below the result type and whose `EvalM` steps into the handler when the body yields
+  `bot`; a `loop` lowers to `loop`, which requires a boolean condition with the body type and `nil` below the result
+  type and whose `EvalM` steps stop with `nil` on a false condition and recurse at the same fuel otherwise;
+- a `phi` lowers to `Tartan.IR.Expr.phi names ty` (an `effect "phi" ty` in `Tartan.Expr`), requiring every incoming
+  binding to be below `ty`; the encoders accept a phi only when every incoming value is a plain variable read;
 - a return lowers to `Tartan.Expr.ret`.
 
 The Crystal encoders also normalize statement-position early returns before lowering: a `seq` whose first expression
@@ -57,8 +63,10 @@ preservation theorem is about, and the emitted `_expr`, `_ir` and `_agrees` defi
 every certificate bundle for a pure method. The `_agrees` theorem closes the gap between the two Crystal encoders and
 the reference lowering, but it is not a proof that the Ruby or Crystal source translates to the IR correctly: the
 frontend, translator, pure-sequence normalizer and serializer remain the trusted base described in
-[THREAT-MODEL.md](../../THREAT-MODEL.md) and [FIDELITY.md](../../FIDELITY.md). Calls, exceptions, loops, ivars,
-globals, phis, rescue, records and non-boolean branches remain outside the pure fragment, and so do narrowing over a
-non-variable subject and effect nodes with compound operands; they stay explicit hypotheses or cutoffs under ADR 0002. The `refinement` judgment is left for a later slice that models those effects,
+[THREAT-MODEL.md](../../THREAT-MODEL.md) and [FIDELITY.md](../../FIDELITY.md). Records, non-boolean branches, narrowing
+over a non-variable subject and effect nodes with compound operands remain outside the pure fragment; they stay
+explicit cutoffs under ADR 0002, and the effect nodes that are modelled (calls, ivar and global reads and writes,
+constant reads, literal equality and `respond_to?`) are hypotheses rather than claims. The `refinement` judgment is left
+for a later slice that models those effects,
 and a pure-fragment certificate is a statement about the typed IR, not a proof of the source program's runtime
 behavior.

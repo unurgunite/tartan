@@ -36,6 +36,26 @@ def atomic?(expr)
   expr.is_a?(Hash) && %w[literal var].include?(expr['kind'])
 end
 
+# Value-producing nodes the bridge encodes as a whole: a phi needs every
+# incoming binding to be a plain variable read, and a raise, rescue or loop
+# encodes through its own term.
+def bridge_value?(expr)
+  return false unless expr.is_a?(Hash)
+
+  case expr['kind']
+  when 'raise'
+    pure_with?(expr['value'], nil)
+  when 'rescue'
+    pure_with?(expr['body'], nil) && pure_with?(expr['rescue_body'], nil)
+  when 'loop'
+    pure_with?(expr['condition'], nil) && pure_with?(expr['body'], nil)
+  when 'phi'
+    Array(expr['incoming']).all? { |value| value.is_a?(Hash) && value['kind'] == 'var' }
+  else
+    bridge_leaf?(expr)
+  end
+end
+
 def pure_body?(expr)
   pure_with?(expr, nil)
 end
@@ -47,15 +67,17 @@ def pure_with?(expr, continuation)
   when 'literal', 'var'
     continuation ? pure_with?(continuation, nil) : true
   when 'assign'
-    !continuation.nil? && bridge_leaf?(expr['value']) && pure_with?(continuation, nil)
+    bridge_value?(expr['value']) && (continuation.nil? || pure_with?(continuation, nil))
   when 'return'
+    pure_with?(expr['value'], nil)
+  when 'raise'
     pure_with?(expr['value'], nil)
   when 'seq'
     pure_sequence?(expr['exprs'], continuation)
   when 'branch'
     pure_branch?(expr, continuation)
   else
-    bridge_leaf?(expr) && (continuation.nil? || pure_with?(continuation, nil))
+    bridge_value?(expr) && (continuation.nil? || pure_with?(continuation, nil))
   end
 end
 

@@ -52,6 +52,21 @@ module Tartan
           end
         end
 
+        # The incoming binding names of a phi, or nil when an incoming value is
+        # not a plain variable read.  The Lean node is nominal: it names the
+        # bindings that merge.
+        def phi_names(expr : IR::Expr) : Array(String)?
+          return unless expr.is_a?(IR::Phi)
+
+          names = [] of String
+          expr.incoming.each do |value|
+            variable = value.as?(IR::Var)
+            return unless variable
+            names << variable.name
+          end
+          names
+        end
+
         def atomic?(expr : IR::Expr) : Bool
           expr.is_a?(IR::Literal) || expr.is_a?(IR::Var)
         end

@@ -80,9 +80,30 @@ describe "source-level agreement fixtures" do
     lean.should contain("theorem effect_form_agrees : effect_form_expr = Tartan.IR.lower effect_form_ir := rfl")
   end
 
+  it "lowers a synthetic Ruby rescue to a rescue agreement" do
+    lean = source_agreement_lean("spec/fixtures/agrees/rescue_form.rb")
+    lean.should contain("Tartan.Expr.rescue")
+    lean.should contain("Tartan.IR.Expr.rescue")
+    lean.should contain("theorem rescue_form_agrees : rescue_form_expr = Tartan.IR.lower rescue_form_ir := rfl")
+  end
+
+  it "lowers a synthetic Crystal loop to a loop agreement" do
+    lean = source_agreement_lean("spec/fixtures/agrees/loop_form.cr")
+    lean.should contain("Tartan.Expr.loop")
+    lean.should contain("Tartan.IR.Expr.loop")
+    lean.should contain("theorem loop_form_agrees : loop_form_expr = Tartan.IR.lower loop_form_ir := rfl")
+  end
+
+  it "lowers a synthetic Crystal phi to a named effect agreement" do
+    lean = source_agreement_lean("spec/fixtures/agrees/phi_form.cr")
+    lean.should contain(%(Tartan.IR.Expr.phi ["value", "other"]))
+    lean.should contain(%(Tartan.Expr.effect "phi"))
+    lean.should contain("theorem phi_form_agrees : phi_form_expr = Tartan.IR.lower phi_form_ir := rfl")
+  end
+
   it "compiles the agreement theorem for every source fixture" do
     pending!("lake is not on PATH") unless Process.find_executable("lake")
-    %w[let_form.rb return_form.rb ite_form.cr var_form.cr early_return.cr nested_early_return.cr narrow_form.rb effect_form.cr].each do |name|
+    %w[let_form.rb return_form.rb ite_form.cr var_form.cr early_return.cr nested_early_return.cr narrow_form.rb effect_form.cr rescue_form.rb loop_form.cr phi_form.cr].each do |name|
       source_agreement_compiles?(File.join("spec/fixtures/agrees", name)).should be_true
     end
   end
