@@ -45,6 +45,7 @@ REQUIRED_ROOT_DOCS = (
     "ZJIT.md",
     "YJIT.md",
     "CRUBY-CORPUS.md",
+    "TOOLCHAIN.md",
 )
 
 

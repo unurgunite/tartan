@@ -946,7 +946,9 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/measure.sh --check
 ./scripts/benchmark.sh --check
 ./scripts/lint_c.sh
-./scripts/c_tooling.sh --strict
+./scripts/c_tooling.sh --strict --real-headers --self-test
+./scripts/install_c_tools.sh
+./scripts/c_sanitizers.sh
 ./scripts/check_docs.sh
 ./bin/tartan corpus corpus/crystal
 ./bin/tartan corpus corpus/ruby

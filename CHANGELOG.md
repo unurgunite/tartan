@@ -24,6 +24,20 @@ with a `Top` goal as a cutoff rather than a proof.
   static analyzer over the CRuby fixtures, with `--strict` turning a missing tool into an error. A checked-in
   `.clang-format` fixes the C style, `scripts/lint_c.sh` adds `-Wpedantic`, and CI installs the tool set in a `C tooling`
   job.
+- `scripts/install_c_tools.sh` and `.c-tooling-versions` install `clang-format` 18.1.8, `clang-tidy` 18.1.8 and
+  `cppcheck` 2.23.0 from the same sources everywhere, so a finding cannot depend on which machine ran the check.
+- `scripts/c_tooling.sh` gained `--real-headers`, which runs the same tools over a fixture that includes the headers
+  of the Ruby on the machine, and `--self-test`, which audits a deliberately broken fixture so a blind clean cannot
+  pass as a good result.
+- `scripts/c_sanitizers.sh` builds a miniature CRuby payload model under AddressSanitizer and UndefinedBehaviorSanitizer,
+  where the guarded access runs clean and the unchecked read is caught.
+- `TOOLCHAIN.md` records the pinned matrix — Crystal, Lean, Batteries, elan, libprism, the Clang driver, the three C
+  analysis tools and both CRuby versions — and says what may drift.
+
+### Changed
+
+- The `C tooling` CI job runs on ubuntu-22.04 with `TARTAN_CLANG=clang-14`, installs the pinned analysis tools and the
+  Ruby headers, then runs `c_tooling.sh --strict --real-headers --self-test` and `c_sanitizers.sh`.
 
 ## [0.2.9] — 2026-12-21
 

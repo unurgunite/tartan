@@ -1,0 +1,5 @@
+# Versions of the C analysis tools. CI and a developer machine install the same
+# numbers, so a finding cannot depend on which machine ran the check.
+clang_format=18.1.8
+clang_tidy=18.1.8
+cppcheck=2.23.0
