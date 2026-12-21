@@ -507,10 +507,10 @@ The current repository snapshot measured by that script is:
 
 | Metric                                                                                                       | Value                                                                        |
 |--------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 9/9 files match                                                              |
+| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 11/11 files match                                                            |
 | Ruby corpus (`./bin/tartan corpus corpus/ruby`)                                                              | 3/3 files match                                                              |
-| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 15 total, 10 proven, 0 conditional, 2 refuted, 3 cutoff                      |
-| Coverage ratios (same command)                                                                               | proven 0.6667, effective 0.6667                                              |
+| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 18 total, 13 proven, 0 conditional, 2 refuted, 3 cutoff                      |
+| Coverage ratios (same command)                                                                               | proven 0.7222, effective 0.7222                                              |
 | Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
 Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
@@ -673,6 +673,16 @@ The supported subset is deliberately small:
 - Array, tuple, range, regex and char literals and string interpolation become constructor calls naming `Array`,
   `Tuple`, `Range`, `Regex`, `Char` and `String`, with their parts still translated. A tuple carries the union of its
   parts as one element parameter, and a named tuple literal stays a cutoff.
+- Generic constructors such as `Array(Int32).new` and `Hash(String, Int32).new`, which become a constructor call whose
+  result carries the spelled-out type arguments.
+- Parameters with a default value. The value is not evaluated, because it runs in the caller's scope; the type comes
+  from the restriction and is `Top` when the restriction is missing.
+- A typed local declaration, `x : Int32` or `x : Int32 = 5`, which types the local from the declaration. A declaration
+  that contradicts the type the translator already bound is a cutoff rather than a guess. A field or class variable
+  declaration stays a cutoff.
+- `include` and `extend`, which are ignored: method lookup is not modelled, so neither changes a type the IR records.
+  A type alias such as `alias Count = Int32` is accepted and its name stays nominal. An `enum` is a cutoff that names
+  its members.
 - Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
   an array accessor, plus methods already declared in the same file.
 

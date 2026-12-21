@@ -18,6 +18,10 @@ private def string_type
   Tartan::IR::Type::StringTy.new
 end
 
+private def top_type
+  Tartan::IR::Type::Top.new
+end
+
 describe Tartan::Frontends::Crystal::Frontend do
   it "translates a declared method with parameters" do
     method = single_method("def bump(value : Int32) : Int32\n  value + 1\nend")
@@ -148,8 +152,8 @@ describe Tartan::Frontends::Crystal::Frontend do
 
   it "turns constructs outside the supported subset into per-method cutoffs" do
     sources = {
-      "def f(x : Int32 = 1) : Int32\n  x\nend"                     => /default parameter/,
       "def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend" => /blocks/,
+      "def f : Int32\n  { a: 1 }\nend"                             => /NamedTupleLiteral/,
     }
     sources.each do |source, message|
       result = translate_source(source)
@@ -297,5 +301,59 @@ describe Tartan::Frontends::Crystal::Frontend do
     result.cutoffs.size.should eq(1)
     result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
     result.cutoffs.first.message.should match(/class variables/)
+  end
+
+  it "keeps a defaulted parameter optional without evaluating its value" do
+    method = single_method("def scaled(value : Int32, factor : Int32 = 2) : Int32\n  value + factor\nend")
+    method.params.map(&.name).should eq(["value", "factor"])
+    method.params.last.type.should eq(int_type)
+    method.return_type.should eq(int_type)
+  end
+
+  it "types a defaulted parameter without a restriction as top" do
+    method = single_method("def echo(value = 5)\n  value\nend")
+    method.params.first.type.should eq(top_type)
+  end
+
+  it "declares a local with an explicit type" do
+    body = single_method("def score : Int32\n  total : Int32 = 5\n  total\nend").body.as(Tartan::IR::Seq)
+    body.exprs.first.as(Tartan::IR::Assign).name.should eq("total")
+    body.exprs.last.as(Tartan::IR::Var).static_type.should eq(int_type)
+  end
+
+  it "declares a local without a value" do
+    body = single_method("def later : Int32\n  total : Int32\n  total = 5\n  total\nend").body.as(Tartan::IR::Seq)
+    body.exprs[1].as(Tartan::IR::Assign).name.should eq("total")
+    body.exprs.last.as(Tartan::IR::Var).static_type.should eq(int_type)
+  end
+
+  it "cuts off a declaration that disagrees with the bound local" do
+    result = translate_source("def clash : Int32\n  x : Int32 = 5\n  x : String = \"s\"\n  1\nend")
+    result.methods.should be_empty
+    result.cutoffs.first.message.should match(/type declaration for x says/)
+  end
+
+  it "builds a generic constructor with its type arguments" do
+    call = single_method("def empty_list : Array(Int32)\n  Array(Int32).new\nend").body.as(Tartan::IR::Call)
+    call.callee.should eq("Array")
+    call.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type))
+  end
+
+  it "ignores include and extend" do
+    result = translate_source("module Helper\nend\n\nclass Uses\n  include Helper\n\n  def value : Int32\n    1\n  end\nend")
+    result.file_cutoffs.should be_empty
+    result.methods.size.should eq(1)
+  end
+
+  it "accepts a type alias and keeps its name nominal" do
+    result = translate_source("alias Count = Int32\n\ndef take(value : Count) : Count\n  value\nend")
+    result.file_cutoffs.should be_empty
+    result.methods.first.return_type.should eq(Tartan::IR::Type::Nominal.new("Count"))
+  end
+
+  it "cuts off an enum with its member names" do
+    result = translate_source("enum Color\n  Red\n  Green\nend")
+    result.file_cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::Metaprogramming)
+    result.file_cutoffs.first.message.should match(/Color \(Red, Green\)/)
   end
 end
