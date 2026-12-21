@@ -1,7 +1,25 @@
 severity: warning
 format: terminal
 
-rules: {}
+# Catalyst 0.16.0 rule decisions for TARTAN:
+#   CAT-038 (pre-size a collection) is opt-in and found four real Hash sites,
+#     so it is enabled and raised to warning; its suggestion writes `Hash.new(size)`
+#     positionally, which only works for Array, so the four corrected Hash sites
+#     use `initial_capacity:` with a targeted `# catalyst:disable CAT-038`.
+#   CAT-014 (streaming File.read) stays off: the files read whole are source
+#     and config files, where streaming adds complexity without a measurable win.
+#   CAT-045 (raise for expected failure) stays off: explicit argument validation
+#     is an API contract, not an expected-failure flow.
+#   CAT-057 (rescue swallows an exception) stays off: cleanup and best-effort
+#     parser paths intentionally ignore their failures.
+#   CAT-059 (unused declaration) stays off: useful for audits, but low confidence
+#     and `CrubyC::CRUBY_VERSION` is referenced by the threat-model docs.
+#   CAT-056 (serial external process) is default-on at info: the one hit is
+#     `doctor` probing three tool versions once, not a hot path.
+rules:
+  CAT-038:
+    enabled: true
+    severity: warning
 
 ignore:
   - lib/**

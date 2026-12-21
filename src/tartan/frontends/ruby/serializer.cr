@@ -217,7 +217,9 @@ module Tartan::Frontends::Ruby
       id = read_varuint
       location = read_location
       flags = read_varuint
-      fields = Hash(String, Value).new
+      # `Hash.new` takes its capacity as a keyword, which CAT-038 does not see.
+      # catalyst:disable CAT-038
+      fields = Hash(String, Value).new(initial_capacity: definition.fields.size)
       pending = [] of Tuple(String, Int32)
 
       definition.fields.each do |field|
