@@ -1,14 +1,18 @@
 name: Checks not weakened
 
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - master
       - "v*.*.*"
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: not-weakened-${{ github.event.pull_request.number }}
@@ -18,10 +22,12 @@ jobs:
   not-weakened:
     name: not weakened
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out the base branch
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
 
       - name: Fetch the pull request head as data

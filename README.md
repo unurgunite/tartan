@@ -979,7 +979,12 @@ for every cutoff reason; CI runs it after the binary is built, so documentation 
 
 ## Checks not weakened
 
-The `not weakened` workflow runs on pull requests into `master` and release branches. It checks out the base branch, computes the merge with `git merge-tree` as data, and runs `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
+The `not weakened` workflow runs on pull requests into `master` and release branches. It triggers on
+`pull_request` rather than `pull_request_target`, because the latter never started in this repository: every run
+concluded `startup_failure` in zero seconds and created no check run. Both triggers check out the base commit, so the
+pull request's own code is never executed; the difference is that GitHub reads the workflow file from the pull request
+under `pull_request`, so the guard must be treated as a report on honest changes rather than a sandbox. It computes the
+merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
 
 ## CI and releases
 
