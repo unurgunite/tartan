@@ -8,7 +8,9 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.8] — 2026-12-21
+
+This release widens the typed IR bridge to narrowing branches, rebinding and effect nodes, gives the declaration type language a Lean model, and compares proven primitive types with CRuby on a pinned library corpus.
 
 ### Added
 
@@ -26,6 +28,20 @@ with a `Top` goal as a cutoff rather than a proof.
 - `scripts/check_cruby_corpus.rb` compares proven primitive types with the classes CRuby returns for them on a pinned
   CRuby library corpus that is fetched into a cache and never committed, with a baseline where agreement may not fall,
   a `--self-test` control and categories that keep unsupported apart from agreement.
+
+### Changed
+
+- Development dependencies move to Catalyst 0.16.0 with the capacity rule `CAT-038` enabled at warning; the judgment-only rules stay off, and the dead helpers the unused-declaration rule found are removed.
+
+### Limitations
+
+- The bridge still refuses `raise`, `rescue`, loops, phis, records, non-boolean truthy branches, narrowing over a non-variable and effects with non-atomic operands; effect nodes carry their result type and state preservation as hypotheses rather than proofs.
+- The declaration type model covers the supported type language, not full RBS or Sorbet; the text-level render and parse round trip is checked by examples and stays in the trusted base.
+- The CRuby corpus comparison checks primitive return types over a small input grid and found no disagreement, so it is a regression guard rather than evidence of soundness.
+
+### Measured
+
+`crystal spec` reports 654 examples with 0 failures, `./bin/ameba` 150 files with 0 failures, `lake build` completes 85 jobs with `lake lint` passing, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.7]`. `scripts/check_agrees.rb` reports 37 pure methods with 23 agreements (16 compiled, 7 hypothesized), and the CRuby corpus check reports 15 agreements, 0 disagreements and 188 unsupported over 120 files.
 
 ## [0.2.7] — 2026-12-21
 

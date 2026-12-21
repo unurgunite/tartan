@@ -1,5 +1,5 @@
 name: tartan
-version: 0.2.7
+version: 0.2.8
 crystal: ">= 1.22.3"
 
 authors:
@@ -32,4 +32,4 @@ development_dependencies:
 
   catalyst:
     github: unurgunite/catalyst
-    version: ~> 0.9.3
+    version: ~> 0.16.0

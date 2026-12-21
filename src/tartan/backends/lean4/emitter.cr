@@ -380,11 +380,6 @@ module Tartan
           "[" + members.map(&.to_lean).join(", ") + "]"
         end
 
-        private def membership_proof(member : IR::Type, collection : IR::Type::Intersection) : String
-          members = collection.members.map(&.to_lean).join(", ")
-          "(show #{member.to_lean} ∈ [#{members}] by simp)"
-        end
-
         # `to_lean` returns an application, so a `change` goal needs explicit
         # parentheses around each side.
         private def parenthesized(type : IR::Type) : String
