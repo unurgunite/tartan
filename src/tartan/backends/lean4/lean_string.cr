@@ -15,6 +15,11 @@ module Tartan
           end
         end
 
+        # A Lean list literal of escaped strings, e.g. `["a", "b"]`.
+        def list(values : Array(String)) : String
+          "[" + values.map { |value| escape(value) }.join(", ") + "]"
+        end
+
         private def write_escaped(io : IO, char : Char) : Nil
           case char
           when '\\'

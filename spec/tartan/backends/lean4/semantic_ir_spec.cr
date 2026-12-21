@@ -123,20 +123,50 @@ describe Tartan::Backends::Lean4::SemanticIR do
     )
     Tartan::Backends::Lean4::SemanticIR.translate_expr(nested_call).should be_nil
 
-    raise_expr = Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom"))
-    Tartan::Backends::Lean4::SemanticIR.translate_expr(raise_expr).should be_nil
-
     phi = Tartan::IR::Phi.new(
       "result",
       [Tartan::IR::Literal.new(1), Tartan::IR::Literal.new(2)],
     )
     Tartan::Backends::Lean4::SemanticIR.translate_expr(phi).should be_nil
 
+    raise_of_call = Tartan::IR::Raise.new(
+      Tartan::IR::Call.new(
+        "Int32#+",
+        [Tartan::IR::Call.new("Int32#-", [Tartan::IR::Literal.new(1)], semantic_ir_int_type)],
+        semantic_ir_int_type,
+      ),
+    )
+    Tartan::Backends::Lean4::SemanticIR.translate_expr(raise_of_call).should be_nil
+  end
+
+  it "encodes raises, rescues, loops and phis" do
+    raise_expr = Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom"))
+    Tartan::Backends::Lean4::SemanticIR.translate_expr(raise_expr).should eq(
+      "(Tartan.IR.Expr.raiseException (Tartan.IR.Expr.lit (Tartan.Ty.stringTy) none))"
+    )
+
     rescue_expr = Tartan::IR::Rescue.new(
       Tartan::IR::Literal.new(1),
       Tartan::IR::Literal.new(2),
     )
-    Tartan::Backends::Lean4::SemanticIR.translate_expr(rescue_expr).should be_nil
+    Tartan::Backends::Lean4::SemanticIR.translate_expr(rescue_expr).should eq(
+      "(Tartan.IR.Expr.rescue (Tartan.IR.Expr.lit (Tartan.Ty.intTy) none) " +
+      "(Tartan.IR.Expr.lit (Tartan.Ty.intTy) none))"
+    )
+
+    loop = Tartan::IR::Loop.new(Tartan::IR::Literal.new(true), Tartan::IR::Literal.new(1))
+    Tartan::Backends::Lean4::SemanticIR.translate_expr(loop).should eq(
+      "(Tartan.IR.Expr.loop (Tartan.IR.Expr.lit (Tartan.Ty.boolTy) (some true)) " +
+      "(Tartan.IR.Expr.lit (Tartan.Ty.intTy) none))"
+    )
+
+    phi = Tartan::IR::Phi.new("result", [
+      Tartan::IR::Var.new("left", semantic_ir_int_type),
+      Tartan::IR::Var.new("right", semantic_ir_int_type),
+    ])
+    Tartan::Backends::Lean4::SemanticIR.translate_expr(phi).should eq(
+      %((Tartan.IR.Expr.phi ["left", "right"] (Tartan.Ty.intTy)))
+    )
   end
 
   it "refuses an early return whose continuation is outside the fragment" do
@@ -146,8 +176,12 @@ describe Tartan::Backends::Lean4::SemanticIR do
       Tartan::IR::Return.new(Tartan::IR::Literal.new(1)),
       Tartan::IR::Literal.new(nil),
     )
-    raise_expr = Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom"))
-    body = Tartan::IR::Seq.new([branch, raise_expr])
+    nested_call = Tartan::IR::Call.new(
+      "Int32#+",
+      [Tartan::IR::Call.new("Int32#-", [Tartan::IR::Literal.new(1)], semantic_ir_int_type)],
+      semantic_ir_int_type,
+    )
+    body = Tartan::IR::Seq.new([branch, nested_call])
 
     Tartan::Backends::Lean4::SemanticExpr.translate_expr(body).should be_nil
     Tartan::Backends::Lean4::SemanticIR.translate_expr(body).should be_nil

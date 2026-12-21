@@ -8,6 +8,19 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- The IR bridge covers `raise`, `rescue`, `loop` and `phi`. `Tartan.Expr` and `Tartan.IR.Expr` gain `raiseException`,
+  `rescue`, `loop` and `phi` constructors with matching `Typed`, `Compiles`, `lower` and `EvalM` rules, and the
+  preservation theorem now walks them. A raise is typed at any type and steps to `bot`, a rescue needs both arms below
+  the result type and steps into the handler when the body yields `bot`, a loop needs a boolean condition with the body
+  type and `nil` below the result type, and a phi names the bindings that merge and lowers to an effect.
+- `SemanticExpr` and `SemanticIR` emit the new terms, accept a phi only when every incoming value is a plain variable
+  read, and keep an assignment whose binding nobody reads as the value it evaluates, so a loop body ending in an
+  assignment encodes. `spec/fixtures/agrees/` gained `rescue_form.rb`, `loop_form.cr` and `phi_form.cr`.
+
 ## [0.2.9] — 2026-12-21
 
 This release teaches the Crystal frontend the constructs TARTAN's own source is written in, so it reads most of its own

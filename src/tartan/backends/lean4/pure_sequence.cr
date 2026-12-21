@@ -38,7 +38,8 @@ module Tartan
           expr.is_a?(IR::Call) || expr.is_a?(IR::EqLiteral) || expr.is_a?(IR::RespondsTo) ||
             expr.is_a?(IR::IvarRead) || expr.is_a?(IR::IvarWrite) ||
             expr.is_a?(IR::GlobalRead) || expr.is_a?(IR::GlobalWrite) ||
-            expr.is_a?(IR::ConstantRead)
+            expr.is_a?(IR::ConstantRead) || expr.is_a?(IR::Phi) ||
+            expr.is_a?(IR::Loop) || expr.is_a?(IR::Rescue)
         end
 
         private def normalize_with(expr : IR::Expr, continuation : IR::Expr?, namer : Namer) : IR::Expr?
@@ -46,6 +47,8 @@ module Tartan
             continuation ? normalize_with(continuation, nil, namer) : expr
           elsif opaque?(expr)
             normalize_opaque(expr, continuation, namer)
+          elsif expr.is_a?(IR::Raise)
+            normalize_raise(expr, namer)
           elsif expr.is_a?(IR::Assign)
             normalize_assign(expr, continuation, namer)
           elsif expr.is_a?(IR::Seq)
@@ -58,6 +61,13 @@ module Tartan
           end
         end
 
+        # A raise never returns, so whatever follows it is unreachable and the
+        # continuation is dropped rather than sequenced.
+        private def normalize_raise(expr : IR::Raise, namer : Namer) : IR::Expr?
+          value = normalize_with(expr.value, nil, namer)
+          value ? IR::Raise.new(value) : nil
+        end
+
         private def normalize_opaque(expr : IR::Expr, continuation : IR::Expr?, namer : Namer) : IR::Expr?
           return expr unless continuation
 
@@ -68,11 +78,14 @@ module Tartan
         end
 
         private def normalize_assign(expr : IR::Assign, continuation : IR::Expr?, namer : Namer) : IR::Expr?
-          return unless continuation
-
           value = normalize_with(expr.value, nil, namer)
+          return unless value
+          # A binding nobody reads is dead, so the assignment keeps only the
+          # value it evaluates.
+          return value unless continuation
+
           body = normalize_with(continuation, nil, namer)
-          return unless value && body
+          return unless body
 
           IR::Seq.new([IR::Assign.new(expr.name, value), body])
         end

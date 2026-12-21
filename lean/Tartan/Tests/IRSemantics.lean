@@ -133,4 +133,76 @@ example : Subtype intValue.ty .intTy ∧ State.WellFormed emptyTyEnv State.empty
       (Subtype.intTy) (by intro Γ hwf; exact hwf))
     (Typed.effect emptyTyEnv "call:Int32#+" .intTy) emptyWellFormed
 
+/-- A raise is typed at any type because it never returns a value, and it
+lowers structurally. -/
+example : Typed emptyTyEnv (.raiseException (.lit .intTy none)) .stringTy :=
+  Typed.raiseException emptyTyEnv (.lit .intTy none) .intTy .stringTy
+    (Typed.lit emptyTyEnv .intTy none)
+
+example : lower (.raiseException (.lit .intTy none)) = .raiseException (.lit .intTy none) := rfl
+
+/-- A rescue types both arms below the node type; the raised branch is below
+every type because a raise is typed `bot`. -/
+private def rescueProgram : Tartan.IR.Expr :=
+  .rescue (.raiseException (.lit .intTy none)) (.lit .stringTy none)
+
+private theorem rescueProgramTyped : Typed emptyTyEnv rescueProgram .stringTy :=
+  Typed.rescue emptyTyEnv _ _ .bot .stringTy .stringTy
+    (Typed.raiseException emptyTyEnv _ .intTy .bot (Typed.lit emptyTyEnv .intTy none))
+    (Typed.lit emptyTyEnv .stringTy none)
+    (Subtype.bot_l .stringTy)
+    (Subtype.stringTy)
+
+/-- A raising body hands control to the handler, and the handler's type is the
+type the rescue preserves. -/
+example :
+    Subtype (Value.mk .stringTy none).ty .stringTy ∧ State.WellFormed emptyTyEnv State.empty :=
+  evalM_preserves_type_ir (Compiles.rescue _ _ _ _ (by
+      exact Compiles.raiseException _ _ (Compiles.lit _ _))
+      (Compiles.lit _ _))
+    (EvalM.rescueException 1 (.raiseException (.lit .intTy none)) (.lit .stringTy none)
+      State.empty (Value.mk .bot none) State.empty (Value.mk .stringTy none) State.empty
+      (EvalM.raiseException 0 (.lit .intTy none) State.empty (Value.mk .intTy none) State.empty
+        (EvalM.lit 0 .intTy none State.empty))
+      rfl
+      (EvalM.lit 1 .stringTy none State.empty))
+    rescueProgramTyped emptyWellFormed
+
+/-- A loop whose condition is false evaluates to `nil`, so a node typed above
+both the body and `nil` is preserved. -/
+private def loopProgram : Tartan.IR.Expr :=
+  .loop (.lit .boolTy (some false)) (.lit .intTy none)
+
+private theorem loopProgramTyped : Typed emptyTyEnv loopProgram .top :=
+  Typed.loop emptyTyEnv _ _ .intTy .top
+    (Typed.lit emptyTyEnv .boolTy (some false))
+    (Typed.lit emptyTyEnv .intTy none)
+    (Subtype.top_r .intTy)
+    (Subtype.top_r .nilTy)
+
+example : lower loopProgram = .loop (.lit .boolTy (some false)) (.lit .intTy none) := rfl
+
+example :
+    Subtype (Value.mk .nilTy none).ty .top ∧ State.WellFormed emptyTyEnv State.empty :=
+  evalM_preserves_type_ir (Compiles.loop _ _ _ _ (Compiles.lit _ _) (Compiles.lit _ _))
+    (EvalM.loopStop 0 (.lit .boolTy (some false)) (.lit .intTy none) State.empty
+      (Value.mk .boolTy (some false)) State.empty
+      (EvalM.lit 0 .boolTy (some false) State.empty) rfl)
+    loopProgramTyped emptyWellFormed
+
+/-- A phi is typed by the common supertype of its incoming bindings and lowers
+to an opaque effect node, because the model does not carry per-predecessor
+environments. -/
+private def phiEnv : TyEnv := TyEnv.extend emptyTyEnv "left" .intTy
+
+example :
+    Typed phiEnv (.phi ["left"] .top) .top :=
+  Typed.phi phiEnv ["left"] .top (by
+    intro name U hmem hΓ
+    simp at hmem
+    subst hmem
+    exact Subtype.top_r U)
+
+example : lower (.phi ["left"] .top) = .effect "phi" .top := rfl
+
 end Tartan.Tests.IRSemantics

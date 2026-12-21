@@ -17,10 +17,10 @@ BRIDGE_CLASS_OUTCOMES : Hash(Tartan::IR::Expr.class, Symbol) = {
   Tartan::IR::GlobalRead   => :hypothesized,
   Tartan::IR::GlobalWrite  => :hypothesized,
   Tartan::IR::ConstantRead => :hypothesized,
-  Tartan::IR::Raise        => :refused,
-  Tartan::IR::Rescue       => :refused,
-  Tartan::IR::Loop         => :refused,
-  Tartan::IR::Phi          => :refused,
+  Tartan::IR::Raise        => :compiled,
+  Tartan::IR::Rescue       => :compiled,
+  Tartan::IR::Loop         => :compiled,
+  Tartan::IR::Phi          => :hypothesized,
 }
 
 private def bridge_list(*exprs : Tartan::IR::Expr) : Array(Tartan::IR::Expr)
@@ -81,7 +81,10 @@ private def bridge_programs : Hash(Tartan::IR::Expr.class, Array(Tartan::IR::Exp
     Tartan::IR::Raise        => bridge_list(Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom"))),
     Tartan::IR::Rescue       => bridge_list(Tartan::IR::Rescue.new(Tartan::IR::Literal.new(1), Tartan::IR::Literal.new(2))),
     Tartan::IR::Loop         => bridge_list(Tartan::IR::Loop.new(Tartan::IR::Literal.new(true), Tartan::IR::Literal.new(1))),
-    Tartan::IR::Phi          => bridge_list(Tartan::IR::Phi.new("result", [Tartan::IR::Literal.new(1), Tartan::IR::Literal.new(2)])),
+    Tartan::IR::Phi          => bridge_list(Tartan::IR::Phi.new("result", [
+      Tartan::IR::Var.new("left", int),
+      Tartan::IR::Var.new("right", int),
+    ])),
   }
 end
 

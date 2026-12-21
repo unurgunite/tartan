@@ -8,11 +8,20 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.Bot
 
 def bot_result : Tartan.Ty :=
   Tartan.Ty.bot
+
+def bot_result_expr : Tartan.Expr :=
+  (Tartan.Expr.raiseException (Tartan.Expr.lit (Tartan.Ty.stringTy) none))
+
+def bot_result_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.raiseException (Tartan.IR.Expr.lit (Tartan.Ty.stringTy) none))
+
+theorem bot_result_agrees : bot_result_expr = Tartan.IR.lower bot_result_ir := rfl
 
 theorem bot_result_sound : Tartan.Subtype (bot_result) (Tartan.Ty.intTy) := by
   exact Tartan.subtype_bot _
