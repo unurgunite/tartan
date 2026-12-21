@@ -46,6 +46,10 @@ require_both "CI parity" "./scripts/check_ci_parity.sh"
 if [[ -f "$root/scripts/check_round_trip.rb" ]]; then
   require_both "round trip" "ruby scripts/check_round_trip.rb"
 fi
+# Same for the CRuby corpus comparison, which needs a built binary and Lean.
+if [[ -f "$root/scripts/check_cruby_corpus.rb" ]]; then
+  require_both "CRuby corpus" "ruby scripts/check_cruby_corpus.rb"
+fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean action" "leanprover/lean-action@v1"

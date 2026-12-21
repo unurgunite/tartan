@@ -922,10 +922,15 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./bin/tartan corpus corpus/ruby
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
+ruby scripts/check_cruby_corpus.rb --check
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+
+`ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
+pinned library corpus, which is fetched into a cache and never committed; [CRUBY-CORPUS.md](CRUBY-CORPUS.md) records
+the categories, the baseline and what the check cannot see.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.

@@ -1,0 +1,6 @@
+# CRuby corpus agreement baseline for scripts/check_cruby_corpus.rb.
+# corpus_tag	v4.0.3
+agreement	15
+disagreement_max	0
+unsupported	188
+unsupported_tolerance	5

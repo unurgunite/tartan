@@ -1,0 +1,356 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Compares TARTAN's proven primitive types with what CRuby actually returns.
+#
+# Runs against a pinned CRuby source tree (fetched into a cache, never committed):
+# a small selection of Ruby files under lib/ is verified with `tartan coverage`,
+# every proven method whose parameters and return type are primitives is called
+# with values generated from those types, and the observed result class is
+# compared with the proven one.
+#
+#   ruby scripts/check_cruby_corpus.rb --fetch            # download the pinned tag
+#   ruby scripts/check_cruby_corpus.rb                    # run on the cached tree
+#   ruby scripts/check_cruby_corpus.rb --check            # compare with the baseline
+#   ruby scripts/check_cruby_corpus.rb --self-test        # expect a caught disagreement
+
+require "json"
+require "open3"
+require "fileutils"
+require "tmpdir"
+
+TAG = "v4.0.3"
+TARTAN_BIN = ENV.fetch("TARTAN_BIN", File.expand_path("../bin/tartan", __dir__))
+CACHE_DIR = ENV.fetch("TARTAN_CRUBY_CACHE", File.join(Dir.home, ".cache", "tartan", "cruby"))
+BASELINE = File.expand_path("cruby_corpus.txt", __dir__)
+
+# A proven type and the class CRuby has to return for it.
+EXPECTED_CLASSES = {
+  "int" => %w[Integer],
+  "float" => %w[Float],
+  "string" => %w[String],
+  "bool" => %w[TrueClass FalseClass],
+  "nil" => %w[NilClass],
+  "symbol" => %w[Symbol],
+}.freeze
+
+# Values handed to a parameter of a primitive type.
+INPUTS = {
+  "int" => [1, 2, -1],
+  "float" => [0.0, 1.5],
+  "string" => ["text", ""],
+  "bool" => [true, false],
+  "nil" => [nil],
+  "symbol" => [:example],
+}.freeze
+
+DRIVER = <<~'RUBY'
+  require "json"
+  relative, owner, name, class_method, args_json, mutate, root = ARGV
+  args = JSON.parse(args_json)
+
+  $LOAD_PATH.unshift(File.join(root, "lib")) unless root.to_s.empty?
+  require relative
+
+  constant = owner.to_s.empty? ? nil : Object.const_get(owner)
+  receiver =
+    if constant.nil?
+      Object.new
+    elsif class_method
+      constant
+    elsif constant.is_a?(Class)
+      constant.new
+    else
+      Class.new { include constant }.new
+    end
+
+  receiver.define_singleton_method(name.to_sym) { |*_args| Object.new } if mutate == "1"
+
+  begin
+    result = receiver.__send__(name.to_sym, *args)
+    puts JSON.generate({ "ok" => true, "class" => result.class.name, "inspect" => result.inspect[0, 80] })
+  rescue StandardError => error
+    puts JSON.generate({ "ok" => false, "error" => error.class.name, "message" => error.message.to_s[0, 80] })
+  end
+RUBY
+
+def tartan(args)
+  stdout, stderr, status = Open3.capture3(TARTAN_BIN, *args)
+  [stdout, stderr, status.exitstatus]
+end
+
+def fetch_corpus(tag)
+  root = File.join(CACHE_DIR, "ruby-#{tag.delete_prefix('v')}")
+  return root if Dir.exist?(File.join(root, "lib"))
+
+  FileUtils.mkdir_p(CACHE_DIR)
+  warn "cruby_corpus: fetching ruby #{tag} into #{root}"
+  Dir.mktmpdir("tartan-cruby-fetch") do |dir|
+    tarball = File.join(dir, "ruby.tar.gz")
+    url = "https://codeload.github.com/ruby/ruby/tar.gz/refs/tags/#{tag}"
+    _, error, status = Open3.capture3("curl", "-fsSL", "-o", tarball, url)
+    raise "cruby_corpus: cannot download #{url}: #{error.strip}" unless status.success?
+
+    _, error, status = Open3.capture3("tar", "-xzf", tarball, "-C", dir)
+    raise "cruby_corpus: cannot unpack #{tarball}: #{error.strip}" unless status.success?
+
+    unpacked = Dir.children(dir).find { |entry| entry.start_with?("ruby-") }
+    raise "cruby_corpus: the archive has no ruby-* directory" unless unpacked
+
+    FileUtils.mv(File.join(dir, unpacked), root)
+  end
+
+  root
+end
+
+def corpus_files(root, limit, max_bytes)
+  Dir.glob(File.join(root, "lib", "**", "*.rb"))
+     .select { |path| File.size(path) <= max_bytes }
+     .sort
+     .first(limit)
+end
+
+def primitive_result(type)
+  type.is_a?(Hash) ? type["kind"] : nil
+end
+
+# The classes CRuby may return for a proven type, or nil when it is not checkable.
+def expected_classes(type)
+  kind = primitive_result(type)
+  return EXPECTED_CLASSES[kind] if EXPECTED_CLASSES.key?(kind)
+  return nil unless kind == "union"
+
+  members = (type["members"] || []).map { |member| EXPECTED_CLASSES[primitive_result(member)] }
+  members.all? ? members.flatten.uniq : nil
+end
+
+def coverage(root, files)
+  stdout, error, = tartan(["coverage", *files, "--format", "json"])
+  start = stdout.index('{"schema_version"')
+  unless start
+    raise "cruby_corpus: coverage produced no JSON: #{error.strip}"
+  end
+
+  JSON.parse(stdout[start..])
+end
+
+def ir_methods(path)
+  stdout, = tartan(["ir", path, "--format", "json"])
+  start = stdout.index('[{')
+  return [] unless start
+
+  JSON.parse(stdout[start..])
+rescue JSON::ParserError
+  []
+end
+
+def inputs_for(type)
+  kind = primitive_result(type)
+  return INPUTS.fetch(kind) if INPUTS.key?(kind)
+  return [] unless kind == "union"
+
+  (type["members"] || []).flat_map { |member| inputs_for(member) }
+end
+
+def input_grid(params)
+  return [[]] if params.empty?
+
+  grids = params.map { |param| inputs_for(param["type"]) }
+  grids.any?(&:empty?) ? [] : grids[0].product(*grids[1..]).first(3)
+end
+
+def argument_inputs(grid)
+  grid.map { |values| values.to_a }
+end
+
+def symbol_for(method)
+  owner = method["owner"].to_s
+  return method["name"] if owner.empty?
+
+  method["class_method"] ? "#{owner}.#{method["name"]}" : "#{owner}##{method["name"]}"
+end
+
+def observe(path, method, args, root, mutate)
+  driver = File.join(Dir.tmpdir, "tartan-cruby-caller.rb")
+  File.write(driver, DRIVER)
+  relative = path.delete_suffix(".rb")
+  command = [
+    "ruby", "--disable-gems", driver, relative, method["owner"].to_s, method["name"].to_s,
+    method["class_method"].to_s, args.to_json, mutate ? "1" : "0", root,
+  ]
+  stdout, error, status = Open3.capture3(*command)
+  return { "ok" => false, "error" => "driver", "message" => error.strip[0, 80] } unless status.success?
+
+  JSON.parse(stdout)
+rescue JSON::ParserError
+  { "ok" => false, "error" => "driver", "message" => "unparseable output" }
+end
+
+def expected?(classes, observation)
+  observation["ok"] && classes.include?(observation["class"])
+end
+
+def candidates(root, files)
+  report = coverage(root, files)
+  proven = report["methods"].select { |entry| entry["verdict"] == "proven" }
+  proven.group_by { |entry| entry["file"] }.flat_map do |file, entries|
+    index = ir_methods(file).to_h { |method| [symbol_for(method), method] }
+    entries.map { |entry| (method = index[entry["symbol"]]) ? [file, method] : nil }.compact
+  end
+end
+
+def check_method(method, file, root, mutate)
+  classes = expected_classes(method["return_type"])
+  return [:unsupported, "return type is not primitive"] unless classes
+
+  params = method["params"] || []
+  return [:unsupported, "a parameter is not primitive"] unless params.all? { |param| expected_classes(param["type"]) }
+
+  grid = input_grid(params)
+  return [:unsupported, "no inputs for the parameter types"] if grid.empty?
+
+  observations = grid.map { |values| observe(file, method, argument_inputs(values), root, mutate) }
+  if observations.all? { |observation| observation["ok"] == false && observation["error"] == "driver" }
+    return [:unsupported, "the corpus file does not load: #{observations.first["message"]}"]
+  end
+
+  wrong = observations.find { |observation| observation["ok"] && !expected?(classes, observation) }
+  if wrong
+    detail = "claimed #{classes.join(' or ')}, returned #{wrong['class']} (#{wrong['inspect']})"
+    return [:disagreement, detail]
+  end
+
+  returned = observations.count { |observation| observation["ok"] }
+  return [:unsupported, "every call raised"] if returned.zero?
+
+  [:agreement, "#{classes.join(' or ')} over #{returned} returning inputs"]
+end
+
+def run(files, root, mutate)
+  results = { agreement: [], disagreement: [], unsupported: [] }
+  candidates(root, files).each do |file, method|
+    category, detail = check_method(method, file, root, mutate)
+    results[category] << "#{symbol_for(method)} (#{detail})"
+  end
+  results
+end
+
+def read_baseline
+  return {} unless File.exist?(BASELINE)
+
+  File.readlines(BASELINE, chomp: true).each_with_object({}) do |line, rows|
+    next if line.empty? || line.start_with?("#")
+
+    name, value = line.split("\t")
+    rows[name] = value.to_i if name && value
+  end
+end
+
+def write_baseline(results)
+  lines = [
+    "# CRuby corpus agreement baseline for scripts/check_cruby_corpus.rb.",
+    "# corpus_tag\t#{TAG}",
+    "agreement\t#{results[:agreement].size}",
+    "disagreement_max\t0",
+    "unsupported\t#{results[:unsupported].size}",
+    "unsupported_tolerance\t5",
+  ]
+  File.write(BASELINE, lines.join("\n") + "\n")
+  BASELINE
+end
+
+def compare(results)
+  baseline = read_baseline
+  return ["cruby_corpus: no baseline at #{BASELINE}; run --write-baseline"] if baseline.empty?
+
+  problems = []
+  if baseline.key?("agreement") && results[:agreement].size < baseline["agreement"]
+    problems << "agreement fell from #{baseline["agreement"]} to #{results[:agreement].size}"
+  end
+  # A lib file loads only when its optional gems are present, so the unsupported
+  # count gets a small tolerance rather than a fixed ceiling.
+  tolerance = baseline.fetch("unsupported_tolerance", 5)
+  if baseline.key?("unsupported") && results[:unsupported].size > baseline["unsupported"] + tolerance
+    problems << "unsupported rose from #{baseline["unsupported"]} to #{results[:unsupported].size}"
+  end
+  allowed = baseline.fetch("disagreement_max", 0)
+  problems << "#{results[:disagreement].size} disagreements, at most #{allowed} allowed" if results[:disagreement].size > allowed
+  problems
+end
+
+def main(argv)
+  options = { limit: 120, max_bytes: 12000, json: false, check: false, self_test: false, fetch: false, mutate: false, write: false }
+  root = nil
+  argv = argv.dup
+  until argv.empty?
+    flag = argv.shift
+    case flag
+    when "--fetch" then options[:fetch] = true
+    when "--json" then options[:json] = true
+    when "--check" then options[:check] = true
+    when "--write-baseline" then options[:write] = true
+    when "--self-test" then options[:self_test] = true
+    when "--mutate" then options[:mutate] = true
+    when "--limit" then options[:limit] = Integer(argv.shift.to_s, exception: false) || 120
+    when "--max-bytes" then options[:max_bytes] = Integer(argv.shift.to_s, exception: false) || 12000
+    when "--corpus" then root = argv.shift
+    when "-h", "--help"
+      puts "usage: check_cruby_corpus.rb [--fetch] [--corpus DIR] [--limit N] [--max-bytes N] [--check] " \
+           "[--write-baseline] [--self-test] [--json]"
+      return 0
+    else
+      warn "cruby_corpus: unknown option #{flag}"
+      return 2
+    end
+  end
+
+  unless File.executable?(TARTAN_BIN)
+    warn "cruby_corpus: tartan binary not found at #{TARTAN_BIN}"
+    return 2
+  end
+
+  root ||= options[:fetch] ? fetch_corpus(TAG) : File.join(CACHE_DIR, "ruby-#{TAG.delete_prefix('v')}")
+  unless Dir.exist?(File.join(root, "lib"))
+    warn "cruby_corpus: no CRuby tree at #{root}; pass --fetch to download #{TAG}"
+    return 2
+  end
+
+  files = corpus_files(root, options[:limit], options[:max_bytes])
+  results = run(files, root, options[:mutate] || options[:self_test])
+
+  if options[:self_test]
+    if results[:disagreement].empty?
+      warn "cruby_corpus self-test: the harness did not catch the injected mutation"
+      return 1
+    end
+
+    puts "cruby_corpus self-test: disagreement caught (#{results[:disagreement].first})"
+    return 0
+  end
+
+  if options[:write]
+    puts "cruby_corpus: wrote #{write_baseline(results)}"
+    return 0
+  end
+
+  if options[:json]
+    puts JSON.pretty_generate(
+      tag: TAG, files: files.size, agreement: results[:agreement].size,
+      disagreement: results[:disagreement].size, unsupported: results[:unsupported].size,
+      disagreements: results[:disagreement], unsupported_methods: results[:unsupported].first(20)
+    )
+  else
+    puts "cruby_corpus: tag=#{TAG} files=#{files.size} agreement=#{results[:agreement].size} " \
+         "disagreement=#{results[:disagreement].size} unsupported=#{results[:unsupported].size}"
+    results[:disagreement].each { |line| puts "  disagreement: #{line}" }
+  end
+
+  return 1 unless results[:disagreement].empty?
+  return 0 unless options[:check]
+
+  problems = compare(results)
+  problems.each { |problem| warn "cruby_corpus: #{problem}" }
+  problems.empty? ? 0 : 1
+end
+
+exit(main(ARGV))
