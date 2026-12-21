@@ -239,21 +239,29 @@ stays well formed. The Crystal backend lowers methods in that fragment to both `
 `Tartan.IR.Expr` terms (`SemanticIR`) and emits `<method>_expr`, `<method>_ir`, and
 `theorem <method>_agrees : <method>_expr = Tartan.IR.lower <method>_ir := rfl`, so the kernel checks the two encoders
 against the reference lowering. Certificate manifests carry the `typing_contract` judgment and `Certificate::Checker`
-rejects unknown judgment names. The bridge covers literals, variables, assignment sequences, boolean `ite`, returns
-and early returns normalized into branches with `ret` arms: calls, exceptions, loops, ivars, globals, phis, rescue,
-records and non-boolean branches remain hypotheses or cutoffs under ADR 0002, assignment is typed as a fresh binding,
-and the source-to-IR translation stays inside the trusted base described above. The early-return rewrite is a
+rejects unknown judgment names. The bridge covers literals, variables, assignment sequences with fresh bindings and
+same-type rebinding, boolean `ite`, narrowing branches, opaque effect nodes and returns, including early returns
+normalized into branches with `ret` arms. A narrowing branch over a variable (`is_a` with a test type, `is_nil` with
+`nil`) lowers to `Tartan.Expr.narrow`/`Tartan.IR.Expr.narrow`, which narrows the subject in the then arm. A call, ivar
+or global read and write, constant read, literal equality test or `respond_to?` lowers to an opaque `effect` node
+tagged with its origin, whose result type and state preservation are hypotheses rather than claims, and an opaque node
+in statement position is bound to a generated `#seq` local so the surrounding sequence keeps its shape. Raise, rescue,
+loops, phis, records, non-boolean truthy branches, narrower branches whose subject is not a variable and effect nodes
+with a non-atomic operand remain cutoffs under ADR 0002, and the source-to-IR translation stays inside the trusted
+base described above. The early-return rewrite is a
 Crystal-side normalization inside the encoders, checked for encoder agreement but not proved as a source-to-IR
 translation step. The decision and its limits are recorded in [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) and in
 [lean/SEMANTICS.md](lean/SEMANTICS.md).
 
 `spec/fixtures/agrees/` holds small synthetic Ruby and Crystal sources for the source-level shapes the bridge covers:
 an assignment sequence (`let_form.rb`), an explicit return (`return_form.rb`), a boolean branch (`ite_form.cr`), a
-variable (`var_form.cr`), and early-return and nested early-return methods (`early_return.cr`,
-`nested_early_return.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates them through the real
+variable (`var_form.cr`), early-return and nested early-return methods (`early_return.cr`,
+`nested_early_return.cr`), a narrowing branch (`narrow_form.rb`) and an assignment fed by a call (`effect_form.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates them through the real
 frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is available.
-`ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement theorem and
-re-checks each certificate with `tartan cert --check`; the coverage CI job runs it over `src` and the fixtures.
+`ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement theorem,
+splits them into `compiled` and `hypothesized` outcomes and re-checks each certificate with `tartan cert --check`; the
+coverage CI job runs it over `src` and the fixtures. `spec/tartan/backends/lean4/bridge_conformance_spec.cr` records one
+outcome for every `Tartan::IR::Expr` subclass, so an IR node added without a bridge decision fails the suite.
 
 ## Requirements
 
@@ -689,6 +697,12 @@ the signature says `String` is a refutation instead of a tautology. `--declarati
 `tartan verify` and `tartan coverage`. Reports include a `declarations` object when a document is supplied: an `unused`
 count for the whole document, plus `missing` and `declined` symbol lists for this file.
 
+The type language those documents are written in has its own Lean model (`lean/Tartan/Decl.lean`): `meaning_sound`
+proves that a type accepted by a declaration is below the declaration's translation into `Tartan.Ty`, and union order
+or nesting does not change the accepted set. The text that renders and parses that language is not extracted from the
+model, so it is checked by examples and stays in the trusted base; [ADR 0013](docs/adr/0013-declaration-type-language.md)
+records both halves.
+
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
 - Modules and classes, walked for method definitions; `def self.foo` keeps the class-method flag.
@@ -908,10 +922,15 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./bin/tartan corpus corpus/ruby
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
+ruby scripts/check_cruby_corpus.rb --check
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+
+`ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
+pinned library corpus, which is fetched into a cache and never committed; [CRUBY-CORPUS.md](CRUBY-CORPUS.md) records
+the categories, the baseline and what the check cannot see.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.

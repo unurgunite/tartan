@@ -10,6 +10,7 @@ import Tartan.Tests.Generated
 import Tartan.Tests.YjitFixtures
 import Tartan.Tests.ZjitFixtures
 import Tartan.Tests.IRSemantics
+import Tartan.Tests.DeclSemantics
 import Tartan.Tactics
 
 open Tartan

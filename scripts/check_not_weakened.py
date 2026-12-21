@@ -44,6 +44,7 @@ REQUIRED_ROOT_DOCS = (
     "FIDELITY.md",
     "ZJIT.md",
     "YJIT.md",
+    "CRUBY-CORPUS.md",
 )
 
 

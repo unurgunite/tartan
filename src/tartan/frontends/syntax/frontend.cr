@@ -306,7 +306,9 @@ module Tartan
         ) : Tuple(Hash(String, IR::Type), Set(String))
           writes = Hash(String, Array(Node)).new
           collect_constants(tree, writes)
-          single = Hash(String, Node).new
+          # `Hash.new` takes its capacity as a keyword, which CAT-038 does not see.
+          # catalyst:disable CAT-038
+          single = Hash(String, Node).new(initial_capacity: writes.size)
           writes.each { |name, values| single[name] = values.first if values.size == 1 }
           resolve_constants(single, table, file, contracts, provider)
         end
@@ -360,8 +362,10 @@ module Tartan
         private def alias_maps(tree : Node) : Tuple(Hash(String, String), Hash(String, String))
           found = [] of Tuple(AliasNode, String?)
           collect_aliases(tree, found)
-          methods = Hash(String, String).new
-          globals = Hash(String, String).new
+          # catalyst:disable CAT-038
+          methods = Hash(String, String).new(initial_capacity: found.size)
+          # catalyst:disable CAT-038
+          globals = Hash(String, String).new(initial_capacity: found.size)
           found.each do |node, owner|
             if node.global?
               globals[node.name] = node.target
@@ -458,26 +462,6 @@ module Tartan
           when String            then value
           when IR::SymbolLiteral then value.name
           when Symbol            then value.to_s
-          end
-        end
-
-        private def file_owners(tree : Node) : Set(String)
-          owners = Set(String).new
-          collect_classes(tree, owners)
-          owners
-        end
-
-        # Every class or module the file opens, nested names qualified.
-        private def collect_classes(node : Node?, owners : Set(String), owner : String? = nil) : Nil
-          case node
-          when Nil, DefNode
-            nil
-          when ModuleNode, ClassNode
-            name = qualify(owner, node.name)
-            owners << name
-            collect_classes(node.body, owners, name)
-          when SeqNode
-            node.nodes.each { |child| collect_classes(child, owners, owner) }
           end
         end
 

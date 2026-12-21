@@ -113,6 +113,33 @@ describe Tartan::Contracts::Converter do
     result.document.should contain("\"methods\":[]")
   end
 
+  it "renders the supported fragment back into text the loader accepts" do
+    types = [
+      Tartan::IR::Type::Bot.new,
+      Tartan::IR::Type::Top.new,
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::BoolTy.new,
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::FloatTy.new,
+      Tartan::IR::Type::StringTy.new,
+      Tartan::IR::Type::SymbolTy.new,
+      Tartan::IR::Type::SelfTy.new,
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]),
+      Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::IntTy.new]),
+      Tartan::IR::Type::Nominal.new("Hash", [Tartan::IR::Type::SymbolTy.new, Tartan::IR::Type::IntTy.new]),
+      Tartan::IR::Type::Tuple.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::StringTy.new]),
+      Tartan::IR::Type::Nominal.new("Array", [
+        Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]),
+      ]),
+    ]
+
+    types.each do |type|
+      text = Tartan::Contracts::Converter::TypeText.render(type)
+      parsed = Tartan::Contracts::TypeParser.parse(text)
+      parsed.normalize.to_lean.should eq(type.normalize.to_lean)
+    end
+  end
+
   it "writes the document and diagnostics through the CLI" do
     output = IO::Memory.new
     error = IO::Memory.new

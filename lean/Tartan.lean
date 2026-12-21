@@ -9,5 +9,6 @@ import Tartan.Hypotheses
 import Tartan.LowTypes
 import Tartan.Refinement
 import Tartan.CRuby
+import Tartan.Decl
 import Tartan.ZJIT
 import Tartan.YJIT

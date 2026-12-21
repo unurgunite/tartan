@@ -10,5 +10,5 @@ shards:
 
   catalyst:
     git: https://github.com/unurgunite/catalyst.git
-    version: 0.9.3
+    version: 0.16.0
 

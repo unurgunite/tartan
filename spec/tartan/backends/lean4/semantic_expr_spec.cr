@@ -67,7 +67,63 @@ describe Tartan::Backends::Lean4::SemanticExpr do
     )
   end
 
-  it "refuses branches and calls outside the pure fragment" do
+  it "translates a narrowing branch into a narrow node" do
+    is_a_branch = Tartan::IR::Branch.new(
+      Tartan::IR::Predicate::IsA,
+      Tartan::IR::Var.new("x", Tartan::IR::Type::Top.new),
+      Tartan::IR::Literal.new("yes"),
+      Tartan::IR::Literal.new("no"),
+      Tartan::IR::Type::StringTy.new,
+    )
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(is_a_branch).should eq(
+      "(Tartan.Expr.narrow Tartan.NarrowKind.isA (Tartan.Expr.var \"x\") (Tartan.Ty.stringTy) " +
+      "(Tartan.Expr.lit (Tartan.Ty.stringTy) none) (Tartan.Expr.lit (Tartan.Ty.stringTy) none))"
+    )
+
+    nilable = Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ])
+    is_nil_branch = Tartan::IR::Branch.new(
+      Tartan::IR::Predicate::IsNil,
+      Tartan::IR::Var.new("x", nilable),
+      Tartan::IR::Literal.new("nil"),
+      Tartan::IR::Literal.new("value"),
+    )
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(is_nil_branch).should eq(
+      "(Tartan.Expr.narrow Tartan.NarrowKind.isNil (Tartan.Expr.var \"x\") (Tartan.Ty.nilTy) " +
+      "(Tartan.Expr.lit (Tartan.Ty.stringTy) none) (Tartan.Expr.lit (Tartan.Ty.stringTy) none))"
+    )
+  end
+
+  it "translates opaque calls, reads and writes into effect nodes" do
+    call = Tartan::IR::Call.new("Int32#+", [Tartan::IR::Literal.new(1)], semantic_int_type)
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(call).should eq(
+      "(Tartan.Expr.effect \"call:Int32#+\" (Tartan.Ty.intTy))"
+    )
+
+    ivar = Tartan::IR::IvarRead.new("@count", semantic_int_type)
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(ivar).should eq(
+      "(Tartan.Expr.effect \"ivar:@count\" (Tartan.Ty.intTy))"
+    )
+
+    write = Tartan::IR::GlobalWrite.new("$total", Tartan::IR::Literal.new(1))
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(write).should eq(
+      "(Tartan.Expr.effect \"global-write:$total\" (Tartan.Ty.intTy))"
+    )
+  end
+
+  it "binds an opaque node in statement position to a generated local" do
+    call = Tartan::IR::Call.new("Int32#+", [Tartan::IR::Literal.new(1)], semantic_int_type)
+    body = Tartan::IR::Seq.new([call, Tartan::IR::Literal.new(2)])
+
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(body).should eq(
+      "(Tartan.Expr.letE \"#seq0\" (Tartan.Expr.effect \"call:Int32#+\" (Tartan.Ty.intTy)) " +
+      "(Tartan.Expr.lit (Tartan.Ty.intTy) none))"
+    )
+  end
+
+  it "refuses nodes outside the bridge" do
     non_bool_branch = Tartan::IR::Branch.new(
       Tartan::IR::Predicate::Truthy,
       Tartan::IR::Var.new("flag", Tartan::IR::Type::Top.new),
@@ -76,20 +132,27 @@ describe Tartan::Backends::Lean4::SemanticExpr do
     )
     Tartan::Backends::Lean4::SemanticExpr.translate_expr(non_bool_branch).should be_nil
 
-    is_a_branch = Tartan::IR::Branch.new(
+    narrowed_call = Tartan::IR::Branch.new(
       Tartan::IR::Predicate::IsA,
-      Tartan::IR::Var.new("x", Tartan::IR::Type::Top.new),
+      Tartan::IR::Call.new("Object#value", [] of Tartan::IR::Expr, Tartan::IR::Type::Top.new),
       Tartan::IR::Literal.new("yes"),
       Tartan::IR::Literal.new("no"),
       Tartan::IR::Type::StringTy.new,
     )
-    Tartan::Backends::Lean4::SemanticExpr.translate_expr(is_a_branch).should be_nil
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(narrowed_call).should be_nil
 
-    call = Tartan::IR::Call.new("Int32#+", [Tartan::IR::Literal.new(1)], semantic_int_type)
-    Tartan::Backends::Lean4::SemanticExpr.translate_expr(call).should be_nil
+    nested_call = Tartan::IR::Call.new(
+      "Int32#+",
+      [Tartan::IR::Call.new("Int32#-", [Tartan::IR::Literal.new(1)], semantic_int_type)],
+      semantic_int_type,
+    )
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(nested_call).should be_nil
 
     raise_expr = Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom"))
     Tartan::Backends::Lean4::SemanticExpr.translate_expr(raise_expr).should be_nil
+
+    loop = Tartan::IR::Loop.new(Tartan::IR::Literal.new(true), Tartan::IR::Literal.new(1))
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(loop).should be_nil
   end
 
   it "emits a semantic expression definition for a pure method" do

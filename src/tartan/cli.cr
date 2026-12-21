@@ -421,15 +421,6 @@ module Tartan
       end
     end
 
-    private def self.audit_command(
-      command : String,
-      args : Array(String),
-      output : IO,
-      error : IO,
-    ) : Int32
-      command == "c-audit" ? c_audit(args, output, error) : zjit_audit(args, output, error)
-    end
-
     private def self.ir(args : Array(String), output : IO, error : IO, input : IO) : Int32
       options = IrOptions.new
       index = 0

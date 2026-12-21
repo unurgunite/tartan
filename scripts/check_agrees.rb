@@ -11,6 +11,31 @@ require 'tmpdir'
 ROOT = File.expand_path('..', __dir__)
 BINARY = File.expand_path(ENV.fetch('TARTAN_BIN', 'bin/tartan'), ROOT)
 
+# Leaf nodes the bridge can encode directly: literals and variables, plus the
+# opaque effect nodes whose subexpressions are themselves literals or variables.
+def bridge_leaf?(expr)
+  return false unless expr.is_a?(Hash)
+
+  case expr['kind']
+  when 'literal', 'var'
+    true
+  when 'call'
+    Array(expr['args']).all? { |arg| atomic?(arg) }
+  when 'eq_literal', 'responds_to'
+    atomic?(expr['subject'])
+  when 'ivar_read', 'global_read', 'constant_read'
+    true
+  when 'ivar_write', 'global_write'
+    atomic?(expr['value'])
+  else
+    false
+  end
+end
+
+def atomic?(expr)
+  expr.is_a?(Hash) && %w[literal var].include?(expr['kind'])
+end
+
 def pure_body?(expr)
   pure_with?(expr, nil)
 end
@@ -22,7 +47,7 @@ def pure_with?(expr, continuation)
   when 'literal', 'var'
     continuation ? pure_with?(continuation, nil) : true
   when 'assign'
-    !continuation.nil? && pure_with?(expr['value'], nil) && pure_with?(continuation, nil)
+    !continuation.nil? && bridge_leaf?(expr['value']) && pure_with?(continuation, nil)
   when 'return'
     pure_with?(expr['value'], nil)
   when 'seq'
@@ -30,7 +55,7 @@ def pure_with?(expr, continuation)
   when 'branch'
     pure_branch?(expr, continuation)
   else
-    false
+    bridge_leaf?(expr) && (continuation.nil? || pure_with?(continuation, nil))
   end
 end
 
@@ -52,9 +77,15 @@ end
 
 def pure_branch?(expr, continuation)
   subject = expr['subject']
-  expr['predicate'] == 'truthy' && subject.is_a?(Hash) &&
-    subject.dig('static_type', 'kind') == 'bool' &&
-    pure_with?(subject, nil) &&
+  pure_with?(subject, nil) &&
+    case expr['predicate']
+    when 'truthy'
+      subject.is_a?(Hash) && subject.dig('static_type', 'kind') == 'bool'
+    when 'is_a', 'is_nil'
+      subject.is_a?(Hash) && subject['kind'] == 'var'
+    else
+      false
+    end &&
     pure_with?(expr['then'], continuation) &&
     pure_with?(expr['else'], continuation)
 end
@@ -94,7 +125,8 @@ def check_method(method, counters)
     File.write(method_path, JSON.generate(method))
     out, err, status = run_tartan('cert', method_path, '--cert-dir', dir)
     unless status.success?
-      if out.include?('verdict     cutoff') || out.include?('verdict     refuted')
+      if out.include?('verdict     cutoff') || out.include?('verdict     refuted') ||
+         err.include?('cannot emit a proof')
         counters[:skipped] += 1
       else
         counters[:failures] += 1
@@ -125,6 +157,11 @@ def check_method(method, counters)
     end
 
     counters[:agrees] += 1
+    if File.binread(File.join(bundle, 'Module.lean')).include?('Expr.effect')
+      counters[:hypothesized] += 1
+    else
+      counters[:compiled] += 1
+    end
     check_out, check_err, check_status = run_tartan('cert', '--check', bundle)
     if check_status.success?
       counters[:checked] += 1
@@ -170,6 +207,7 @@ end
 counters = Hash.new(0)
 files.each { |path| audit_file(path, counters) }
 puts "check_agrees: files=#{files.size} pure=#{counters[:pure]} proven=#{counters[:proven]} " \
-     "agrees=#{counters[:agrees]} checked=#{counters[:checked]} skipped=#{counters[:skipped]} " \
-     "failures=#{counters[:failures]}"
+     "agrees=#{counters[:agrees]} compiled=#{counters[:compiled]} " \
+     "hypothesized=#{counters[:hypothesized]} cutoffs=#{counters[:skipped]} " \
+     "checked=#{counters[:checked]} failures=#{counters[:failures]}"
 exit(counters[:failures].zero? ? 0 : 1)

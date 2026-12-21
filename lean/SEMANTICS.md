@@ -76,11 +76,21 @@ the `Tartan.IR.Expr` terms; the emitter writes `<method>_expr`, `<method>_ir`, a
 `<method>_agrees : <method>_expr = Tartan.IR.lower <method>_ir := rfl`, so the kernel checks that the two encoders agree
 with the reference lowering. Present statement-position branches distribute their continuation into both arms before
 encoding, so early returns become an `ite` with a `ret` arm and nested early returns are rewritten the same way; that
-rewrite is a trusted Crystal-side encoder step (`PureSequence`), not a theorem about the raw IR. The fragment does not
-cover calls, exceptions, loops, ivars, globals, phis, rescue, records or non-boolean branches; those remain hypotheses
-or cutoffs, and the source-to-IR translation itself stays in the trusted base. Assignments are typed as fresh bindings
-(`Γ name = none`), so rebinding an existing local is outside the fragment. See
-[ADR 0012](../docs/adr/0012-ir-evalm-soundness.md).
+rewrite is a trusted Crystal-side encoder step (`PureSequence`), not a theorem about the raw IR.
+
+A narrowing branch over a variable lowers to `Tartan.Expr.narrow` and `Tartan.IR.Expr.narrow`: `Typed.narrowVar`
+requires the subject's declared type to admit the test type, types the then arm under the narrowed environment
+`TyEnv.extend Γ name testTy` and the else arm under `Γ`, and `EvalM.narrow` steps to either arm according to
+`NarrowMatch`. Assignment sequences are typed both as a fresh binding (`Typed.assignSeq`, `Γ name = none`) and as a
+same-type rebinding of an existing local (`Typed.assignSeqSame`), the latter justified by `TyEnv.extend_same`. Opaque
+effect nodes lower to `Tartan.Expr.effect`/`Tartan.IR.Expr.effect`, whose `HasType.effect` and `EvalM.effect`
+constructors carry the recorded result type and a state-preservation premise, so a call, read, write or literal
+comparison is a named hypothesis rather than a claim; the encoders tag each node with its origin (`call:<callee>`,
+`ivar:<name>`, `global-write:<name>`, `const:<name>`, `eq-literal`, `responds-to:<method>`) and require every operand to
+be a literal or a variable, binding a statement-position effect to a generated `#seq` local. The fragment does not
+cover raise, rescue, loops, phis, records, non-boolean truthy branches, narrowing over a non-variable subject or effect
+nodes with compound operands; those remain cutoffs, and the source-to-IR translation itself stays in the trusted base.
+See [ADR 0012](../docs/adr/0012-ir-evalm-soundness.md).
 
 ## Limits
 
