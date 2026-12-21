@@ -20,8 +20,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0010](0010-zjit-hir-type-soundness.md)              | ZJIT HIR parser and straight-line type-soundness slice                     | Accepted | M7        |
 | [0011](0011-yjit-abstract-types-and-guards.md)       | YJIT abstract types, guards and block-version preservation slice           | Accepted | M7        |
 | [0012](0012-ir-evalm-soundness.md)                   | Typed IR bridge to EvalM                                                    | Accepted | M5        |
+| [0013](0013-declaration-type-language.md)            | Declaration type language as a Lean model                                   | Accepted | M3        |
 
-## Why these twelve
+## Why these thirteen
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -46,3 +47,6 @@ of things are true, and each of these ADRs pins one of them down:
   preservation slice keeps the same machine-to-source refinement relation (0011).
 - the canonical IR gets a typed statement and a checked lowering into the pure `EvalM` semantics, so a
   `typing_contract` certificate names the fragment it actually proves and leaves the rest explicit (0012).
+- the type language a declaration is written in gets a meaning the kernel's own subtyping order agrees with,
+  so a declared goal is traceable to `Subtype` rather than to whatever the loader parsed, and a conversion that
+  would change the accepted set has a proved counterexample against it (0013).

@@ -20,6 +20,9 @@ with a `Top` goal as a cutoff rather than a proof.
   every `Tartan::IR::Expr` subclass, so a new IR node without a bridge decision fails the suite, and
   `scripts/check_agrees.rb` reports the three outcomes separately.
 - `spec/fixtures/agrees/narrow_form.rb` and `effect_form.cr` pin the narrowing and effect shapes at source level.
+- `lean/Tartan/Decl.lean` gives the declaration type language a Lean model: a `Meaning` relation over kernel types,
+  `meaning_sound` connecting acceptance to `Subtype` of the translated type, union order and flattening lemmas, and a
+  negative example where dropping `nil` from a generic argument changes the accepted set.
 
 ## [0.2.7] — 2026-12-21
 

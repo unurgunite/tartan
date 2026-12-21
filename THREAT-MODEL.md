@@ -17,6 +17,11 @@ This note states what it trusts, what it limits, and what remains out of scope.
   a theorem while Lean still accepts it, so source-to-IR fidelity is assumed rather than proved.
   [FIDELITY.md](FIDELITY.md) describes the structural test harness that catches dropped branches, widened types and
   dropped calls on the corpus and on targeted cases, and the human review that remains necessary for new constructs.
+- **The declaration type reader and writer** (`Contracts::TypeParser` and `Contracts::Converter::TypeText`) are
+  trusted. `Tartan.Decl` gives the type language a proved meaning and `meaning_sound` ties acceptance to `Subtype`, but
+  neither side is extracted from that model, so a parser or renderer defect can still change the goal a document sets.
+  The round trip is checked by examples and the boundary is recorded in
+  [ADR 0013](docs/adr/0013-declaration-type-language.md).
 - **The daemon socket** is a local unix socket with mode `0600`. Any process running as the same user can send requests;
   the daemon is not a privilege boundary between local accounts.
 
