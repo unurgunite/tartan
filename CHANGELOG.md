@@ -14,6 +14,10 @@ with a `Top` goal as a cutoff rather than a proof.
 
 - The Crystal frontend reads `unless`, `case`/`when`, `&&`/`||`, `while`/`until` and `begin`/`rescue`. A `rescue`
   variable is now recorded on the IR node instead of being typed and then dropped, so both frontends keep it.
+- `scripts/check_self_coverage.sh` keeps `tartan coverage src` above the floor recorded in
+  `scripts/self_coverage.txt`, so a release that reads less of TARTAN's own source fails instead of quietly lowering
+  the number in the release notes. CI runs it in the coverage job. A macro stays a `metaprogramming` cutoff, now pinned
+  by a spec: TARTAN does not expand macros, because expansion needs the compiler's semantic stage.
 
 ## [0.2.8] — 2026-12-21
 

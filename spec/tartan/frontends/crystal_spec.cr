@@ -209,4 +209,11 @@ describe Tartan::Frontends::Crystal::Frontend do
     result.methods.map(&.name).should eq(["hidden", "public"])
     result.methods.last.return_type.should eq(int_type)
   end
+
+  it "cuts off a macro with its reason rather than widening it" do
+    result = translate_source("def generated : Int32\n  {{ 1 + 2 }}\nend")
+    result.methods.should be_empty
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::Metaprogramming)
+    result.cutoffs.first.message.should match(/Crystal::MacroExpression/)
+  end
 end

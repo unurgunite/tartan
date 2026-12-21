@@ -928,11 +928,17 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./bin/tartan corpus corpus/ruby
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
+./scripts/check_self_coverage.sh
 ruby scripts/check_cruby_corpus.rb --check
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+
+`./scripts/check_self_coverage.sh` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
+proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
+source is the largest Crystal program the frontend meets, and every release that reads more of it raises the floor with
+`--write-baseline`. It is a floor rather than a target: a release does not have to move it.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed; [CRUBY-CORPUS.md](CRUBY-CORPUS.md) records
