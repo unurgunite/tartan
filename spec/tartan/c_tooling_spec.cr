@@ -42,4 +42,37 @@ describe "scripts/c_tooling.sh" do
     code.should eq(2)
     error.should contain("unknown option --nope")
   end
+
+  it "needs a Ruby with parseable headers for --self-test under --strict" do
+    env = C_TOOLING_MISSING.merge({"HOME" => "/nonexistent", "PATH" => "/usr/bin:/bin"})
+    code, _, error = c_tooling_run(["--strict", "--self-test"], env)
+    code.should eq(2)
+    error.should contain("self-test needs a Ruby")
+  end
+end
+
+describe "scripts/c_sanitizers.sh" do
+  it "catches the unguarded read that the audit reports" do
+    unless Process.find_executable("clang")
+      pending!("clang is not on PATH")
+    end
+    output = IO::Memory.new
+    error = IO::Memory.new
+    status = Process.run("./scripts/c_sanitizers.sh", output: output, error: error)
+    status.exit_code.should eq(0)
+    output.to_s.should contain("guarded run clean, unguarded read caught")
+  end
+
+  it "reports a missing compiler" do
+    output = IO::Memory.new
+    error = IO::Memory.new
+    status = Process.run(
+      "./scripts/c_sanitizers.sh",
+      output: output,
+      error: error,
+      env: {"TARTAN_CLANG" => "/nonexistent/clang", "PATH" => "/usr/bin:/bin"},
+    )
+    status.exit_code.should eq(2)
+    error.to_s.should contain("is not installed")
+  end
 end

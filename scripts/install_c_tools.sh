@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Installs the pinned C analysis tools into .cache/c-tools and writes
+# .cache/c-tools/env.sh, which scripts/c_tooling.sh sources when it exists.
+# Versions live in .c-tooling-versions so CI and a laptop run the same ones.
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+prefix="$root/.cache/c-tools"
+versions="$root/.c-tooling-versions"
+
+read_version() {
+  sed -n "s/^$1=//p" "$versions" | head -n 1
+}
+
+clang_format_version="$(read_version clang_format)"
+clang_tidy_version="$(read_version clang_tidy)"
+cppcheck_version="$(read_version cppcheck)"
+for value in "$clang_format_version" "$clang_tidy_version" "$cppcheck_version"; do
+  if [ -z "$value" ]; then
+    echo "install_c_tools.sh: .c-tooling-versions is missing a version" >&2
+    exit 2
+  fi
+done
+
+mkdir -p "$prefix"
+
+venv="$prefix/venv"
+if [ ! -x "$venv/bin/clang-format" ]; then
+  python3 -m venv "$venv"
+fi
+"$venv/bin/pip" install --quiet --disable-pip-version-check \
+  "clang-format==$clang_format_version" "clang-tidy==$clang_tidy_version"
+
+cppcheck_bin="$prefix/cppcheck/bin/cppcheck"
+installed_cppcheck() {
+  if [ -x "$cppcheck_bin" ]; then
+    # A copied binary reads its checks from cfg next to it; without that it refuses to run.
+    if [ -L "$cppcheck_bin" ] || [ -d "$prefix/cppcheck/bin/cfg" ]; then
+      "$cppcheck_bin" --version 2>/dev/null | sed -n 's/^Cppcheck //p'
+    fi
+  fi
+}
+
+if [ "$(installed_cppcheck)" != "$cppcheck_version" ]; then
+  if command -v cppcheck >/dev/null 2>&1 &&
+    [ "$(cppcheck --version 2>/dev/null | sed -n 's/^Cppcheck //p')" = "$cppcheck_version" ]; then
+    # A developer who already has the pinned release gets a link, not a build.
+    mkdir -p "$prefix/cppcheck/bin"
+    ln -sf "$(command -v cppcheck)" "$cppcheck_bin"
+  else
+    source_dir="$prefix/src/cppcheck-$cppcheck_version"
+    if [ ! -d "$source_dir" ]; then
+      mkdir -p "$prefix/src"
+      curl -fsSL -o "$prefix/src/cppcheck.tgz" \
+        "https://github.com/danmar/cppcheck/archive/refs/tags/$cppcheck_version.tar.gz"
+      tar xzf "$prefix/src/cppcheck.tgz" -C "$prefix/src"
+    fi
+    make -C "$source_dir" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" \
+      MATCHCOMPILER=yes CXXFLAGS="-O2" >/dev/null 2>&1
+    mkdir -p "$prefix/cppcheck/bin"
+    cp "$source_dir/cppcheck" "$cppcheck_bin"
+    rm -rf "$prefix/cppcheck/bin/cfg"
+    cp -R "$source_dir/cfg" "$prefix/cppcheck/bin/cfg"
+  fi
+fi
+
+cat > "$prefix/env.sh" <<ENV
+# Written by scripts/install_c_tools.sh; source it to use the pinned tools.
+: "\${TARTAN_CLANG_FORMAT:=$venv/bin/clang-format}"
+: "\${TARTAN_CLANG_TIDY:=$venv/bin/clang-tidy}"
+: "\${TARTAN_CPPCHECK:=$cppcheck_bin}"
+export TARTAN_CLANG_FORMAT TARTAN_CLANG_TIDY TARTAN_CPPCHECK
+ENV
+
+echo "install_c_tools.sh: clang-format $clang_format_version, clang-tidy $clang_tidy_version, cppcheck $cppcheck_version"
+echo "install_c_tools.sh: run '. $prefix/env.sh' or let scripts/c_tooling.sh source it"

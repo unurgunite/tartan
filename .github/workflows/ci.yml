@@ -409,16 +409,31 @@ jobs:
 
   c-tooling:
     name: C tooling
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
+    env:
+      # One compiler family for the audit, the analyzer and the sanitizers, so a
+      # finding cannot come from a compiler nobody else runs.
+      TARTAN_CLANG: clang-14
     steps:
       - name: Check out
         uses: actions/checkout@v4
 
-      - name: Install the C tools
-        run: sudo apt-get update && sudo apt-get install -y clang clang-format clang-tidy cppcheck
+      - name: Install the compilers
+        run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
+
+      - name: Install the pinned analysis tools
+        run: ./scripts/install_c_tools.sh
+
+      - name: Install the headers of the pinned Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
 
       - name: Check the CRuby fixtures with the full tool set
-        run: ./scripts/c_tooling.sh --strict
+        run: ./scripts/c_tooling.sh --strict --real-headers --self-test
+
+      - name: Run the fixtures under the sanitizers
+        run: ./scripts/c_sanitizers.sh
 
   versions:
     name: Versions
