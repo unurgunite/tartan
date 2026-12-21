@@ -1,11 +1,11 @@
 {
   "schema_version": 4,
   "summary": {
-    "total_methods": 12,
-    "proven": 8,
+    "total_methods": 15,
+    "proven": 10,
     "conditional": 0,
     "refuted": 2,
-    "cutoff": 2,
+    "cutoff": 3,
     "unproven_hypotheses_total": 0,
     "proven_ratio": 0.6667,
     "effective_proven_ratio": 0.6667,
@@ -16,13 +16,20 @@
       "cutoff.metaprogramming": 0,
       "cutoff.missing_contract": 1,
       "cutoff.search_limit_exceeded": 0,
-      "cutoff.unsupported_syntax": 1
+      "cutoff.unsupported_syntax": 2
     }
   },
   "methods": [
     {
       "file": "corpus/crystal/cutoff_block.cr",
       "symbol": "collect",
+      "verdict": "cutoff",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": "cutoff.unsupported_syntax"
+    },
+    {
+      "file": "corpus/crystal/cutoff_class_var.cr",
+      "symbol": "Settings#touch",
       "verdict": "cutoff",
       "unproven_hypotheses": 0,
       "cutoff_reason": "cutoff.unsupported_syntax"
@@ -44,6 +51,20 @@
     {
       "file": "corpus/crystal/proven_refl.cr",
       "symbol": "refl",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/crystal/proven_state.cr",
+      "symbol": "State#bump",
+      "verdict": "proven",
+      "unproven_hypotheses": 0,
+      "cutoff_reason": null
+    },
+    {
+      "file": "corpus/crystal/proven_state.cr",
+      "symbol": "State#store",
       "verdict": "proven",
       "unproven_hypotheses": 0,
       "cutoff_reason": null

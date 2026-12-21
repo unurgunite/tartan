@@ -507,11 +507,11 @@ The current repository snapshot measured by that script is:
 
 | Metric                                                                                                       | Value                                                                        |
 |--------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 7/7 files match                                                              |
+| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 9/9 files match                                                              |
 | Ruby corpus (`./bin/tartan corpus corpus/ruby`)                                                              | 3/3 files match                                                              |
-| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 12 total, 8 proven, 0 conditional, 2 refuted, 2 cutoff                       |
+| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 15 total, 10 proven, 0 conditional, 2 refuted, 3 cutoff                      |
 | Coverage ratios (same command)                                                                               | proven 0.6667, effective 0.6667                                              |
-| Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 1 `cutoff.unsupported_syntax`, the other four 0 |
+| Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
 Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
 methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
@@ -665,6 +665,14 @@ The supported subset is deliberately small:
 - `while` and `until` loops, typed as the body's type or `nil` because the body may not run.
 - `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
   its arm.
+- Instance variables: `@name` reads and writes become `IvarRead` and `IvarWrite`, typed by a write earlier in the same
+  method and `Top` otherwise. Class variables stay a cutoff.
+- Constants: a constant the file assigns at top level is read as a `ConstantRead` with a `ConstantValue` premise, and a
+  path the file does not assign is named by its class path. Writing a constant inside a method is a cutoff.
+- Local `op=` assignments and multiple assignment, including `p, q = 1, 2` and `p, q = [1, 2]`.
+- Array, tuple, range, regex and char literals and string interpolation become constructor calls naming `Array`,
+  `Tuple`, `Range`, `Regex`, `Char` and `String`, with their parts still translated. A tuple carries the union of its
+  parts as one element parameter, and a named tuple literal stays a cutoff.
 - Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
   an array accessor, plus methods already declared in the same file.
 

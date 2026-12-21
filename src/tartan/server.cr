@@ -411,6 +411,7 @@ module Tartan
       # Safe to call from a signal handler: it only sets the flag.
       def stop : Nil
         @stopped = true
+        nil
       end
 
       def close : Nil
