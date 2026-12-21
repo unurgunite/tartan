@@ -23,6 +23,9 @@ with a `Top` goal as a cutoff rather than a proof.
 - `lean/Tartan/Decl.lean` gives the declaration type language a Lean model: a `Meaning` relation over kernel types,
   `meaning_sound` connecting acceptance to `Subtype` of the translated type, union order and flattening lemmas, and a
   negative example where dropping `nil` from a generic argument changes the accepted set.
+- `scripts/check_cruby_corpus.rb` compares proven primitive types with the classes CRuby returns for them on a pinned
+  CRuby library corpus that is fetched into a cache and never committed, with a baseline where agreement may not fall,
+  a `--self-test` control and categories that keep unsupported apart from agreement.
 
 ## [0.2.7] — 2026-12-21
 

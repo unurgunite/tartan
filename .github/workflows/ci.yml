@@ -340,6 +340,70 @@ jobs:
       - name: Generate dumps and audit them
         run: ruby scripts/zjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
 
+  cruby-corpus:
+    name: CRuby corpus
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Cache libprism
+        uses: actions/cache@v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
+      - name: Set up Lean
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build: true
+          test: false
+          lint: false
+          axiom-audit: false
+          use-github-cache: true
+
+      - name: Build tartan
+        run: shards build tartan
+
+      - name: Install Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
+      # The corpus is a pinned CRuby source tree, fetched into this cache and
+      # never committed; the baseline keeps agreement from falling.
+      - name: Cache the CRuby corpus
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tartan/cruby
+          key: ${{ runner.os }}-cruby-v4.0.3
+
+      - name: Compare proven types with CRuby
+        run: ruby scripts/check_cruby_corpus.rb --fetch --check
+
   versions:
     name: Versions
     runs-on: ubuntu-latest
@@ -382,6 +446,7 @@ jobs:
       - coverage
       - jit-diff
       - zjit
+      - cruby-corpus
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -393,4 +458,5 @@ jobs:
           test "${{ needs.coverage.result }}" = "success"
           test "${{ needs.jit-diff.result }}" = "success"
           test "${{ needs.zjit.result }}" = "success"
+          test "${{ needs.cruby-corpus.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"
