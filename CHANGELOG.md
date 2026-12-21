@@ -8,20 +8,23 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.9] — 2026-12-21
+
+This release teaches the Crystal frontend the constructs TARTAN's own source is written in, so it reads most of its own
+methods instead of stopping at the first `unless`, `@ivar` or literal.
 
 ### Added
 
 - The Crystal frontend reads `unless`, `case`/`when`, `&&`/`||`, `while`/`until` and `begin`/`rescue`. A `rescue`
   variable is now recorded on the IR node instead of being typed and then dropped, so both frontends keep it.
+- The Crystal frontend reads instance variable reads and writes, constants, local `op=` and multiple assignment,
+  and array, tuple, range, regex and char literals and string interpolation. Class variables, named tuple literals
+  and constant writes inside a method stay cutoffs.
 - The Crystal frontend accepts default parameter values, generic constructors such as `Array(Int32).new`, typed local
   declarations, type aliases, and `include`/`extend`. A default value is skipped rather than evaluated, a declaration
   types the local, and an enum is a cutoff that names its members.
 - Four `Nil`-returning declarations in the CLI and the daemon now end in `nil` instead of returning a number or a
   boolean. The newly readable declarations turned them into refuted methods when TARTAN checked its own source.
-- The Crystal frontend reads instance variable reads and writes, constants, local `op=` and multiple assignment,
-  and array, tuple, range, regex and char literals and string interpolation. Class variables, named tuple literals
-  and constant writes inside a method stay cutoffs.
 - The `not weakened` guard runs on `pull_request` instead of `pull_request_target`. The latter never started: every
   run concluded `startup_failure` in zero seconds with no check run, in this repository and in another project using
   the same trigger. The guard still checks out the base commit and executes no pull request code.
@@ -29,6 +32,16 @@ with a `Top` goal as a cutoff rather than a proof.
   `scripts/self_coverage.txt`, so a release that reads less of TARTAN's own source fails instead of quietly lowering
   the number in the release notes. CI runs it in the coverage job. A macro stays a `metaprogramming` cutoff, now pinned
   by a spec: TARTAN does not expand macros, because expansion needs the compiler's semantic stage.
+
+### Limitations
+
+- Crystal class variables, named tuple literals, blocks, macros and constant writes inside a method stay cutoffs; a macro is never expanded because expansion needs the compiler's semantic stage.
+- Reading more of its own source mostly moves methods from `unsupported_syntax` to `missing_contract` and `dynamic_dispatch`: a method that no longer stops at an `unless` or an `@ivar` now reaches calls that have no contract yet.
+- The `not weakened` guard runs with the pull request workflow file because `pull_request_target` never started here; it checks out the base commit but GitHub still reads the workflow from the pull request.
+
+### Measured
+
+`crystal spec` reports 681 examples with 0 failures, `./bin/ameba` 151 files with 0 failures, `lake build` 85 jobs with `lake lint` clean, `scripts/check_self_coverage.sh` records 1370 methods with 355 proven and 0 refuted (ratio 0.2591, up from 28 proven and 0.0209 in `[0.2.8]`), and `scripts/check_agrees.rb src spec/fixtures/agrees` reports 203 pure methods with 100 agreements. `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.8]`, moved to 11/11 Crystal corpus files and 18 methods with 13 proven and ratio 0.7222.
 
 ## [0.2.8] — 2026-12-21
 
