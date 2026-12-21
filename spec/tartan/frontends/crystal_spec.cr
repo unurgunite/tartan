@@ -18,6 +18,10 @@ private def string_type
   Tartan::IR::Type::StringTy.new
 end
 
+private def top_type
+  Tartan::IR::Type::Top.new
+end
+
 describe Tartan::Frontends::Crystal::Frontend do
   it "translates a declared method with parameters" do
     method = single_method("def bump(value : Int32) : Int32\n  value + 1\nend")
@@ -85,10 +89,71 @@ describe Tartan::Frontends::Crystal::Frontend do
     method.body.static_type.normalize.should eq(Tartan::IR::Type::IntTy.new)
   end
 
+  it "swaps the branches of unless" do
+    method = single_method("def pick(x : Int32) : Int32\n  unless x > 0\n    1\n  else\n    2\n  end\nend")
+    branch = method.body.as(Tartan::IR::Branch)
+    branch.predicate.should eq(Tartan::IR::Predicate::Truthy)
+    branch.then_branch.as(Tartan::IR::Literal).value.should eq(2)
+    branch.else_branch.as(Tartan::IR::Literal).value.should eq(1)
+  end
+
+  it "reads && and || as a choice between the two operands" do
+    and_branch = single_method("def both(a : Bool, b : Bool) : Bool\n  a && b\nend")
+      .body.as(Tartan::IR::Branch)
+    and_branch.then_branch.as(Tartan::IR::Var).name.should eq("b")
+    and_branch.else_branch.as(Tartan::IR::Var).name.should eq("a")
+    or_branch = single_method("def either(a : Bool, b : Bool) : Bool\n  a || b\nend")
+      .body.as(Tartan::IR::Branch)
+    or_branch.then_branch.as(Tartan::IR::Var).name.should eq("a")
+    or_branch.else_branch.as(Tartan::IR::Var).name.should eq("b")
+  end
+
+  it "turns case/when into branches keyed on the subject" do
+    source = "def caser(x : Int32) : String\n  case x\n  when 1\n    \"one\"\n  else\n    \"other\"\n  end\nend"
+    branch = single_method(source).body.as(Tartan::IR::Branch)
+    branch.subject.as(Tartan::IR::Var).name.should eq("x")
+    branch.then_branch.as(Tartan::IR::Literal).value.should eq("one")
+    branch.else_branch.as(Tartan::IR::Literal).value.should eq("other")
+  end
+
+  it "translates while and until into loops" do
+    while_method = single_method("def count(n : Int32) : Int32\n  i = 0\n  while i < n\n    i = i + 1\n  end\n  i\nend")
+    while_loop = while_method.body.as(Tartan::IR::Seq).exprs.find(&.is_a?(Tartan::IR::Loop)).as(Tartan::IR::Loop)
+    while_loop.condition.as(Tartan::IR::Call).callee.should eq("Int32#<")
+    until_method = single_method("def tick(n : Int32) : Int32\n  i = 0\n  until i >= n\n    i = i + 1\n  end\n  i\nend")
+    until_loop = until_method.body.as(Tartan::IR::Seq).exprs.find(&.is_a?(Tartan::IR::Loop)).as(Tartan::IR::Loop)
+    until_loop.condition.as(Tartan::IR::Branch).predicate.should eq(Tartan::IR::Predicate::Truthy)
+  end
+
+  it "translates begin/rescue into a rescue node" do
+    source = "def safe(x : Int32) : Int32\n  begin\n    raise \"boom\" if x < 0\n    x\n  rescue\n    0\n  end\nend"
+    method = single_method(source)
+    method.body.as(Tartan::IR::Rescue).rescue_body.as(Tartan::IR::Literal).value.should eq(0)
+    method.return_type.should eq(int_type)
+  end
+
+  it "keeps the first rescue variable and every rescue arm's type" do
+    source = <<-CR
+      def safe(x : Int32) : Int32
+        begin
+          x
+        rescue error : ArgumentError
+          1
+        rescue
+          2
+        end
+      end
+      CR
+    rescue_expr = single_method(source).body.as(Tartan::IR::Rescue)
+    rescue_expr.rescue_var.should eq("error")
+    rescue_expr.rescue_body.as(Tartan::IR::Rescue).rescue_body.as(Tartan::IR::Literal).value.should eq(2)
+    rescue_expr.static_type.normalize.should eq(int_type)
+  end
+
   it "turns constructs outside the supported subset into per-method cutoffs" do
     sources = {
-      "def f(x : Int32 = 1) : Int32\n  x\nend"                     => /default parameter/,
       "def f(xs : Array(Int32)) : Int32\n  xs.each { |x| x }\nend" => /blocks/,
+      "def f : Int32\n  { a: 1 }\nend"                             => /NamedTupleLiteral/,
     }
     sources.each do |source, message|
       result = translate_source(source)
@@ -147,5 +212,148 @@ describe Tartan::Frontends::Crystal::Frontend do
     result.file_cutoffs.should be_empty
     result.methods.map(&.name).should eq(["hidden", "public"])
     result.methods.last.return_type.should eq(int_type)
+  end
+
+  it "cuts off a macro with its reason rather than widening it" do
+    result = translate_source("def generated : Int32\n  {{ 1 + 2 }}\nend")
+    result.methods.should be_empty
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::Metaprogramming)
+    result.cutoffs.first.message.should match(/Crystal::MacroExpression/)
+  end
+
+  it "reads and writes an instance variable inside one method" do
+    body = single_method("def store : Int32\n  @count = 5\n  @count\nend").body.as(Tartan::IR::Seq)
+    write = body.exprs.first.as(Tartan::IR::IvarWrite)
+    write.name.should eq("@count")
+    write.value.as(Tartan::IR::Literal).value.should eq(5)
+    read = body.exprs.last.as(Tartan::IR::IvarRead)
+    read.name.should eq("@count")
+    read.static_type.should eq(int_type)
+  end
+
+  it "types a declared constant by its assignment and records the premise" do
+    result = translate_source("MAX = 10\n\ndef cap : Int32\n  MAX\nend")
+    method = result.methods.first
+    method.body.as(Tartan::IR::ConstantRead).name.should eq("MAX")
+    method.hypotheses.size.should eq(1)
+    method.hypotheses.first.symbol.should eq("MAX")
+    method.hypotheses.first.lean_prop.should contain("Tartan.ConstantValue")
+  end
+
+  it "treats a constant path the file cannot type as the class it names" do
+    var = single_method("def limit : Other::LIMIT\n  Other::LIMIT\nend").body.as(Tartan::IR::Var)
+    var.name.should eq("Other::LIMIT")
+    var.static_type.should eq(Tartan::IR::Type::Nominal.new("Other::LIMIT"))
+  end
+
+  it "builds array, tuple and range literals as constructor calls" do
+    list = single_method("def list : Array(Int32)\n  [1, 2]\nend").body.as(Tartan::IR::Call)
+    list.callee.should eq("Array")
+    list.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type]))
+
+    # A tuple and a range keep every part: `{1, "s"}` is not an `Array` of the union.
+    pair = single_method("def pair : Tuple(Int32, String)\n  {1, \"s\"}\nend").body.as(Tartan::IR::Call)
+    pair.callee.should eq("Tuple")
+    pair.args.size.should eq(2)
+    pair.return_type.to_lean.should contain("Tartan.Ty.union")
+
+    span = single_method("def span : Range(Int32, Int32)\n  1..3\nend").body.as(Tartan::IR::Call)
+    span.callee.should eq("Range")
+    span.return_type.should eq(Tartan::IR::Type::Nominal.new("Range", [int_type]))
+  end
+
+  it "stands a char and a regex for their own classes" do
+    letter = single_method("def letter : Char\n  'a'\nend").body.as(Tartan::IR::Call)
+    letter.callee.should eq("Char")
+    letter.return_type.should eq(Tartan::IR::Type::Nominal.new("Char"))
+
+    pattern = single_method("def pattern : Regex\n  /ab/\nend").body.as(Tartan::IR::Call)
+    pattern.callee.should eq("Regex")
+    pattern.return_type.should eq(Tartan::IR::Type::Nominal.new("Regex"))
+  end
+
+  it "interpolates into a string constructor call" do
+    call = single_method("def shout(x : Int32) : String\n  \"n=\#{x}\"\nend").body.as(Tartan::IR::Call)
+    call.callee.should eq("String")
+    call.return_type.should eq(string_type)
+    call.args.size.should eq(2)
+    call.args.first.as(Tartan::IR::Literal).value.should eq("n=")
+    call.args.last.as(Tartan::IR::Var).static_type.should eq(int_type)
+  end
+
+  it "splits a multiple assignment over a list literal" do
+    body = single_method("def split : Int32\n  p, q = [1, 2]\n  p\nend").body.as(Tartan::IR::Seq)
+    assigns = body.exprs.first.as(Tartan::IR::Seq).exprs.map(&.as(Tartan::IR::Assign))
+    assigns.map(&.name).should eq(["p", "q"])
+    assigns.last.value.as(Tartan::IR::Call).callee.should eq("Array")
+  end
+
+  it "applies an operator assignment to a local" do
+    body = single_method("def tally : Int32\n  x = 1\n  x += 2\n  x\nend").body.as(Tartan::IR::Seq)
+    added = body.exprs[1].as(Tartan::IR::Assign).value.as(Tartan::IR::Call)
+    added.callee.should eq("Int32#+")
+    body.static_type.should eq(int_type)
+  end
+
+  it "cuts off a method that touches a class variable" do
+    result = translate_source("class Settings\n  def touch : Int32\n    @@count = 0\n    @@count += 1\n  end\nend")
+    result.methods.should be_empty
+    result.cutoffs.size.should eq(1)
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    result.cutoffs.first.message.should match(/class variables/)
+  end
+
+  it "keeps a defaulted parameter optional without evaluating its value" do
+    method = single_method("def scaled(value : Int32, factor : Int32 = 2) : Int32\n  value + factor\nend")
+    method.params.map(&.name).should eq(["value", "factor"])
+    method.params.last.type.should eq(int_type)
+    method.return_type.should eq(int_type)
+  end
+
+  it "types a defaulted parameter without a restriction as top" do
+    method = single_method("def echo(value = 5)\n  value\nend")
+    method.params.first.type.should eq(top_type)
+  end
+
+  it "declares a local with an explicit type" do
+    body = single_method("def score : Int32\n  total : Int32 = 5\n  total\nend").body.as(Tartan::IR::Seq)
+    body.exprs.first.as(Tartan::IR::Assign).name.should eq("total")
+    body.exprs.last.as(Tartan::IR::Var).static_type.should eq(int_type)
+  end
+
+  it "declares a local without a value" do
+    body = single_method("def later : Int32\n  total : Int32\n  total = 5\n  total\nend").body.as(Tartan::IR::Seq)
+    body.exprs[1].as(Tartan::IR::Assign).name.should eq("total")
+    body.exprs.last.as(Tartan::IR::Var).static_type.should eq(int_type)
+  end
+
+  it "cuts off a declaration that disagrees with the bound local" do
+    result = translate_source("def clash : Int32\n  x : Int32 = 5\n  x : String = \"s\"\n  1\nend")
+    result.methods.should be_empty
+    result.cutoffs.first.message.should match(/type declaration for x says/)
+  end
+
+  it "builds a generic constructor with its type arguments" do
+    call = single_method("def empty_list : Array(Int32)\n  Array(Int32).new\nend").body.as(Tartan::IR::Call)
+    call.callee.should eq("Array")
+    call.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type))
+  end
+
+  it "ignores include and extend" do
+    result = translate_source("module Helper\nend\n\nclass Uses\n  include Helper\n\n  def value : Int32\n    1\n  end\nend")
+    result.file_cutoffs.should be_empty
+    result.methods.size.should eq(1)
+  end
+
+  it "accepts a type alias and keeps its name nominal" do
+    result = translate_source("alias Count = Int32\n\ndef take(value : Count) : Count\n  value\nend")
+    result.file_cutoffs.should be_empty
+    result.methods.first.return_type.should eq(Tartan::IR::Type::Nominal.new("Count"))
+  end
+
+  it "cuts off an enum with its member names" do
+    result = translate_source("enum Color\n  Red\n  Green\nend")
+    result.file_cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::Metaprogramming)
+    result.file_cutoffs.first.message.should match(/Color \(Red, Green\)/)
   end
 end

@@ -923,6 +923,7 @@ module Tartan
 
     private def self.premises_option_error(error : IO, message : String) : Nil
       premises_error(error, message)
+      nil
     end
 
     # An empty answer is still an answer: a consumer reading the JSON stream
@@ -1042,6 +1043,7 @@ module Tartan
 
     private def self.coverage_number(error : IO, option : String, value : String) : Nil
       coverage_error(error, "#{option} requires a number, got #{value}")
+      nil
     end
 
     private def self.run_coverage(options : CoverageOptions, output : IO, error : IO, input_io : IO) : Int32
@@ -1593,6 +1595,7 @@ module Tartan
 
     private def self.cache_option_error(error : IO, message : String) : Nil
       cache_error(error, message)
+      nil
     end
 
     private def self.print_cache_stats(stored : Array(Cache::Entry), oldest : Cache::Entry?, output : IO) : Nil

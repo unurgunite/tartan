@@ -507,11 +507,11 @@ The current repository snapshot measured by that script is:
 
 | Metric                                                                                                       | Value                                                                        |
 |--------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------|
-| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 7/7 files match                                                              |
+| Crystal corpus (`./bin/tartan corpus corpus/crystal`)                                                        | 11/11 files match                                                            |
 | Ruby corpus (`./bin/tartan corpus corpus/ruby`)                                                              | 3/3 files match                                                              |
-| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 12 total, 8 proven, 0 conditional, 2 refuted, 2 cutoff                       |
-| Coverage ratios (same command)                                                                               | proven 0.6667, effective 0.6667                                              |
-| Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 1 `cutoff.unsupported_syntax`, the other four 0 |
+| Coverage baseline methods (`./bin/tartan coverage corpus/crystal corpus/ruby samples/crystal --format text`) | 18 total, 13 proven, 0 conditional, 2 refuted, 3 cutoff                      |
+| Coverage ratios (same command)                                                                               | proven 0.7222, effective 0.7222                                              |
+| Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
 Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
 methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
@@ -658,7 +658,31 @@ The supported subset is deliberately small:
 - Methods whose parameters and return type are fully declared.
 - Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
 - Local variables, assignment, `return`, literals, and sequential bodies.
-- `if` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
+- `if` and `unless`, with `is_a?` or `nil?` conditions that narrow the tested local in both branches, and any other
+  condition as a plain branch.
+- `case`/`when` and `&&`/`||`, lowered to branches. `when` compares with `===`, which the IR does not model, so the
+  subject stands in as the test and the result type is the union of every arm.
+- `while` and `until` loops, typed as the body's type or `nil` because the body may not run.
+- `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
+  its arm.
+- Instance variables: `@name` reads and writes become `IvarRead` and `IvarWrite`, typed by a write earlier in the same
+  method and `Top` otherwise. Class variables stay a cutoff.
+- Constants: a constant the file assigns at top level is read as a `ConstantRead` with a `ConstantValue` premise, and a
+  path the file does not assign is named by its class path. Writing a constant inside a method is a cutoff.
+- Local `op=` assignments and multiple assignment, including `p, q = 1, 2` and `p, q = [1, 2]`.
+- Array, tuple, range, regex and char literals and string interpolation become constructor calls naming `Array`,
+  `Tuple`, `Range`, `Regex`, `Char` and `String`, with their parts still translated. A tuple carries the union of its
+  parts as one element parameter, and a named tuple literal stays a cutoff.
+- Generic constructors such as `Array(Int32).new` and `Hash(String, Int32).new`, which become a constructor call whose
+  result carries the spelled-out type arguments.
+- Parameters with a default value. The value is not evaluated, because it runs in the caller's scope; the type comes
+  from the restriction and is `Top` when the restriction is missing.
+- A typed local declaration, `x : Int32` or `x : Int32 = 5`, which types the local from the declaration. A declaration
+  that contradicts the type the translator already bound is a cutoff rather than a guess. A field or class variable
+  declaration stays a cutoff.
+- `include` and `extend`, which are ignored: method lookup is not modelled, so neither changes a type the IR records.
+  A type alias such as `alias Count = Int32` is accepted and its name stays nominal. An `enum` is a cutoff that names
+  its members.
 - Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
   an array accessor, plus methods already declared in the same file.
 
@@ -922,11 +946,17 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./bin/tartan corpus corpus/ruby
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
+./scripts/check_self_coverage.sh
 ruby scripts/check_cruby_corpus.rb --check
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+
+`./scripts/check_self_coverage.sh` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
+proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
+source is the largest Crystal program the frontend meets, and every release that reads more of it raises the floor with
+`--write-baseline`. It is a floor rather than a target: a release does not have to move it.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed; [CRUBY-CORPUS.md](CRUBY-CORPUS.md) records
@@ -949,7 +979,12 @@ for every cutoff reason; CI runs it after the binary is built, so documentation 
 
 ## Checks not weakened
 
-The `not weakened` workflow runs on pull requests into `master` and release branches. It checks out the base branch, computes the merge with `git merge-tree` as data, and runs `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
+The `not weakened` workflow runs on pull requests into `master` and release branches. It triggers on
+`pull_request` rather than `pull_request_target`, because the latter never started in this repository: every run
+concluded `startup_failure` in zero seconds and created no check run. Both triggers check out the base commit, so the
+pull request's own code is never executed; the difference is that GitHub reads the workflow file from the pull request
+under `pull_request`, so the guard must be treated as a report on honest changes rather than a sandbox. It computes the
+merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
 
 ## CI and releases
 
