@@ -39,7 +39,7 @@ module Tartan
         end
 
         private def dispatch(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node
-          handled = mechanical(node, file, span) || convert_control(node, file, span)
+          handled = convert_outside(node, file, span)
           return handled if handled
           case node
           when ::Crystal::Expressions
@@ -57,6 +57,15 @@ module Tartan
           else
             convert_leaf(node, file, span)
           end
+        end
+
+        # Nodes that leave the case dispatch: modifiers, control flow, state and
+        # literals.  Nil means "not one of those", so dispatch keeps looking.
+        private def convert_outside(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
+          mechanical(node, file, span) ||
+            convert_control(node, file, span) ||
+            convert_state(node, file, span) ||
+            convert_literal(node, file, span)
         end
 
         # Control flow that lowers onto the neutral tree's branch, loop and rescue
@@ -291,14 +300,180 @@ module Tartan
 
         private def convert_assign(node : ::Crystal::Assign, file : String, span : IR::SourceSpan?) : Node
           target = node.target
-          unless target.is_a?(::Crystal::Var)
+          value = convert(node.value, file)
+          case target
+          when ::Crystal::Var
+            AssignNode.new(target.name, value, span)
+          when ::Crystal::InstanceVar
+            IvarWriteNode.new(target.name, value, span)
+          when ::Crystal::Path
+            ConstantWriteNode.new(target.names.join("::"), value, span)
+          when ::Crystal::ClassVar
+            raise class_var_unsupported(target.name, span)
+          else
             raise Unsupported.new(
               IR::CutoffReason::UnsupportedSyntax,
               "unsupported assignment target: #{target.class}",
               span,
             )
           end
-          AssignNode.new(target.name, convert(node.value, file), span)
+        end
+
+        # State a method reads or writes without declaring it: instance
+        # variables, constants and the compound assignments.  Nil means "not
+        # state", so dispatch keeps looking.
+        private def convert_state(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
+          case node
+          when ::Crystal::InstanceVar
+            IvarReadNode.new(node.name, span)
+          when ::Crystal::ClassVar
+            raise class_var_unsupported(node.name, span)
+          when ::Crystal::Path
+            convert_path(node, span)
+          when ::Crystal::OpAssign
+            convert_op_assign(node, file, span)
+          when ::Crystal::MultiAssign
+            convert_multi_assign(node, file, span)
+          end
+        end
+
+        # Class variables are class-level mutable state, which the IR does not
+        # model in either frontend.
+        private def class_var_unsupported(name : String, span : IR::SourceSpan?) : Unsupported
+          Unsupported.new(IR::CutoffReason::UnsupportedSyntax, "class variables are not modelled: #{name}", span)
+        end
+
+        # `MAX` names one constant and `Config::MAX` names one by path; the
+        # translator decides what the file knows about either name.
+        private def convert_path(node : ::Crystal::Path, span : IR::SourceSpan?) : Node
+          names = node.names
+          return ConstantReadNode.new(names.first, span) if names.size == 1
+          ConstantPathNode.new(names.join("::"), span)
+        end
+
+        # `x += v`, `@x += v`, `x ||= v` and `x &&= v`.  `||=` and `&&=` carry no
+        # operator of their own; every other form names the binary operator it
+        # applies to the value the slot held.
+        private def convert_op_assign(node : ::Crystal::OpAssign, file : String, span : IR::SourceSpan?) : Node
+          name, target = op_assign_slot(node.target, span)
+          OpAssignNode.new(
+            name,
+            target,
+            convert(node.value, file),
+            op_assign_operator(node.op),
+            op_assign_kind(node.op),
+            span,
+          )
+        end
+
+        private def op_assign_slot(
+          target : ::Crystal::ASTNode,
+          span : IR::SourceSpan?,
+        ) : Tuple(String, OpAssignNode::Target)
+          case target
+          when ::Crystal::Var
+            {target.name, OpAssignNode::Target::Local}
+          when ::Crystal::InstanceVar
+            {target.name, OpAssignNode::Target::Ivar}
+          when ::Crystal::ClassVar
+            raise class_var_unsupported(target.name, span)
+          else
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "unsupported assignment target: #{target.class}",
+              span,
+            )
+          end
+        end
+
+        private def op_assign_operator(op : String) : String?
+          return if op == "||" || op == "&&"
+          op
+        end
+
+        private def op_assign_kind(op : String) : OpAssignNode::Kind
+          return OpAssignNode::Kind::Or if op == "||"
+          return OpAssignNode::Kind::And if op == "&&"
+          OpAssignNode::Kind::Operator
+        end
+
+        # `a, b = 1, 2`.  Only plain names are targets: a splat or an attribute
+        # write on the left is a different construct, not another name for the
+        # same value.
+        private def convert_multi_assign(node : ::Crystal::MultiAssign, file : String, span : IR::SourceSpan?) : Node
+          names = node.targets.map { |target| target.is_a?(::Crystal::Var) ? target.name : nil }
+          if names.empty? || names.any?(Nil)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "a multiple assignment with more than plain names",
+              span,
+            )
+          end
+          MultiAssignNode.new(names.compact, multi_value(node, file), span)
+        end
+
+        # One right-hand side feeds every name.  Several values are a list
+        # literal, which the translator splits positionally.
+        private def multi_value(node : ::Crystal::MultiAssign, file : String) : Node
+          return convert(node.values.first, file) if node.values.size == 1
+          parts = node.values.map { |child| convert(child, file) }
+          ConstructNode.new("Array", parts, IR::Type::Nominal.new("Array"), nil, (0...parts.size).to_a)
+        end
+
+        # A literal list, tuple, range, regex, char or interpolated string.  The
+        # IR has no constructor node, so the value becomes a call whose callee
+        # names the constructor and whose return type is the type it builds; the
+        # parts are still walked, so a call or an unsupported node inside one
+        # still shows up.
+        private def convert_literal(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
+          case node
+          when ::Crystal::StringInterpolation
+            construct("String", IR::Type::StringTy.new, span, node.expressions, file)
+          when ::Crystal::CharLiteral
+            construct("Char", IR::Type::Nominal.new("Char"), span, [] of ::Crystal::ASTNode, file)
+          when ::Crystal::ArrayLiteral
+            convert_list(node.elements, "Array", file, span)
+          when ::Crystal::TupleLiteral
+            convert_list(node.elements, "Tuple", file, span)
+          when ::Crystal::RangeLiteral
+            convert_list([node.from, node.to] of ::Crystal::ASTNode, "Range", file, span)
+          when ::Crystal::RegexLiteral
+            construct("Regex", IR::Type::Nominal.new("Regex"), span, [node.value] of ::Crystal::ASTNode, file)
+          when ::Crystal::HashLiteral
+            convert_hash(node, file, span)
+          end
+        end
+
+        # Every part of a list describes its element type.
+        private def convert_list(
+          parts : Array(::Crystal::ASTNode),
+          name : String,
+          file : String,
+          span : IR::SourceSpan?,
+        ) : Node
+          construct(name, IR::Type::Nominal.new(name), span, parts, file, (0...parts.size).to_a)
+        end
+
+        # A hash is a flat list of keys and values, so only the values describe
+        # the element type and only the keys describe the key type.
+        private def convert_hash(node : ::Crystal::HashLiteral, file : String, span : IR::SourceSpan?) : Node
+          pairs = node.entries.flat_map { |entry| [entry.key, entry.value] of ::Crystal::ASTNode }
+          keys = (0...pairs.size).select(&.even?)
+          values = (0...pairs.size).select(&.odd?)
+          construct("Hash", IR::Type::Nominal.new("Hash"), span, pairs, file, values, keys)
+        end
+
+        private def construct(
+          name : String,
+          type : IR::Type,
+          span : IR::SourceSpan?,
+          parts : Array(::Crystal::ASTNode),
+          file : String,
+          indexes : Array(Int32) = [] of Int32,
+          keys : Array(Int32) = [] of Int32,
+        ) : Node
+          args = parts.map { |part| convert(part, file) }
+          ConstructNode.new(name, args, type, span, indexes, keys)
         end
 
         private def convert_call(node : ::Crystal::Call, file : String, span : IR::SourceSpan?) : Node
