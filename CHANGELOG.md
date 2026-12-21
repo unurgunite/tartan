@@ -8,6 +8,13 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- The Crystal frontend reads `unless`, `case`/`when`, `&&`/`||`, `while`/`until` and `begin`/`rescue`. A `rescue`
+  variable is now recorded on the IR node instead of being typed and then dropped, so both frontends keep it.
+
 ## [0.2.8] — 2026-12-21
 
 This release widens the typed IR bridge to narrowing branches, rebinding and effect nodes, gives the declaration type language a Lean model, and compares proven primitive types with CRuby on a pinned library corpus.

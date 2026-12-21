@@ -39,7 +39,7 @@ module Tartan
         end
 
         private def dispatch(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node
-          handled = mechanical(node, file, span)
+          handled = mechanical(node, file, span) || convert_control(node, file, span)
           return handled if handled
           case node
           when ::Crystal::Expressions
@@ -48,8 +48,6 @@ module Tartan
             convert_scope(node, file, span)
           when ::Crystal::Def
             convert_def(node, file, span)
-          when ::Crystal::If
-            IfNode.new(convert(node.cond, file), convert(node.then, file), optional(node.else, file), span)
           when ::Crystal::IsA
             IsANode.new(convert(node.obj, file), test_type(node, span), node.nil_check?, span)
           when ::Crystal::Assign
@@ -59,6 +57,97 @@ module Tartan
           else
             convert_leaf(node, file, span)
           end
+        end
+
+        # Control flow that lowers onto the neutral tree's branch, loop and rescue
+        # nodes.  Nil means "not control flow", so dispatch keeps looking.
+        private def convert_control(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node?
+          case node
+          when ::Crystal::If
+            convert_if(node, file, span)
+          when ::Crystal::Unless
+            convert_unless(node, file, span)
+          when ::Crystal::And, ::Crystal::Or
+            convert_boolean(node, file, span)
+          when ::Crystal::Case
+            convert_case(node, file, span)
+          when ::Crystal::While, ::Crystal::Until
+            convert_loop(node, file, span)
+          when ::Crystal::ExceptionHandler
+            convert_exception_handler(node, file, span)
+          end
+        end
+
+        private def convert_if(node : ::Crystal::If, file : String, span : IR::SourceSpan?) : Node
+          IfNode.new(convert(node.cond, file), convert(node.then, file), optional(node.else, file), span)
+        end
+
+        # `unless c then a else b end` runs `a` when `c` is false, so the two
+        # branches trade places and the condition stays the same.
+        private def convert_unless(node : ::Crystal::Unless, file : String, span : IR::SourceSpan?) : Node
+          IfNode.new(convert(node.cond, file), convert(node.else, file), convert(node.then, file), span)
+        end
+
+        # `a && b` and `a || b` yield one side or the other, so the value is a
+        # branch whose sides are the two operands.  Nothing is narrowed: neither
+        # operand is a test the IR can model.
+        private def convert_boolean(node : ::Crystal::And | ::Crystal::Or, file : String, span : IR::SourceSpan?) : Node
+          left = convert(node.left, file)
+          right = convert(node.right, file)
+          return IfNode.new(left, right, left, span) if node.is_a?(::Crystal::And)
+          IfNode.new(left, left, right, span)
+        end
+
+        # `case x when ... else ... end`.  `when` compares with `===`, which the
+        # IR does not model, so the adapter keeps the subject as the test and the
+        # arms as branches, exactly as the Ruby frontend does.
+        private def convert_case(node : ::Crystal::Case, file : String, span : IR::SourceSpan?) : Node
+          subject = node.cond.try { |child| convert(child, file) }
+          arms = node.whens.map { |arm| convert_when(arm, file) }
+          CaseNode.new(subject, arms, optional(node.else, file), span)
+        end
+
+        private def convert_when(node : ::Crystal::When, file : String) : WhenNode
+          conditions = node.conds.map { |condition| convert(condition, file) }
+          WhenNode.new(conditions, convert(node.body, file), span_of(node, file))
+        end
+
+        # `while c ... end` runs its body while `c` holds and `until c ... end`
+        # while it does not; both may run zero times, so the value is the body's
+        # type or nil either way.  `next`/`break` stay unsupported.
+        private def convert_loop(node : ::Crystal::While | ::Crystal::Until, file : String, span : IR::SourceSpan?) : Node
+          condition = convert(node.cond, file)
+          condition = negated(condition) if node.is_a?(::Crystal::Until)
+          LoopNode.new(condition, convert(node.body, file), span)
+        end
+
+        # A `while`-style loop takes a condition, so `until` is expressed by
+        # negating one: the branch yields `false` when the test holds.
+        private def negated(condition : Node) : Node
+          IfNode.new(condition, LitNode.new(false, nil), LitNode.new(true, nil), nil)
+        end
+
+        # `begin`/`rescue`/`else`/`ensure`.  `else` and `ensure` do not change
+        # the value, so they are translated for their own cutoffs and the result
+        # is the union of the body and every rescue arm.  The arms are nested so
+        # each contributes its type; only the first arm's exception variable is
+        # typed, because the IR binds one name per rescue.
+        private def convert_exception_handler(
+          node : ::Crystal::ExceptionHandler,
+          file : String,
+          span : IR::SourceSpan?,
+        ) : Node
+          body = convert(node.body, file)
+          optional(node.else, file)
+          optional(node.ensure, file)
+          rescues = node.rescues
+          return body if rescues.nil? || rescues.empty?
+
+          rescue_body = convert(rescues.last.body, file)
+          rescues[0...-1].reverse_each do |arm|
+            rescue_body = RescueNode.new(convert(arm.body, file), rescue_body)
+          end
+          RescueNode.new(body, rescue_body, rescues.first.name, span)
         end
 
         # Nodes with no runtime value of their own: visibility wraps the

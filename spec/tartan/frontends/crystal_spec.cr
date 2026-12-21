@@ -85,6 +85,67 @@ describe Tartan::Frontends::Crystal::Frontend do
     method.body.static_type.normalize.should eq(Tartan::IR::Type::IntTy.new)
   end
 
+  it "swaps the branches of unless" do
+    method = single_method("def pick(x : Int32) : Int32\n  unless x > 0\n    1\n  else\n    2\n  end\nend")
+    branch = method.body.as(Tartan::IR::Branch)
+    branch.predicate.should eq(Tartan::IR::Predicate::Truthy)
+    branch.then_branch.as(Tartan::IR::Literal).value.should eq(2)
+    branch.else_branch.as(Tartan::IR::Literal).value.should eq(1)
+  end
+
+  it "reads && and || as a choice between the two operands" do
+    and_branch = single_method("def both(a : Bool, b : Bool) : Bool\n  a && b\nend")
+      .body.as(Tartan::IR::Branch)
+    and_branch.then_branch.as(Tartan::IR::Var).name.should eq("b")
+    and_branch.else_branch.as(Tartan::IR::Var).name.should eq("a")
+    or_branch = single_method("def either(a : Bool, b : Bool) : Bool\n  a || b\nend")
+      .body.as(Tartan::IR::Branch)
+    or_branch.then_branch.as(Tartan::IR::Var).name.should eq("a")
+    or_branch.else_branch.as(Tartan::IR::Var).name.should eq("b")
+  end
+
+  it "turns case/when into branches keyed on the subject" do
+    source = "def caser(x : Int32) : String\n  case x\n  when 1\n    \"one\"\n  else\n    \"other\"\n  end\nend"
+    branch = single_method(source).body.as(Tartan::IR::Branch)
+    branch.subject.as(Tartan::IR::Var).name.should eq("x")
+    branch.then_branch.as(Tartan::IR::Literal).value.should eq("one")
+    branch.else_branch.as(Tartan::IR::Literal).value.should eq("other")
+  end
+
+  it "translates while and until into loops" do
+    while_method = single_method("def count(n : Int32) : Int32\n  i = 0\n  while i < n\n    i = i + 1\n  end\n  i\nend")
+    while_loop = while_method.body.as(Tartan::IR::Seq).exprs.find(&.is_a?(Tartan::IR::Loop)).as(Tartan::IR::Loop)
+    while_loop.condition.as(Tartan::IR::Call).callee.should eq("Int32#<")
+    until_method = single_method("def tick(n : Int32) : Int32\n  i = 0\n  until i >= n\n    i = i + 1\n  end\n  i\nend")
+    until_loop = until_method.body.as(Tartan::IR::Seq).exprs.find(&.is_a?(Tartan::IR::Loop)).as(Tartan::IR::Loop)
+    until_loop.condition.as(Tartan::IR::Branch).predicate.should eq(Tartan::IR::Predicate::Truthy)
+  end
+
+  it "translates begin/rescue into a rescue node" do
+    source = "def safe(x : Int32) : Int32\n  begin\n    raise \"boom\" if x < 0\n    x\n  rescue\n    0\n  end\nend"
+    method = single_method(source)
+    method.body.as(Tartan::IR::Rescue).rescue_body.as(Tartan::IR::Literal).value.should eq(0)
+    method.return_type.should eq(int_type)
+  end
+
+  it "keeps the first rescue variable and every rescue arm's type" do
+    source = <<-CR
+      def safe(x : Int32) : Int32
+        begin
+          x
+        rescue error : ArgumentError
+          1
+        rescue
+          2
+        end
+      end
+      CR
+    rescue_expr = single_method(source).body.as(Tartan::IR::Rescue)
+    rescue_expr.rescue_var.should eq("error")
+    rescue_expr.rescue_body.as(Tartan::IR::Rescue).rescue_body.as(Tartan::IR::Literal).value.should eq(2)
+    rescue_expr.static_type.normalize.should eq(int_type)
+  end
+
   it "turns constructs outside the supported subset into per-method cutoffs" do
     sources = {
       "def f(x : Int32 = 1) : Int32\n  x\nend"                     => /default parameter/,

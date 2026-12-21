@@ -443,7 +443,10 @@ module Tartan
           end
           rescue_body = translate_expr(node.rescue_body)
           @locals = saved
-          IR::Rescue.new(body, rescue_body).with_span(node.span)
+          # The bound name is part of the IR so a report can say which variable
+          # carries the exception; its type is the one the body saw.
+          exception_type = variable ? IR::Type::Nominal.new("Exception") : nil
+          IR::Rescue.new(body, rescue_body, exception_type, variable).with_span(node.span)
         end
 
         private def translate_if(node : IfNode) : IR::Expr

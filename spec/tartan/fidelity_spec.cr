@@ -64,7 +64,7 @@ describe "source-to-IR fidelity harness" do
       "  call Tartan.Ty.nominal \"Array\" [Tartan.Ty.intTy]#map -> Array[int]",
       "      call Int32#+ -> int",
       "method Sample#rescue_case params=[] return=Exception|int inferred=Exception|int",
-      "  rescue var=- exception=-",
+      "  rescue var=error exception=Exception",
       "    body",
       "      call Int32#+ -> int",
       "    handler",
