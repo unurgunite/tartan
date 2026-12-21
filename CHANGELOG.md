@@ -13,6 +13,7 @@ with a `Top` goal as a cutoff rather than a proof.
 ### Added
 
 - Refuted obligations carry a `witness` field in JSON, text and SARIF output: a finite value of the inferred primitive type together with the inferred and declared types.
+- `scripts/check_ci_parity.sh` compares the CI workflow, the composite Crystal action and the README Development gate list, and `scripts/check_generated.sh` regenerates the Lean golden modules and embedded emitter digest in a temporary directory and fails on drift; both run in CI and the local gate list.
 
 ## [0.2.6] — 2026-12-21
 
