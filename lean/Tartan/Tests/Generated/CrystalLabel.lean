@@ -8,11 +8,20 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.CrystalLabel
 
 def label (_value : Tartan.Ty) : Tartan.Ty :=
   Tartan.Ty.stringTy
+
+def label_expr : Tartan.Expr :=
+  (Tartan.Expr.narrow Tartan.NarrowKind.isNil (Tartan.Expr.var "value") (Tartan.Ty.nilTy) (Tartan.Expr.lit (Tartan.Ty.stringTy) none) (Tartan.Expr.var "value"))
+
+def label_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.narrow Tartan.NarrowKind.isNil (Tartan.IR.Expr.var "value") (Tartan.Ty.nilTy) (Tartan.IR.Expr.lit (Tartan.Ty.stringTy) none) (Tartan.IR.Expr.var "value"))
+
+theorem label_agrees : label_expr = Tartan.IR.lower label_ir := rfl
 
 theorem label_sound (value : Tartan.Ty) : Tartan.Subtype (label value) (Tartan.Ty.stringTy) := by
   exact Tartan.subtype_refl _

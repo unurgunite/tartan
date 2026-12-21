@@ -8,6 +8,19 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- The IR-to-EvalM bridge covers narrowing branches (`is_a`/`is_nil` over a variable, lowering to `narrow` with the
+  subject narrowed in the then arm), same-type rebinding of an existing local, and opaque effect nodes for calls, ivar
+  and global reads and writes, constant reads, literal equality tests and `respond_to?`, whose result type and state
+  preservation are hypotheses; a widening truthy branch, raise, rescue, loops and phis stay refusals.
+- `spec/tartan/backends/lean4/bridge_conformance_spec.cr` records a `compiled`, `hypothesized` or `refused` outcome for
+  every `Tartan::IR::Expr` subclass, so a new IR node without a bridge decision fails the suite, and
+  `scripts/check_agrees.rb` reports the three outcomes separately.
+- `spec/fixtures/agrees/narrow_form.rb` and `effect_form.cr` pin the narrowing and effect shapes at source level.
+
 ## [0.2.7] — 2026-12-21
 
 This release adds the checks that keep the verifier honest: a witness for every refuted obligation, a mutation self-test corpus, a guard that refuses pull requests weakening the checks, a behavioural round trip of the pure IR, and scripts that keep CI, local gates and generated files in sync.

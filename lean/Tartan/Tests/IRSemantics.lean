@@ -86,9 +86,51 @@ example : ¬ Typed emptyTyEnv (.ret (.lit .intTy none)) .stringTy := by
   cases h with
   | ret _ _ _ hvalue => cases hvalue
 
-/-- An assignment sequence that does not bind a value has no typing rule. -/
-example : ¬ Typed emptyTyEnv (.seq (.var "x") (.lit .intTy none)) .intTy := by
-  intro h
-  cases h
+/-- A narrowing branch types its then arm under the narrowed subject. -/
+private def narrowedEnv : TyEnv := TyEnv.extend emptyTyEnv "value" .stringTy
+
+private def narrowProgram : Tartan.IR.Expr :=
+  .ret (.narrow .isA (.var "value") .stringTy (.var "value") (.lit .stringTy none))
+
+private theorem narrowProgramTyped : Typed narrowedEnv narrowProgram .stringTy := by
+  have hΓ : narrowedEnv "value" = some .stringTy := by unfold narrowedEnv TyEnv.extend; simp
+  have hThen : Typed (TyEnv.extend narrowedEnv "value" .stringTy) (.var "value") .stringTy :=
+    Typed.var _ "value" .stringTy (by unfold TyEnv.extend; simp)
+  exact Typed.ret _ _ _ (Typed.narrowVar narrowedEnv .isA "value" .stringTy .stringTy .stringTy
+    (.var "value") (.lit .stringTy none) hΓ Subtype.stringTy hThen (Typed.lit narrowedEnv .stringTy none))
+
+/-- A narrowing branch lowers to the narrowing node, test type included. -/
+example : lower narrowProgram =
+    .ret (.narrow .isA (.var "value") .stringTy (.var "value") (.lit .stringTy none)) := rfl
+
+/-- Rebinding an existing local at its own type is typed without extending the
+context, so the lowered `letE` is not a fresh binding. -/
+private def rebindEnv : TyEnv := TyEnv.extend emptyTyEnv "x" .intTy
+
+private def rebindProgram : Tartan.IR.Expr :=
+  .ret (.seq (.assign "x" (.lit .intTy none)) (.var "x"))
+
+private theorem rebindProgramTyped : Typed rebindEnv rebindProgram .intTy := by
+  have hΓ : rebindEnv "x" = some .intTy := by
+    unfold rebindEnv TyEnv.extend
+    simp
+  exact Typed.ret _ _ _ (Typed.assignSeqSame rebindEnv "x" (.lit .intTy none) (.var "x")
+    .intTy .intTy hΓ (Typed.lit rebindEnv .intTy none) (Typed.var rebindEnv "x" .intTy hΓ))
+
+example : lower rebindProgram = .ret (.letE "x" (.lit .intTy none) (.var "x")) := rfl
+
+/-- An opaque call carries its recorded result type; its typing needs no
+hypothesis, and its runtime step carries the state-preservation hypothesis the
+emitter records. -/
+example : Typed emptyTyEnv (.effect "call:Int32#+" .intTy) .intTy :=
+  Typed.effect emptyTyEnv "call:Int32#+" .intTy
+
+example : lower (.effect "call:Int32#+" .intTy) = .effect "call:Int32#+" .intTy := rfl
+
+example : Subtype intValue.ty .intTy ∧ State.WellFormed emptyTyEnv State.empty :=
+  evalM_preserves_type_ir (Compiles.effect "call:Int32#+" .intTy)
+    (EvalM.effect 0 "call:Int32#+" .intTy State.empty intValue State.empty
+      (Subtype.intTy) (by intro Γ hwf; exact hwf))
+    (Typed.effect emptyTyEnv "call:Int32#+" .intTy) emptyWellFormed
 
 end Tartan.Tests.IRSemantics

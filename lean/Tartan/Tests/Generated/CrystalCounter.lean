@@ -8,11 +8,20 @@
 
 import Tartan.Types
 import Tartan.Subtyping
+import Tartan.IR
 
 namespace Tartan.Tests.Generated.CrystalCounter
 
 def counter : Tartan.Ty :=
   Tartan.Ty.intTy
+
+def counter_expr : Tartan.Expr :=
+  (Tartan.Expr.effect "call:Int32#+" (Tartan.Ty.intTy))
+
+def counter_ir : Tartan.IR.Expr :=
+  (Tartan.IR.Expr.effect "call:Int32#+" (Tartan.Ty.intTy))
+
+theorem counter_agrees : counter_expr = Tartan.IR.lower counter_ir := rfl
 
 theorem counter_sound : Tartan.Subtype (counter) (Tartan.Ty.intTy) := by
   exact Tartan.subtype_refl _
