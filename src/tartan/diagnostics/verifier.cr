@@ -3,6 +3,7 @@ require "./diagnostic"
 require "./lean_output"
 require "./lean_runner"
 require "./reporter"
+require "./witness"
 require "../backends/lean4/emitter"
 require "./report"
 require "../cache"
@@ -172,7 +173,10 @@ module Tartan
       ) : Report
         return Report.new([] of Diagnostic, hypotheses) if result.success?
         diagnostics = Reporter.diagnostics_for(result, method, path)
-        return Report.new(diagnostics, hypotheses) if IR::Type.refutable?(method.body.static_type, method.return_type)
+        if IR::Type.refutable?(method.body.static_type, method.return_type)
+          witness = Witness.describe(method)
+          return Report.new(diagnostics.map(&.with_witness(witness)), hypotheses)
+        end
         # A module TARTAN believed correct was rejected: the emitter, a premise
         # or the toolchain fell short, which is a limit and not a counterexample.
         Report.new([limitation(diagnostics)] + diagnostics, hypotheses)

@@ -225,7 +225,9 @@ statement matches the Ruby or Crystal source. A translator defect can therefore 
 Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
 core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
 harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
-branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus.
+branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus. A second check prints the pure
+part of a method back to Ruby and compares its behaviour with the source, so a translation that keeps the IR shape but
+changes evaluation order or repeats a side effect is not invisible.
 
 ### IR to EvalM
 
@@ -893,12 +895,23 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ## Development
 
 ```shell
-crystal tool format --check src spec bin scripts
-crystal spec
+./scripts/with_prism.sh crystal tool format --check src spec bin scripts
+./scripts/with_prism.sh shards build tartan ameba catalyst
+./scripts/with_prism.sh crystal spec
 ./bin/ameba
 ./bin/catalyst --ci src spec bin scripts
+./scripts/measure.sh --check
+./scripts/benchmark.sh --check
+./scripts/lint_c.sh
+./scripts/check_docs.sh
+./bin/tartan corpus corpus/crystal
+./bin/tartan corpus corpus/ruby
+./scripts/check_ci_parity.sh
+./scripts/check_generated.sh
 cd lean && lake build && lake lint
 ```
+
+The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
@@ -914,6 +927,10 @@ for every cutoff reason; CI runs it after the binary is built, so documentation 
 ```
 
 <!-- docs-check:end -->
+
+## Checks not weakened
+
+The `not weakened` workflow runs on pull requests into `master` and release branches. It checks out the base branch, computes the merge with `git merge-tree` as data, and runs `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
 
 ## CI and releases
 
@@ -988,6 +1005,10 @@ functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR
 extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
 Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are available; linting the stub
 declarations alone would not exercise them meaningfully.
+
+## Mutation self-tests
+
+`spec/tartan/mutation_spec.cr` checks that the verifier, fidelity harness, certificate checker, C audit, ZJIT audit and declarations converter fail on known-bad input. The covered failure modes and blind spots live in [MUTATIONS.md](MUTATIONS.md); run the cases with `./scripts/with_prism.sh crystal spec spec/tartan/mutation_spec.cr`.
 
 ## Static tooling
 

@@ -74,10 +74,8 @@ Two runs over the same source produce the same ids, so premises are diffable in 
 `tartan verify --format text` renders the same diagnostics as text:
 
 ```
-src/example.cr:10:2: error [lean.tactic_error] Tactic `apply` failed: ...
-  ⊢ Tartan.Subtype Tartan.Ty.intTy Tartan.Ty.stringTy
-  trace:
-    return Tartan.Ty.intTy
+src/example.cr:10:2: error [tartan.refuted_obligation] Tartan.Ty.intTy is not below Tartan.Ty.stringTy
+  witness: 1 : Tartan.Ty.intTy is not a Tartan.Ty.stringTy
 ```
 
 A clean run prints `No diagnostics.` followed by the verdict line. The report goes to stdout; usage errors
@@ -98,7 +96,7 @@ whose
 
 | Source           | `ruleId`                                                | `level`                                                        | Location                                | Properties                                        |
 |------------------|---------------------------------------------------------|----------------------------------------------------------------|-----------------------------------------|---------------------------------------------------|
-| Diagnostic       | `code`, unchanged                                       | `error` for `error`, `warning` for `warning`, `note` otherwise | `file` and `line`/`column` when present | `symbol`, `goal`, `trace`                         |
+| Diagnostic       | `code`, unchanged                                       | `error` for `error`, `warning` for `warning`, `note` otherwise | `file` and `line`/`column` when present | `symbol`, `goal`, `trace`, `witness`              |
 | Open premise     | `tartan.open_premise`                                   | `note`                                                         | none                                    | `id`, `symbol`, `contract`, `lean_prop`, `method` |
 | Cutoff event     | the cutoff token, for example `cutoff.missing_contract` | `warning`                                                      | span start line and column when present | `symbol`, `hint`                                  |
 | Coverage entry   | `tartan.refuted_obligation` or the cutoff token         | `error` for refuted, `warning` for cutoff                      | method `file`                           | `symbol`, `verdict`, `hint` for cutoffs           |
@@ -140,6 +138,7 @@ Fields are always present, in this order:
 | `column`   | integer or null | 1-based column. Null when Lean reported no position.                                  |
 | `goal`     | string or null  | Lean's context and goal, including hypotheses. Null when the message carries no goal. |
 | `trace`    | array of string | Branch trace of the method body, empty when there is none.                            |
+| `witness`  | string or null  | Finite counterexample value for a refuted obligation, null for every other verdict.  |
 
 `file`, `line`, and `column` point at the method's source span whenever the IR method has one, because Lean reports
 positions in the generated module, not in the original source. Errors that come from the toolchain itself keep the
@@ -148,6 +147,11 @@ generated path or no position at all.
 `trace` walks the IR body and records branches, calls, and returns with their static types, for example
 `branch IsA Tartan.Ty.intTy at src/example.cr:10:2`, `subject: Tartan.Ty.intTy`, `then:`, `else:`. It answers "which
 branch produced this obligation" when Lean only names a line of generated code.
+
+`witness` is present on every refuted obligation. It is a finite value of the inferred primitive type, taken from a
+literal body when one exists and otherwise from a representative value (`0`, `true`, `nil`, `0.0`, `""` or
+`:example`), followed by the inferred and declared types. A witness shows why the types cannot meet; it is not a claim
+that a particular call returns that value.
 
 ## Codes
 

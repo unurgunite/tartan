@@ -156,6 +156,9 @@ module Tartan
       if goal = diagnostic.goal
         properties["goal"] = goal
       end
+      if witness = diagnostic.witness
+        properties["witness"] = witness
+      end
       Result.new(
         diagnostic.code,
         level_for(diagnostic.severity),

@@ -222,6 +222,7 @@ module Tartan
         item["column"]?.try(&.as_i?),
         item["goal"]?.try(&.as_s?),
         item["trace"]?.try(&.as_a?).try(&.map(&.as_s)) || [] of String,
+        item["witness"]?.try(&.as_s?),
       )
     end
   end

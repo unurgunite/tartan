@@ -8,8 +8,9 @@ require "../spec/support/crystal_golden_fixtures"
 #
 # The output is compared byte-for-byte by
 # `spec/tartan/backends/lean4/emitter_golden_spec.cr`.
-golden_dir = File.expand_path("../lean/Tartan/Tests/Generated", __DIR__)
-aggregator_path = File.expand_path("../lean/Tartan/Tests/Generated.lean", __DIR__)
+output_root = ENV["TARTAN_GOLDEN_OUT"]?
+golden_dir = output_root ? File.join(output_root, "Generated") : File.expand_path("../lean/Tartan/Tests/Generated", __DIR__)
+aggregator_path = output_root ? File.join(output_root, "Generated.lean") : File.expand_path("../lean/Tartan/Tests/Generated.lean", __DIR__)
 fixtures = Tartan::SpecSupport::EmitterGoldenFixtures.all +
            Tartan::SpecSupport::CrystalGoldenFixtures.all
 
