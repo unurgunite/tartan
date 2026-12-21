@@ -924,6 +924,10 @@ for every cutoff reason; CI runs it after the binary is built, so documentation 
 
 <!-- docs-check:end -->
 
+## Checks not weakened
+
+The `not weakened` workflow runs on pull requests into `master` and release branches. It checks out the base branch, computes the merge with `git merge-tree` as data, and runs `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
+
 ## CI and releases
 
 GitHub Actions runs the Crystal checks on Ubuntu 22.04, then builds and verifies the Lean project. The `ci` job is the
