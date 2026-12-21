@@ -8,6 +8,12 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- Refuted obligations carry a `witness` field in JSON, text and SARIF output: a finite value of the inferred primitive type together with the inferred and declared types.
+
 ## [0.2.6] — 2026-12-21
 
 This release connects the canonical IR to Lean's `EvalM` semantics, proves that a typed pure-fragment expression preserves its type when evaluated, and checks that the emitted `Tartan.Expr` agrees with the reference lowering in the kernel.

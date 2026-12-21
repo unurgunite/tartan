@@ -13,6 +13,7 @@ module Tartan
       getter column : Int32?
       getter goal : String?
       getter trace : Array(String)
+      getter witness : String?
 
       def initialize(
         @code : String,
@@ -23,7 +24,13 @@ module Tartan
         @column : Int32? = nil,
         @goal : String? = nil,
         @trace : Array(String) = [] of String,
+        @witness : String? = nil,
       )
+      end
+
+      def with_witness(value : String?) : Diagnostic
+        return self unless value
+        Diagnostic.new(@code, @severity, @message, @file, @line, @column, @goal, @trace, value)
       end
 
       def error? : Bool
@@ -49,6 +56,7 @@ module Tartan
               @trace.each { |line| json.string(line) }
             end
           end
+          json.field "witness", @witness
         end
       end
     end

@@ -143,6 +143,7 @@ module Tartan
         io << diagnostic.severity << " [" << diagnostic.code << "] " << diagnostic.message << '\n'
         write_goal(io, diagnostic.goal)
         write_trace(io, diagnostic.trace)
+        write_witness(io, diagnostic.witness)
       end
 
       private def write_goal(io : IO, goal : String?) : Nil
@@ -154,6 +155,11 @@ module Tartan
         return if trace.empty?
         io << "  trace:\n"
         trace.each { |line| io << "    " << line << '\n' }
+      end
+
+      private def write_witness(io : IO, witness : String?) : Nil
+        return unless witness
+        io << "  witness: " << witness << '\n'
       end
     end
   end
