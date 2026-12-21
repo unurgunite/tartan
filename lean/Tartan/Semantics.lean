@@ -49,6 +49,16 @@ namespace TyEnv
 def extend (Γ : TyEnv) (name : String) (T : Ty) : TyEnv :=
   fun n => if n = name then some T else Γ n
 
+/-- Rebinding an existing name at its current type leaves the environment
+unchanged. -/
+theorem extend_same {Γ : TyEnv} {name : String} {T : Ty} (h : Γ name = some T) :
+    Γ.extend name T = Γ := by
+  funext n
+  by_cases hn : n = name
+  · subst hn
+    simp [extend, h]
+  · simp [extend, hn]
+
 end TyEnv
 
 /-- A machine state with a heap, a runtime environment, and a fresh-address watermark. -/
@@ -96,16 +106,32 @@ def WellFormed (Γ : TyEnv) (s : State) : Prop :=
 
 end State
 
+/-- Runtime predicates whose truth selects a narrowed branch. -/
+inductive NarrowKind where
+  /-- A runtime `is_a?` check against a test type. -/
+  | isA
+  /-- A runtime `nil?` check. -/
+  | isNil
+  deriving Repr
+
 /-- The pure ANF expression language. -/
 inductive Expr where
   /-- A literal of a fixed type, with an optional boolean payload. -/
   | lit (ty : Ty) (boolValue : Option Bool)
   /-- A variable read. -/
   | var (name : String)
-  /-- A let binding.  The name must be fresh in the surrounding typing context. -/
+  /-- A let binding.  The name must be fresh in the surrounding typing context,
+  or rebind an existing binding at the same type. -/
   | letE (name : String) (value : Expr) (body : Expr)
   /-- A two-way branch on a boolean condition. -/
   | ite (cond : Expr) (thenB : Expr) (elseB : Expr)
+  /-- A narrowing branch: `isA` narrows the subject variable to the test type in
+  its then arm; `isNil` narrows it to `nilTy`. -/
+  | narrow (kind : NarrowKind) (subject : Expr) (testTy : Ty) (thenB : Expr) (elseB : Expr)
+  /-- An opaque effectful node (call, read, write, equality test, or
+  `respond_to?`).  Arguments are evaluated by surrounding `letE` bindings;
+  the node's result type and state preservation are assumptions, not claims. -/
+  | effect (tag : String) (ty : Ty)
   /-- A return of a value. -/
   | ret (value : Expr)
   deriving Repr
@@ -118,6 +144,9 @@ inductive Pure : Expr → Prop where
       Pure value → Pure body → Pure (.letE name value body)
   | ite {cond thenB elseB : Expr} :
       Pure cond → Pure thenB → Pure elseB → Pure (.ite cond thenB elseB)
+  | narrow {kind : NarrowKind} {subject thenB elseB : Expr} {testTy : Ty} :
+      Pure subject → Pure thenB → Pure elseB → Pure (.narrow kind subject testTy thenB elseB)
+  | effect (tag : String) (ty : Ty) : Pure (.effect tag ty)
   | ret {value : Expr} : Pure value → Pure (.ret value)
 
 /-- Static typing for the pure fragment. -/
@@ -131,13 +160,45 @@ inductive HasType : TyEnv → Expr → Ty → Prop where
       HasType Γ value T →
       HasType (TyEnv.extend Γ name T) body U →
       HasType Γ (.letE name value body) U
+  | letESame (Γ : TyEnv) (name : String) (value body : Expr) (T U : Ty) :
+      Γ name = some T →
+      HasType Γ value T →
+      HasType Γ body U →
+      HasType Γ (.letE name value body) U
   | ite (Γ : TyEnv) (cond thenB elseB : Expr) (T : Ty) :
       HasType Γ cond .boolTy →
       HasType Γ thenB T →
       HasType Γ elseB T →
       HasType Γ (.ite cond thenB elseB) T
+  | narrowVar (Γ : TyEnv) (kind : NarrowKind) (name : String) (testTy T subjectTy : Ty)
+      (thenB elseB : Expr) :
+      Γ name = some subjectTy →
+      Subtype testTy subjectTy →
+      HasType (TyEnv.extend Γ name testTy) thenB T →
+      HasType Γ elseB T →
+      HasType Γ (.narrow kind (.var name) testTy thenB elseB) T
+  | narrow (Γ : TyEnv) (kind : NarrowKind) (subject thenB elseB : Expr) (testTy T U : Ty) :
+      HasType Γ subject U →
+      HasType Γ thenB T →
+      HasType Γ elseB T →
+      HasType Γ (.narrow kind subject testTy thenB elseB) T
+  | effect (Γ : TyEnv) (tag : String) (ty : Ty) :
+      HasType Γ (.effect tag ty) ty
   | ret (Γ : TyEnv) (value : Expr) (T : Ty) :
       HasType Γ value T → HasType Γ (.ret value) T
+
+/-- The runtime predicate outcome assumed by a narrowing branch.  A true
+`isA` or `isNil` match carries the subtype witness that justifies narrowing;
+the false case carries the complementary negative fact. -/
+inductive NarrowMatch : NarrowKind → Ty → Value → Bool → Prop where
+  | isA_true (v : Value) (testTy : Ty) :
+      Subtype v.ty testTy → NarrowMatch .isA testTy v true
+  | isA_false (v : Value) (testTy : Ty) :
+      ¬ Subtype v.ty testTy → NarrowMatch .isA testTy v false
+  | isNil_true (v : Value) (testTy : Ty) :
+      testTy = .nilTy → Subtype v.ty testTy → NarrowMatch .isNil testTy v true
+  | isNil_false (v : Value) (testTy : Ty) :
+      ¬ Subtype v.ty .nilTy → NarrowMatch .isNil testTy v false
 
 /-- Fuel-indexed big-step evaluation for the pure fragment. -/
 inductive EvalM : Nat → Expr → State → Value → State → Prop where
@@ -157,6 +218,18 @@ inductive EvalM : Nat → Expr → State → Value → State → Prop where
       EvalM fuel cond s vc s1 →
       EvalM fuel (bif vc.isTrue then thenB else elseB) s1 v s2 →
       EvalM (fuel + 1) (.ite cond thenB elseB) s v s2
+  | narrow (fuel : Nat) (kind : NarrowKind) (subject thenB elseB : Expr)
+      (testTy : Ty) (s : State) (vc : Value) (s1 : State) (b : Bool)
+      (v : Value) (s2 : State) :
+      EvalM fuel subject s vc s1 →
+      NarrowMatch kind testTy vc b →
+      EvalM fuel (bif b then thenB else elseB) s1 v s2 →
+      EvalM (fuel + 1) (.narrow kind subject testTy thenB elseB) s v s2
+  | effect (fuel : Nat) (tag : String) (ty : Ty)
+      (s : State) (v : Value) (s' : State) :
+      Subtype v.ty ty →
+      (∀ Γ : TyEnv, State.WellFormed Γ s → State.WellFormed Γ s') →
+      EvalM fuel (.effect tag ty) s v s'
   | ret (fuel : Nat) (value : Expr) (s : State) (v : Value) (s1 : State) :
       EvalM fuel value s v s1 →
       EvalM (fuel + 1) (.ret value) s v s1
@@ -212,6 +285,37 @@ private theorem WellFormed.alloc {Γ : TyEnv} {s : State} {name : String} {T : T
     WellFormed (TyEnv.extend Γ name T) (s.alloc name v) :=
   ⟨EnvMatches.alloc hwf.1 hsub hwf.2, Fresh.alloc hwf.2⟩
 
+private theorem EnvMatches.extend_narrow {Γ : TyEnv} {s : State} {name : String}
+    {testTy : Ty} {addr : Addr} {v : Value}
+    (hm : EnvMatches Γ s) (henv : s.env name = some addr)
+    (hheap : s.heap addr = some v) (hsub : Subtype v.ty testTy) :
+    EnvMatches (TyEnv.extend Γ name testTy) s := by
+  intro n U hn
+  by_cases h : n = name
+  · subst h
+    have hU : testTy = U := by simpa [TyEnv.extend] using hn
+    subst U
+    exact ⟨addr, v, henv, hheap, hsub⟩
+  · have hn' : Γ n = some U := by simpa [TyEnv.extend, h] using hn
+    exact hm n U hn'
+
+private theorem EnvMatches.drop_narrow {Γ : TyEnv} {s : State} {name : String}
+    {testTy subjectTy : Ty}
+    (hm : EnvMatches (TyEnv.extend Γ name testTy) s)
+    (hΓ : Γ name = some subjectTy) (hsub : Subtype testTy subjectTy) :
+    EnvMatches Γ s := by
+  intro n U hn
+  by_cases h : n = name
+  · subst n
+    have hU : subjectTy = U := by simpa [hΓ] using hn
+    subst U
+    rcases hm name testTy (by simp [TyEnv.extend]) with
+      ⟨addr, v, henv, hheap, hvsub⟩
+    exact ⟨addr, v, henv, hheap, Subtype.trans hvsub hsub⟩
+  · have hn' : TyEnv.extend Γ name testTy n = some U := by
+      simpa [TyEnv.extend, h] using hn
+    exact hm n U hn'
+
 private theorem EnvMatches.drop_extend {Γ : TyEnv} {s : State} {name : String} {T : Ty}
     (hm : EnvMatches (TyEnv.extend Γ name T) s) (hfresh : Γ name = none) :
     EnvMatches Γ s := by
@@ -259,16 +363,24 @@ theorem evalM_preserves_type
       exact ⟨hsub', hwf⟩
   | letE fuel name value body s v s1 v2 s2 hevValue hevBody ihValue ihBody =>
       intro Γ T hp hty hwf
-      cases hp
-      cases hty
-      have hpv : Pure value := by assumption
-      have hpb : Pure body := by assumption
-      have hfresh : Γ name = none := by assumption
-      rcases ihValue hpv (by assumption) hwf with ⟨hsubv, hwf1⟩
-      have hwfAlloc : State.WellFormed (TyEnv.extend Γ name _) (s1.alloc name v) :=
-        State.WellFormed.alloc hwf1 hsubv
-      rcases ihBody hpb (by assumption) hwfAlloc with ⟨hsubBody, hwf2⟩
-      exact ⟨hsubBody, State.WellFormed.drop_extend hwf2 hfresh⟩
+      cases hp with
+      | letE hpv hpb =>
+        cases hty with
+        | letE =>
+          rename_i Tval hfresh hval hbody
+          rcases ihValue hpv hval hwf with ⟨hsubv, hwf1⟩
+          have hwfAlloc : State.WellFormed (TyEnv.extend Γ name Tval) (s1.alloc name v) :=
+            State.WellFormed.alloc hwf1 hsubv
+          rcases ihBody hpb hbody hwfAlloc with ⟨hsubBody, hwf2⟩
+          exact ⟨hsubBody, State.WellFormed.drop_extend hwf2 hfresh⟩
+        | letESame =>
+          rename_i Tval hsame hval hbody
+          rcases ihValue hpv hval hwf with ⟨hsubv, hwf1⟩
+          have hwfAlloc : State.WellFormed (TyEnv.extend Γ name Tval) (s1.alloc name v) :=
+            State.WellFormed.alloc hwf1 hsubv
+          rw [TyEnv.extend_same hsame] at hwfAlloc
+          rcases ihBody hpb hbody hwfAlloc with ⟨hsubBody, hwf2⟩
+          exact ⟨hsubBody, hwf2⟩
   | ite fuel cond thenB elseB s vc s1 v s2 hevCond hevBranch ihCond ihBranch =>
       intro Γ T hp hty hwf
       cases hp
@@ -289,6 +401,40 @@ theorem evalM_preserves_type
         · simpa [h] using hte
         · simpa [h] using htt
       exact ihBranch hpBranch htBranch hwf1
+  | narrow fuel kind subject thenB elseB testTy s vc s1 b v s2 hevSubject hmatch hevBranch ihSubject ihBranch =>
+      intro Γ T hp hty hwf
+      cases hp with
+      | narrow hpSubject hpThen hpElse =>
+        cases hty with
+        | narrowVar _ _ name _ _ subjectTy _ _ hΓ hsubTy hThen hElse =>
+            cases hevSubject with
+            | var _ _ _ addr vc henv hheap =>
+              cases hmatch with
+              | isA_true vc' testTy' hsub =>
+                  have hwfN : State.WellFormed (TyEnv.extend Γ name testTy) s :=
+                    ⟨State.EnvMatches.extend_narrow hwf.1 henv hheap hsub, hwf.2⟩
+                  obtain ⟨hvt, hwf2⟩ := ihBranch hpThen hThen hwfN
+                  exact ⟨hvt, ⟨State.EnvMatches.drop_narrow hwf2.1 hΓ hsubTy, hwf2.2⟩⟩
+              | isNil_true vc' testTy' hnil hsub =>
+                  have hwfN : State.WellFormed (TyEnv.extend Γ name testTy) s :=
+                    ⟨State.EnvMatches.extend_narrow hwf.1 henv hheap hsub, hwf.2⟩
+                  obtain ⟨hvt, hwf2⟩ := ihBranch hpThen hThen hwfN
+                  exact ⟨hvt, ⟨State.EnvMatches.drop_narrow hwf2.1 hΓ hsubTy, hwf2.2⟩⟩
+              | isA_false vc' _ _ => simpa using ihBranch hpElse hElse hwf
+              | isNil_false vc' _ _ => simpa using ihBranch hpElse hElse hwf
+        | narrow Γ kind subject thenB elseB testTy T U hSubject hThen hElse =>
+            have hpv : Pure subject := by assumption
+            obtain ⟨_, hwf1⟩ := ihSubject hpv hSubject hwf
+            cases hmatch with
+            | isA_true vc' _ _ => simpa using ihBranch hpThen hThen hwf1
+            | isNil_true vc' _ _ => simpa using ihBranch hpThen hThen hwf1
+            | isA_false vc' _ _ => simpa using ihBranch hpElse hElse hwf1
+            | isNil_false vc' _ _ => simpa using ihBranch hpElse hElse hwf1
+  | effect fuel tag ty s v s' hsub hstate =>
+      intro Γ T hp hty hwf
+      cases hp
+      cases hty
+      exact ⟨hsub, hstate Γ hwf⟩
   | ret fuel value s v s1 hevValue ihValue =>
       intro Γ T hp hty hwf
       cases hp

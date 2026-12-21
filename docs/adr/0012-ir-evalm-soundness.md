@@ -18,6 +18,10 @@ and an environment of variable types; a `Compiles` relation lowers the same expr
 - a variable lowers to `Tartan.Expr.var`;
 - a `seq` whose first statement assigns a value lowers to `Tartan.Expr.letE` and the rest of the sequence;
 - a truthy `ite` over a `BoolTy` subject lowers to `Tartan.Expr.ite`;
+- a narrowing branch over a variable lowers to `Tartan.Expr.narrow` (or `Tartan.IR.Expr.narrow`), which narrows the
+  subject in the then arm under `Typed.narrowVar` and steps according to `NarrowMatch`;
+- an opaque call, read, write, literal equality test or `respond_to?` lowers to an `effect` node tagged with its
+  origin, whose result type and state preservation are `HasType.effect`/`EvalM.effect` hypotheses;
 - a return lowers to `Tartan.Expr.ret`.
 
 The Crystal encoders also normalize statement-position early returns before lowering: a `seq` whose first expression
@@ -28,8 +32,11 @@ statement-position literals or variables are dropped. Thus `return 1 if flag; 2`
 trusted encoder step rather than a theorem about the raw IR.
 
 `Tartan.IR.lower` is the reference lowering that implements these rules, and `lower_spec` proves that every
-`Compiles` derivation agrees with it. The bridge types each assignment as a fresh binding (`Typed.assignSeq` requires
-`Γ name = none`); rebinding an existing local is outside the fragment and is left to a later slice.
+`Compiles` derivation agrees with it. The bridge types an assignment either as a fresh binding (`Typed.assignSeq`
+requires `Γ name = none`) or as a same-type rebinding of an existing local (`Typed.assignSeqSame`, justified by
+`TyEnv.extend_same`). `spec/tartan/backends/lean4/bridge_conformance_spec.cr` records one outcome — `compiled`,
+`hypothesized` or `refused` — for every `Tartan::IR::Expr` subclass, so a node added to the IR without a bridge
+decision fails the suite instead of silently dropping out of the fragment.
 
 The proved theorems are `compiles_pure`, `compiles_typed` and `evalM_preserves_type_ir`: a typed IR expression that
 compiles and evaluates for enough fuel produces a value whose type is a subtype of the declared type while the state
@@ -51,7 +58,7 @@ every certificate bundle for a pure method. The `_agrees` theorem closes the gap
 the reference lowering, but it is not a proof that the Ruby or Crystal source translates to the IR correctly: the
 frontend, translator, pure-sequence normalizer and serializer remain the trusted base described in
 [THREAT-MODEL.md](../../THREAT-MODEL.md) and [FIDELITY.md](../../FIDELITY.md). Calls, exceptions, loops, ivars,
-globals, phis, rescue, records and non-boolean branches remain outside the pure fragment; they stay explicit
-hypotheses or cutoffs under ADR 0002. The `refinement` judgment is left for a later slice that models those effects,
+globals, phis, rescue, records and non-boolean branches remain outside the pure fragment, and so do narrowing over a
+non-variable subject and effect nodes with compound operands; they stay explicit hypotheses or cutoffs under ADR 0002. The `refinement` judgment is left for a later slice that models those effects,
 and a pure-fragment certificate is a statement about the typed IR, not a proof of the source program's runtime
 behavior.

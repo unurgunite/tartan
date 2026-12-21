@@ -11,8 +11,8 @@ This note states what it trusts, what it limits, and what remains out of scope.
   `tartan cert --check` checks it without trusting the tool that produced it.
 - **The Lean toolchain** (`lake`, `lean`, the core library) is trusted. TARTAN executes it for every proof run, so a
   hostile toolchain on `PATH` is outside the boundary.
-- **The frontend, the AST-to-IR translator, the canonical serializer, the early-return normalizer and the Lean
-  emitter** are trusted code. The Lean kernel checks that the proof matches the emitted statement, not that the
+- **The frontend, the AST-to-IR translator, the canonical serializer, the early-return normalizer, the IR bridge
+  encoders and the Lean emitter** are trusted code. The Lean kernel checks that the proof matches the emitted statement, not that the
   statement describes the Ruby or Crystal source. A defect in translation or normalization can weaken or misdescribe
   a theorem while Lean still accepts it, so source-to-IR fidelity is assumed rather than proved.
   [FIDELITY.md](FIDELITY.md) describes the structural test harness that catches dropped branches, widened types and
