@@ -225,7 +225,9 @@ statement matches the Ruby or Crystal source. A translator defect can therefore 
 Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
 core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
 harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
-branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus.
+branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus. A second check prints the pure
+part of a method back to Ruby and compares its behaviour with the source, so a translation that keeps the IR shape but
+changes evaluation order or repeats a side effect is not invisible.
 
 ### IR to EvalM
 
@@ -908,6 +910,8 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/check_generated.sh
 cd lean && lake build && lake lint
 ```
+
+The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
