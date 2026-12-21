@@ -1195,6 +1195,9 @@ describe Tartan::Frontends::Ruby::Frontend do
       end
       RUBY
     method.body.should be_a(Tartan::IR::Rescue)
+    rescue_expr = method.body.as(Tartan::IR::Rescue)
+    rescue_expr.rescue_var.should eq("error")
+    rescue_expr.exception_type.should eq(Tartan::IR::Type::Nominal.new("Exception"))
     method.body.static_type.normalize.to_lean.should contain("intTy")
     method.body.static_type.normalize.to_lean.should contain(%(Tartan.Ty.nominal "Exception" []))
   end

@@ -658,7 +658,13 @@ The supported subset is deliberately small:
 - Methods whose parameters and return type are fully declared.
 - Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
 - Local variables, assignment, `return`, literals, and sequential bodies.
-- `if` with `is_a?` or `nil?` conditions, which narrow the tested local in both branches.
+- `if` and `unless`, with `is_a?` or `nil?` conditions that narrow the tested local in both branches, and any other
+  condition as a plain branch.
+- `case`/`when` and `&&`/`||`, lowered to branches. `when` compares with `===`, which the IR does not model, so the
+  subject stands in as the test and the result type is the union of every arm.
+- `while` and `until` loops, typed as the body's type or `nil` because the body may not run.
+- `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
+  its arm.
 - Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
   an array accessor, plus methods already declared in the same file.
 
