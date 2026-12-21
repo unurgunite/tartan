@@ -5,7 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fixtures="$root/spec/fixtures/cruby_c"
 clang_bin="${TARTAN_CLANG:-clang}"
 
-"$clang_bin" -fsyntax-only -Wall -Wextra -Werror \
+"$clang_bin" -fsyntax-only -Wall -Wextra -Werror -Wpedantic \
   -I "$fixtures" \
   "$fixtures/safe.c" \
   "$fixtures/unsafe.c" \

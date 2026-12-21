@@ -1,0 +1,10 @@
+# TARTAN C style for the CRuby fixtures: close to the CRuby sources the
+# fixtures are adapted from, with a two-space indent and a 100 column limit.
+BasedOnStyle: LLVM
+IndentWidth: 2
+ColumnLimit: 100
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+BreakBeforeBraces: Attach
+PointerAlignment: Right
+SortIncludes: Never

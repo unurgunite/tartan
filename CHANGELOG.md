@@ -20,6 +20,10 @@ with a `Top` goal as a cutoff rather than a proof.
 - `SemanticExpr` and `SemanticIR` emit the new terms, accept a phi only when every incoming value is a plain variable
   read, and keep an assignment whose binding nobody reads as the value it evaluates, so a loop body ending in an
   assignment encodes. `spec/fixtures/agrees/` gained `rescue_form.rb`, `loop_form.cr` and `phi_form.cr`.
+- `./scripts/c_tooling.sh` runs `clang-format`, `clang-tidy` (`bugprone-*`, `performance-*`), `cppcheck` and the Clang
+  static analyzer over the CRuby fixtures, with `--strict` turning a missing tool into an error. A checked-in
+  `.clang-format` fixes the C style, `scripts/lint_c.sh` adds `-Wpedantic`, and CI installs the tool set in a `C tooling`
+  job.
 
 ## [0.2.9] — 2026-12-21
 

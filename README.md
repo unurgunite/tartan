@@ -946,6 +946,7 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/measure.sh --check
 ./scripts/benchmark.sh --check
 ./scripts/lint_c.sh
+./scripts/c_tooling.sh --strict
 ./scripts/check_docs.sh
 ./bin/tartan corpus corpus/crystal
 ./bin/tartan corpus corpus/ruby
@@ -1062,8 +1063,13 @@ types onto the wrong arguments. The access table recognizes both the lowercase s
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json and msgpack
 extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
-Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are available; linting the stub
-declarations alone would not exercise them meaningfully.
+`./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
+the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
+warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
+because CRuby's own header accessors cast a `VALUE` to a pointer, which is the shape the stub mirrors. Without
+`--strict` a missing tool is reported and skipped; CI installs the whole set and runs it with `--strict`. The C
+fixtures are syntax-only, so the sanitizers and the profilers named in the tooling list need runnable C code and
+wait for one.
 
 ## Mutation self-tests
 
