@@ -697,6 +697,12 @@ the signature says `String` is a refutation instead of a tautology. `--declarati
 `tartan verify` and `tartan coverage`. Reports include a `declarations` object when a document is supplied: an `unused`
 count for the whole document, plus `missing` and `declined` symbol lists for this file.
 
+The type language those documents are written in has its own Lean model (`lean/Tartan/Decl.lean`): `meaning_sound`
+proves that a type accepted by a declaration is below the declaration's translation into `Tartan.Ty`, and union order
+or nesting does not change the accepted set. The text that renders and parses that language is not extracted from the
+model, so it is checked by examples and stays in the trusted base; [ADR 0013](docs/adr/0013-declaration-type-language.md)
+records both halves.
+
 The supported subset is the same shape as Crystal's, with Ruby spelling:
 
 - Modules and classes, walked for method definitions; `def self.foo` keeps the class-method flag.

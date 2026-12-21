@@ -215,6 +215,14 @@ The result type is a small language, not a general expression:
 - Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.
 
 The grammar has no escaping and no nesting beyond parentheses, so a manifest cannot express anything the IR cannot hold.
+`lean/Tartan/Decl.lean` gives this language a Lean model (`Tartan.DeclTy`) and a `Meaning` relation over kernel types,
+with `meaning_sound` proving that an accepted type is below the declaration's translation (`Subtype t (toTy d)`) and
+lemmas showing that union order and nested unions do not change the accepted set. That is what makes "the declaration
+says `String`" a statement about subtyping rather than a string someone parsed. The text layer itself —
+`TypeText.render` and `TypeParser.parse` — is not extracted from that model: the round trip is checked by examples in
+`spec/tartan/contracts/converter_spec.cr` and sits in the trusted base described in [THREAT-MODEL.md](THREAT-MODEL.md).
+See [ADR 0013](docs/adr/0013-declaration-type-language.md).
+
 A misspelled primitive is the sharp edge: `Intt` parses as a nominal type named `Intt` rather than failing, so the entry
 has to be read as written. `tartan ir` printing the type is how such a typo is caught, which is one reason the IR is
 the artifact worth reading when a verdict surprises you.
