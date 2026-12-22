@@ -231,6 +231,12 @@ branches, calls, blocks, exceptions, loops, multiple assignment and the existing
 part of a method back to Ruby and compares its behaviour with the source, so a translation that keeps the IR shape but
 changes evaluation order or repeats a side effect is not invisible.
 
+The statements themselves are part of the build. `lean/Tartan/Tests/Claims.lean` restates each headline theorem as a
+named `Prop` and proves that claim by the theorem, so a changed statement fails to elaborate even if the theorem name
+still exists. The same module runs `#audit_axioms`, which uses `Lean.collectAxioms` and accepts only `propext`,
+`Classical.choice` and `Quot.sound`; `sorryAx` and custom axioms fail it. `./scripts/check_claims.sh --self-test` runs
+this check, proves that a statement mismatch and a custom axiom are both rejected, and is part of the Lean CI job.
+
 ### IR to EvalM
 
 `lean/Tartan/IR.lean` adds a typed subset of the canonical IR, a `Compiles` relation that lowers it into the pure
@@ -964,6 +970,7 @@ ruby scripts/check_contracts.rb
 ./scripts/check_self_coverage.sh
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_agrees_source.rb --self-test
+./scripts/check_claims.sh --self-test
 cd lean && lake build && lake lint
 ```
 

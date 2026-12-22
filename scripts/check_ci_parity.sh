@@ -64,6 +64,7 @@ require_ci "Lean action" "leanprover/lean-action@v1"
 require_ci "Lean build" "build: true"
 require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"
+require_both "claim statements" "./scripts/check_claims.sh"
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1

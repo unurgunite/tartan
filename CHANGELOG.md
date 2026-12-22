@@ -26,6 +26,11 @@ with a `Top` goal as a cutoff rather than a proof.
   proof of source-to-IR fidelity.
 - `TRUST.md` states what a TARTAN proof covers, which components form the trusted base, what a result does not claim and
   how the boundary is tested. `README.md` and `THREAT-MODEL.md` link to it.
+- `lean/Tartan/Tests/Claims.lean` restates every headline theorem as a named `Prop` and proves each claim by the
+  theorem, so a changed statement breaks the build. Its `#audit_axioms` command collects the axiom closure through
+  `Lean.collectAxioms` and allows only `propext`, `Classical.choice` and `Quot.sound`.
+- `scripts/check_claims.sh` runs that check in CI and has a `--self-test` mode proving that a statement mismatch and a
+  custom axiom are both rejected.
 
 ### Fixed
 

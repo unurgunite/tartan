@@ -11,6 +11,7 @@ import Tartan.Tests.YjitFixtures
 import Tartan.Tests.ZjitFixtures
 import Tartan.Tests.IRSemantics
 import Tartan.Tests.DeclSemantics
+import Tartan.Tests.Claims
 import Tartan.Tactics
 
 open Tartan

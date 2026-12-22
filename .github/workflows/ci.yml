@@ -95,6 +95,9 @@ jobs:
         working-directory: lean
         run: lake build TartanTests
 
+      - name: Check claim statements and axioms
+        run: ./scripts/check_claims.sh --self-test
+
       - name: Check with Nanoda
         working-directory: lean
         run: |
