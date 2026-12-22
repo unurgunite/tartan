@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Crystal checks
         uses: ./.github/actions/crystal-check
@@ -64,7 +64,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Crystal checks
         uses: ./.github/actions/crystal-check
@@ -74,22 +74,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build and verify Lean
-        uses: leanprover/lean-action@v1
+        uses: ./.github/actions/lean-setup
         with:
-          lake-package-directory: lean
           build: true
-          test: false
           lint: true
-          # leanchecker segfaults on modules that import Tartan.Tactics, and a
-          # crash there also skips the nanoda and axiom-audit steps below. The
-          # Nanoda run and the axiom audit are the checks that actually matter.
-          leanchecker: false
-          axiom-audit: true
-          axiom-audit-allow: propext,Classical.choice,Quot.sound
-          use-github-cache: true
 
       - name: Build Lean tests
         working-directory: lean
@@ -135,15 +126,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Crystal
-        uses: crystal-lang/install-crystal@v1
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
         with:
           crystal: '1.22.3'
 
       - name: Cache shards
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/shards
           key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
@@ -154,7 +145,7 @@ jobs:
         run: shards install
 
       - name: Cache libprism
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/prism
           key: ${{ runner.os }}-libprism-2.2.0
@@ -167,14 +158,10 @@ jobs:
         run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
       - name: Set up Lean
-        uses: leanprover/lean-action@v1
+        uses: ./.github/actions/lean-setup
         with:
-          lake-package-directory: lean
           build: true
-          test: false
           lint: false
-          axiom-audit: false
-          use-github-cache: true
 
       - name: Build tartan
         run: shards build tartan
@@ -194,15 +181,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Crystal
-        uses: crystal-lang/install-crystal@v1
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
         with:
           crystal: '1.22.3'
 
       - name: Cache shards
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/shards
           key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
@@ -213,7 +200,7 @@ jobs:
         run: shards install
 
       - name: Cache libprism
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/prism
           key: ${{ runner.os }}-libprism-2.2.0
@@ -226,14 +213,10 @@ jobs:
         run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
       - name: Set up Lean
-        uses: leanprover/lean-action@v1
+        uses: ./.github/actions/lean-setup
         with:
-          lake-package-directory: lean
           build: true
-          test: false
           lint: false
-          axiom-audit: false
-          use-github-cache: true
 
       - name: Build tartan
         run: shards build tartan
@@ -278,10 +261,10 @@ jobs:
             pilot_flag: --ruby40
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: ${{ matrix.ruby }}
 
@@ -305,15 +288,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Crystal
-        uses: crystal-lang/install-crystal@v1
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
         with:
           crystal: '1.22.3'
 
       - name: Cache shards
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/shards
           key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
@@ -324,7 +307,7 @@ jobs:
         run: shards install
 
       - name: Cache libprism
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/prism
           key: ${{ runner.os }}-libprism-2.2.0
@@ -339,7 +322,7 @@ jobs:
         run: shards build tartan
 
       - name: Install Ruby with ZJIT
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: '4.0'
 
@@ -354,15 +337,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Crystal
-        uses: crystal-lang/install-crystal@v1
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
         with:
           crystal: '1.22.3'
 
       - name: Cache shards
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/shards
           key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
@@ -373,7 +356,7 @@ jobs:
         run: shards install
 
       - name: Cache libprism
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .cache/prism
           key: ${{ runner.os }}-libprism-2.2.0
@@ -385,27 +368,23 @@ jobs:
         run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
 
       - name: Set up Lean
-        uses: leanprover/lean-action@v1
+        uses: ./.github/actions/lean-setup
         with:
-          lake-package-directory: lean
           build: true
-          test: false
           lint: false
-          axiom-audit: false
-          use-github-cache: true
 
       - name: Build tartan
         run: shards build tartan
 
       - name: Install Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: '4.0'
 
       # The corpus is a pinned CRuby source tree, fetched into this cache and
       # never committed; the baseline keeps agreement from falling.
       - name: Cache the CRuby corpus
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/tartan/cruby
           key: ${{ runner.os }}-cruby-v4.0.3
@@ -422,18 +401,32 @@ jobs:
       TARTAN_CLANG: clang-14
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install the compilers
         run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
 
       - name: Install Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: '4.0'
 
+      - name: Cache the pinned analysis tools
+        id: c-tools-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache/c-tools
+          key: ${{ runner.os }}-c-tools-${{ hashFiles('.c-tooling-versions') }}
+
+      - name: Verify the restored analysis tools
+        if: steps.c-tools-cache.outputs.cache-hit == 'true'
+        run: ./scripts/install_c_tools.sh --check
+
       - name: Install the pinned analysis tools
         run: ./scripts/install_c_tools.sh
+
+      - name: Check the workflow supply chain
+        run: ruby scripts/check_workflows.rb
 
       - name: Check the CRuby fixtures with the full tool set
         run: ./scripts/c_tooling.sh --strict --real-headers --self-test
@@ -446,7 +439,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Check version and toolchain consistency
         env:

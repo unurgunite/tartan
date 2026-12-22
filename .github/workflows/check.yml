@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   check:
-    uses: FlorexLabs/shared-workflows/.github/workflows/check-source-branch.yml@master
+    uses: FlorexLabs/shared-workflows/.github/workflows/check-source-branch.yml@69b7fc442b4e0892e383afbd45d47ed0cadafdef # master

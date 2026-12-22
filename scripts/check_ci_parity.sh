@@ -60,7 +60,9 @@ if [[ -f "$root/scripts/check_cruby_corpus.rb" ]]; then
 fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
-require_ci "Lean action" "leanprover/lean-action@v1"
+require_ci "Lean setup" ".github/actions/lean-setup"
+require_readme "Lean setup" "scripts/install_lean.sh"
+require_both "workflow pin" "ruby scripts/check_workflows.rb"
 require_ci "Lean build" "build: true"
 require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"

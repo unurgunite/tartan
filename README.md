@@ -971,12 +971,16 @@ ruby scripts/check_self_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
+ruby scripts/check_workflows.rb
+./scripts/install_lean.sh
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
 `ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
 the built binary, `ruby`, `crystal` and Lean.
+
+`./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
 `ruby scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
 input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the
