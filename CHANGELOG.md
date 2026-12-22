@@ -19,6 +19,11 @@ with a `Top` goal as a cutoff rather than a proof.
 - `scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
   input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` feeds the
   harness a deliberately wrong contract, and CI runs the check alongside the existing gates.
+- `scripts/check_agrees_source.rb` pins the source-level agreement fixtures to real CRuby and Crystal runs: every
+  fixture method must stay proven and carry an `<method>_agrees` theorem, its observed value and class must match the
+  pinned grid and the theorem's return type, and `--self-test` requires a mutated program to be caught. The Coverage
+  CI job runs it with `--self-test`, and `FIDELITY.md` and `README.md` state that this is a finite check rather than a
+  proof of source-to-IR fidelity.
 
 ### Fixed
 

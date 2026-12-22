@@ -265,7 +265,11 @@ rescue (`rescue_form.rb`), a loop (`loop_form.cr`) and a phi (`phi_form.cr`). `s
 frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is available.
 `ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement theorem,
 splits them into `compiled` and `hypothesized` outcomes and re-checks each certificate with `tartan cert --check`; the
-coverage CI job runs it over `src` and the fixtures. `spec/tartan/backends/lean4/bridge_conformance_spec.cr` records one
+coverage CI job runs it over `src` and the fixtures. `ruby scripts/check_agrees_source.rb --self-test` additionally
+runs every fixture under CRuby or Crystal on a small input grid, checks that the observed value and class agree with the
+pinned observation and the theorem's return type, and verifies that a mutated program is caught. This is a finite check
+of the source-level examples, not a proof of source-to-IR fidelity.
+`spec/tartan/backends/lean4/bridge_conformance_spec.cr` records one
 outcome for every `Tartan::IR::Expr` subclass, so an IR node added without a bridge decision fails the suite.
 
 ## Requirements
@@ -957,10 +961,13 @@ ruby scripts/check_contracts.rb
 ./scripts/check_generated.sh
 ./scripts/check_self_coverage.sh
 ruby scripts/check_cruby_corpus.rb --check
+ruby scripts/check_agrees_source.rb --self-test
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+`ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
+the built binary, `ruby`, `crystal` and Lean.
 
 `ruby scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
 input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the
