@@ -967,8 +967,9 @@ source is the largest Crystal program the frontend meets, and every release that
 `--write-baseline`. It is a floor rather than a target: a release does not have to move it.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
-pinned library corpus, which is fetched into a cache and never committed; [CRUBY-CORPUS.md](CRUBY-CORPUS.md) records
-the categories, the baseline and what the check cannot see.
+pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict
+file pins which methods must stay proven while a known-holes file may only shrink; [CRUBY-CORPUS.md](CRUBY-CORPUS.md)
+records the categories, the registries and what the check cannot see.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
@@ -992,7 +993,7 @@ The `not weakened` workflow runs on pull requests into `master` and release bran
 concluded `startup_failure` in zero seconds and created no check run. Both triggers check out the base commit, so the
 pull request's own code is never executed; the difference is that GitHub reads the workflow file from the pull request
 under `pull_request`, so the guard must be treated as a report on honest changes rather than a sandbox. It computes the
-merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
+merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document, and it refuses a deleted or weakened row in `scripts/held_verdicts.txt` or a new row in `scripts/known_holes.txt`. The audited theorem names live in `scripts/audited_theorems.txt`.
 
 ## CI and releases
 

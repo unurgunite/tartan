@@ -22,6 +22,8 @@ AUDIT_FILE = "scripts/audited_theorems.txt"
 COVERAGE_FILE = ".tartan/coverage-baseline.json"
 BENCH_FILE = "scripts/benchmarks.txt"
 CI_FILE = ".github/workflows/ci.yml"
+HELD_FILE = "scripts/held_verdicts.txt"
+HOLES_FILE = "scripts/known_holes.txt"
 SUPPRESSION_PATTERNS = (
     "# ameba:disable",
     "# rubocop:disable",
@@ -147,6 +149,39 @@ def lean_axioms(root):
         total += len(re.findall(r"^\s*(?:axiom|constant)\b", text, flags=re.M))
         total += len(re.findall(r"\b(?:sorry|admit)\b", text))
     return total
+
+
+def registry_rows(root, relative):
+    text = read_text(root, relative)
+    if text is None:
+        raise CheckFailed(f"{relative} is missing")
+    rows = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        cells = line.split("\t")
+        if len(cells) >= 3:
+            rows[(cells[0], cells[1])] = cells[2]
+    return rows
+
+
+def known_holes(root):
+    text = read_text(root, HOLES_FILE)
+    if text is None:
+        raise CheckFailed(f"{HOLES_FILE} is missing")
+    rows = registry_rows(root, HOLES_FILE)
+    count = None
+    for line in text.splitlines():
+        if line.startswith("holes\t"):
+            try:
+                count = int(line.split("\t", 1)[1])
+            except ValueError:
+                raise CheckFailed(f"{HOLES_FILE} has a malformed holes header")
+    if count is None:
+        raise CheckFailed(f"{HOLES_FILE} has no holes header")
+    if count != len(rows):
+        raise CheckFailed(f"{HOLES_FILE} says {count} holes but lists {len(rows)}")
+    return rows
 
 
 def coverage_summary(root):
@@ -278,6 +313,22 @@ def compare(base, merged, failures):
     lost_theorems = sorted(base_theorems - merged_theorems)
     if lost_theorems:
         failures.append("audited theorem list shrank: " + ", ".join(lost_theorems))
+
+    base_held = {} if read_text(base, HELD_FILE) is None else registry_rows(base, HELD_FILE)
+    merged_held = registry_rows(merged, HELD_FILE)
+    for key, verdict in base_held.items():
+        if key not in merged_held:
+            failures.append(f"held verdict removed: {key[0]} {key[1]}")
+        elif merged_held[key] != verdict:
+            failures.append(
+                f"held verdict weakened: {key[0]} {key[1]} {verdict} -> {merged_held[key]}"
+            )
+
+    base_holes = {} if read_text(base, HOLES_FILE) is None else known_holes(base)
+    merged_holes = known_holes(merged)
+    added_holes = sorted(set(merged_holes) - set(base_holes))
+    if added_holes:
+        failures.append("known holes grew: " + ", ".join(f"{path} {symbol}" for path, symbol in added_holes))
 
     required_files(base, merged, failures)
 
