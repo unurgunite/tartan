@@ -15,7 +15,7 @@ never committed:
 ```bash
 ruby scripts/check_cruby_corpus.rb --fetch     # downloads and unpacks into ~/.cache/tartan/cruby
 ruby scripts/check_cruby_corpus.rb             # uses the cached tree
-ruby scripts/check_cruby_corpus.rb --check     # fails when agreement falls or unsupported rises
+ruby scripts/check_cruby_corpus.rb --check     # fails when a recorded number or held verdict moves
 ```
 
 `TARTAN_CRUBY_CACHE` moves the cache and `--corpus DIR` points at an already extracted tree. Because the tag and the
@@ -42,10 +42,11 @@ Each method lands in one of three categories:
 
 ## Baseline
 
-`scripts/cruby_corpus.txt` records the measured numbers for the pinned tag: agreement may not fall, unsupported may
-rise by at most a small tolerance (a `lib/` file loads only when its optional dependencies exist), and the disagreement
-ceiling is zero. `--write-baseline` regenerates it after a deliberate change; a run without `--check` just prints the
-counts.
+`scripts/cruby_corpus.txt` records the measured numbers for the pinned tag: agreement may not fall, the unsupported
+total and each unsupported reason must match exactly, and the disagreement ceiling is zero. There is no tolerance
+because the pinned tag and the file selection are fixed; a `lib/` file that needs an optional gem is counted under
+`unsupported_load`, so a change there is visible instead of being absorbed. `--write-baseline` regenerates the file
+after a deliberate change; a run without `--check` just prints the counts.
 
 Current numbers on the cached `v4.0.3` tree, macOS, Ruby 4.0.3:
 
@@ -54,14 +55,31 @@ Current numbers on the cached `v4.0.3` tree, macOS, Ruby 4.0.3:
 |   120 |        15 |            0 |         188 |
 |   400 |        21 |            0 |         806 |
 
+At 120 files the unsupported total splits into `unsupported_return_type` 64, `unsupported_parameter` 41,
+`unsupported_load` 27 and `unsupported_raised` 56, with `unsupported_inputs` at zero.
+
+## Held verdicts and known holes
+
+Counting alone cannot tell which method regressed, so `scripts/held_verdicts.txt` records every method the pinned run
+proves, as relative file, symbol and verdict. `--write-verdicts` regenerates it after a deliberate change. A row that
+disappears or changes fails the check even when the agreement count is unchanged, and the not-weakened check refuses a
+pull request that deletes or weakens a row.
+
+`scripts/known_holes.txt` is the opposite list: methods that TARTAN does not prove yet and that the run expects to stay
+unproven. It starts empty because no gap is currently accepted. A hole that becomes proven must be removed in the same
+change, the `holes N` header must match the row count, and the not-weakened check refuses new rows. Closing a hole
+therefore costs an edit rather than silently moving the goalposts.
+
 ## Self-test
 
 `--self-test` redefines each candidate method at runtime so it returns a value of an unrelated class and requires the
-harness to report a disagreement:
+harness to report a disagreement. It also drives the registry checks with synthetic rows: a lost held verdict, a held
+cutoff that became proven, a hole that became proven and a hole count that disagrees with the rows must all be caught.
 
 ```bash
 ruby scripts/check_cruby_corpus.rb --self-test
 cruby_corpus self-test: disagreement caught (Bundler::Checksum#formatted_sources (claimed String, returned Object))
+cruby_corpus self-test: held verdicts and known holes caught their mutations
 ```
 
 Without that control an empty disagreement list could mean agreement or a harness that never looked.

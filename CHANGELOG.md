@@ -8,6 +8,26 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- `scripts/check_cruby_corpus.rb` now holds every proven method in `scripts/held_verdicts.txt` and records the
+  unsupported count by reason, with no tolerance. `scripts/known_holes.txt` starts empty and may only shrink; a hole
+  that becomes proven must be removed. The not-weakened check refuses deleted or weakened held rows and new holes.
+- `--self-test` drives synthetic held-verdict and known-hole cases, so the ratchet itself is tested.
+- `scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
+  input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` feeds the
+  harness a deliberately wrong contract, and CI runs the check alongside the existing gates.
+
+### Fixed
+
+- The Ruby contract table no longer claims a plain result for `Int#**` and `Float#**`: Ruby answers `Rational` for a
+  negative integer exponent and `Complex` for a negative base with a fractional exponent; an integer exponent that
+  floods the result answers `Float`. The entries now return `Int | Rational | Float` and `Float | Complex`.
+  `String#include?` names `String` instead of `Object`, and `String#match?` and `String#start_with?` name
+  `String | Regexp`, which is what Ruby accepts.
+
 ## [0.2.10] — 2026-12-22
 
 ### Added
