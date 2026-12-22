@@ -8,6 +8,26 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.2.12] — 2026-12-22
+
+This release removes Python from the repository's helper scripts and the C tool installer while keeping every gate and pinned tool the same.
+
+### Added
+
+- `scripts/check_not_weakened.rb` replaces the Python guard with the same data-only `git merge-tree` flow, guarded file list and verdict/hole ratchets. It adds `--self-test`, covering a clean pass and every refusal case, and `scripts/check_self_coverage.rb` replaces the shell wrapper and its embedded Python JSON parser.
+- `scripts/install_clang_wheels.rb` installs the pinned clang-format and clang-tidy wheels without Python by unpacking the published binaries. `scripts/install_c_tools.sh` now requires Ruby instead of creating a Python virtualenv, and the `c-tooling` CI job sets up Ruby before installing the tools.
+- `TOOLCHAIN.md` records the Ruby helpers and the wheel installer; `README.md` and `scripts/check_ci_parity.sh` point at the Ruby scripts.
+
+### Limitations
+
+- The `not weakened` workflow keeps a one-release fallback that reads the Ruby guard from the pull request head as data when the base tree predates it; every later base runs its own Ruby guard.
+- The `c-tooling` job still needs `unzip` to unpack the wheels and a C++ compiler to build cppcheck when no pinned binary is available.
+- `scripts/install_c_tools.sh` still bootstraps cppcheck with curl, tar and make, so it is not a fully offline installer.
+
+### Measured
+
+`crystal spec` reports 704 examples with 0 failures, `./bin/ameba` 157 files with 0 failures, and `ruby scripts/check_not_weakened.rb --self-test` passes. `./scripts/install_c_tools.sh` installs clang-format 18.1.8, clang-tidy 18.1.8 and cppcheck 2.23.0 without Python.
+
 ## [0.2.11] — 2026-12-22
 
 This release makes the assumptions around a proof visible: the bundled contracts are checked against the real runtimes, the pinned CRuby corpus holds verdicts and known holes with no tolerance, the agreement fixtures are tied to runtime results, and the headline theorems are restated as claims with an axiom audit.
@@ -51,7 +71,7 @@ This release makes the assumptions around a proof visible: the bundled contracts
 
 ### Measured
 
-`crystal spec` reports 701 examples with 0 failures, `./bin/ameba` 156 files with 0 failures, `lake build` 87 jobs with `lake lint` clean, `scripts/check_agrees.rb src spec/fixtures/agrees` reports 210 pure methods with 106 agreements, and `scripts/check_self_coverage.sh` records 1383 methods with 365 proven and 0 refuted (ratio 0.2639). `ruby scripts/check_contracts.rb` reports 67 Ruby entries over 1106 calls and 66 Crystal entries over 610 calls with 0 mismatches, `./scripts/check_cruby_corpus.rb --check` keeps 15 agreements, 0 disagreements and 188 unsupported, and the held-verdict registry pins 203 proven methods. `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.9]`.
+`crystal spec` reports 701 examples with 0 failures, `./bin/ameba` 157 files with 0 failures, `lake build` 87 jobs with `lake lint` clean, `scripts/check_agrees.rb src spec/fixtures/agrees` reports 210 pure methods with 106 agreements, and `scripts/check_self_coverage.sh` records 1383 methods with 365 proven and 0 refuted (ratio 0.2639). `ruby scripts/check_contracts.rb` reports 67 Ruby entries over 1106 calls and 66 Crystal entries over 610 calls with 0 mismatches, `./scripts/check_cruby_corpus.rb --check` keeps 15 agreements, 0 disagreements and 188 unsupported, and the held-verdict registry pins 203 proven methods. `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.9]`.
 
 ## [0.2.10] — 2026-12-22
 

@@ -23,14 +23,12 @@ for value in "$clang_format_version" "$clang_tidy_version" "$cppcheck_version"; 
   fi
 done
 
-mkdir -p "$prefix"
-
-venv="$prefix/venv"
-if [ ! -x "$venv/bin/clang-format" ]; then
-  python3 -m venv "$venv"
+mkdir -p "$prefix/bin"
+if ! command -v ruby >/dev/null 2>&1; then
+  echo "install_c_tools.sh: ruby is required to install the pinned clang tools" >&2
+  exit 2
 fi
-"$venv/bin/pip" install --quiet --disable-pip-version-check \
-  "clang-format==$clang_format_version" "clang-tidy==$clang_tidy_version"
+ruby "$root/scripts/install_clang_wheels.rb" "$prefix" "$clang_format_version" "$clang_tidy_version"
 
 cppcheck_bin="$prefix/cppcheck/bin/cppcheck"
 installed_cppcheck() {
@@ -67,8 +65,8 @@ fi
 
 cat > "$prefix/env.sh" <<ENV
 # Written by scripts/install_c_tools.sh; source it to use the pinned tools.
-: "\${TARTAN_CLANG_FORMAT:=$venv/bin/clang-format}"
-: "\${TARTAN_CLANG_TIDY:=$venv/bin/clang-tidy}"
+: "\${TARTAN_CLANG_FORMAT:=$prefix/bin/clang-format}"
+: "\${TARTAN_CLANG_TIDY:=$prefix/bin/clang-tidy}"
 : "\${TARTAN_CPPCHECK:=$cppcheck_bin}"
 export TARTAN_CLANG_FORMAT TARTAN_CLANG_TIDY TARTAN_CPPCHECK
 ENV

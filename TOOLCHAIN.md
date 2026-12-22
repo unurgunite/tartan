@@ -21,7 +21,7 @@ versions, where each one is pinned, and what may drift.
 | Ruby for the C headers | the one `ruby/setup-ruby` installs (4.0 in CI) | `C tooling` job | `spec/fixtures/cruby_c/real_headers.c` |
 | CRuby for the C fixtures | 3.4.5 | `CrubyC::CRUBY_VERSION` | the bodies adapted into `cruby_subset.c` |
 | CRuby for the corpus | v4.0.3 | `scripts/check_cruby_corpus.rb` (`TAG`) | `scripts/cruby_corpus.txt` agreement baseline |
-| Ruby for the helper scripts | whatever `ruby` resolves to, 2.6-safe syntax | `scripts/*.rb` | `check_agrees.rb`, `check_round_trip.rb`, `check_cruby_corpus.rb`, `zjit_fixtures.rb`, `yjit_fixtures.rb` |
+| Ruby for the helper scripts | whatever `ruby` resolves to, 2.6-safe syntax | `scripts/*.rb` | `check_agrees.rb`, `check_round_trip.rb`, `check_cruby_corpus.rb`, `zjit_fixtures.rb`, `yjit_fixtures.rb`, `check_not_weakened.rb`, `check_self_coverage.rb`, `install_clang_wheels.rb` |
 
 ## Why the C tools come from two places
 
@@ -33,9 +33,10 @@ silently pick another one.
 
 `clang-format` and `clang-tidy` have no such tie to the AST, but their findings
 did drift between the Clang 18 of an Ubuntu runner and the Clang 23 of a local
-Homebrew install. They are therefore installed from the Python wheels at the
-versions in `.c-tooling-versions` by `scripts/install_c_tools.sh`, which runs on
-Linux and macOS alike, so both sides compare the same tool. `cppcheck` is built
+Homebrew install. They are therefore installed from their published wheels at the
+versions in `.c-tooling-versions` by `scripts/install_c_tools.sh` (unpacked by
+`scripts/install_clang_wheels.rb`), which runs on Linux and macOS alike, so
+both sides compare the same tool. `cppcheck` is built
 from its release tarball for the same reason: the Homebrew and Ubuntu packages
 are different releases and report different things.
 

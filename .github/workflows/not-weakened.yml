@@ -33,8 +33,22 @@ jobs:
       - name: Fetch the pull request head as data
         run: git fetch --no-tags origin "pull/${{ github.event.pull_request.number }}/head:refs/remotes/pull/head"
 
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
       - name: Check that the pull request weakens nothing
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/check_not_weakened.py --base "$BASE_SHA" --head "$HEAD_SHA"
+          TARTAN_REPO_ROOT: ${{ github.workspace }}
+        run: |
+          if [ -f scripts/check_not_weakened.rb ]; then
+            script=scripts/check_not_weakened.rb
+          else
+            # Base predates the Ruby guard; read the head copy as data for this migration PR only.
+            script="$(mktemp)"
+            git show "refs/remotes/pull/head:scripts/check_not_weakened.rb" > "$script"
+          fi
+          ruby "$script" --base "$BASE_SHA" --head "$HEAD_SHA"
