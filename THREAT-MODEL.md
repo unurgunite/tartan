@@ -1,7 +1,8 @@
 # Threat model
 
 TARTAN runs as a developer tool, a CLI and a local daemon that both read source code and certificates written by others.
-This note states what it trusts, what it limits, and what remains out of scope.
+This note states what it trusts, what it limits, and what remains out of scope. [TRUST.md](TRUST.md) states the same
+boundary for a reader of a verdict.
 
 ## Assets and trust boundaries
 

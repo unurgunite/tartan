@@ -24,6 +24,8 @@ with a `Top` goal as a cutoff rather than a proof.
   pinned grid and the theorem's return type, and `--self-test` requires a mutated program to be caught. The Coverage
   CI job runs it with `--self-test`, and `FIDELITY.md` and `README.md` state that this is a finite check rather than a
   proof of source-to-IR fidelity.
+- `TRUST.md` states what a TARTAN proof covers, which components form the trusted base, what a result does not claim and
+  how the boundary is tested. `README.md` and `THREAT-MODEL.md` link to it.
 
 ### Fixed
 
