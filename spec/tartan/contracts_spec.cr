@@ -46,13 +46,37 @@ describe Tartan::Contracts::Registry do
   end
 
   # Ruby answers an Integer, so a claim of Float here would be a false one.
-  it "follows the Ruby answer where it differs from the Crystal one" do
+  it "keeps the Ruby answer where it differs from the Crystal one" do
     registry = Tartan::Contracts.ruby
 
     registry.lookup("Float", "ceil", 0).as(Tartan::Contracts::Entry).return_type
       .should eq(Tartan::IR::Type::IntTy.new)
     registry.lookup("Float", "floor", 0).as(Tartan::Contracts::Entry).return_type
       .should eq(Tartan::IR::Type::IntTy.new)
+  end
+
+  # Ruby answers Complex for a negative base with a fractional exponent, Rational
+  # for a negative exponent, and Float when an integer exponent floods the result.
+  it "keeps the Ruby power results as unions" do
+    registry = Tartan::Contracts.ruby
+
+    registry.lookup("Int", "**", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::Contracts::TypeParser.parse("Int | Rational | Float"))
+    registry.lookup("Float", "**", 1).as(Tartan::Contracts::Entry).return_type
+      .should eq(Tartan::Contracts::TypeParser.parse("Float | Complex"))
+  end
+
+  # String#include? rejects a Regexp and non-string objects, and String#match?
+  # takes a Regexp or a String pattern, not any object.
+  it "names the arguments the Ruby String predicates accept" do
+    registry = Tartan::Contracts.ruby
+
+    registry.lookup("String", "include?", 1).as(Tartan::Contracts::Entry).params
+      .should eq(["String"])
+    registry.lookup("String", "match?", 1).as(Tartan::Contracts::Entry).params
+      .should eq(["String | Regexp"])
+    registry.lookup("String", "start_with?", 1).as(Tartan::Contracts::Entry).params
+      .should eq(["String | Regexp"])
   end
 
   it "computes a stable digest regardless of entry order" do

@@ -17,6 +17,14 @@ with a `Top` goal as a cutoff rather than a proof.
   that becomes proven must be removed. The not-weakened check refuses deleted or weakened held rows and new holes.
 - `--self-test` drives synthetic held-verdict and known-hole cases, so the ratchet itself is tested.
 
+### Fixed
+
+- The Ruby contract table no longer claims a plain result for `Int#**` and `Float#**`: Ruby answers `Rational` for a
+  negative integer exponent and `Complex` for a negative base with a fractional exponent; an integer exponent that
+  floods the result answers `Float`. The entries now return `Int | Rational | Float` and `Float | Complex`.
+  `String#include?` names `String` instead of `Object`, and `String#match?` and `String#start_with?` name
+  `String | Regexp`, which is what Ruby accepts.
+
 ## [0.2.10] — 2026-12-22
 
 ### Added

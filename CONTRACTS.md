@@ -31,6 +31,14 @@ the declared type, `responds_to?` asked first so a missing method is not mistake
 compared with the declared type. That is how the Ruby `ceil`/`floor` claims, the zero-argument `String#count`, the
 Crystal spelling `Hash#key?` (Crystal answers `has_key?`) and Crystal's `Int#/` answering a Float were found.
 
+A second audit asked what the declared parameter types accept, whether a call mutates its receiver or arguments,
+whether repeated calls answer the same value, and which inputs raise instead of returning. That is how Ruby's
+`Int#**` and `Float#**` results became `Int | Rational | Float` and `Float | Complex`, how `String#include?` narrowed from
+`Object` to `String`, and how `String#match?` and `String#start_with?` became `String | Regexp`. An entry describes
+the value a successful call returns, not that every input returns: division by zero, a negative integer exponent, a
+float outside the range of the integer type, and a NaN passed to `ceil` or `floor` raise, and the table does not model
+those exceptions.
+
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 
 1. the `TARTAN_CONTRACTS` environment variable,
