@@ -8,7 +8,9 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.11] — 2026-12-22
+
+This release makes the assumptions around a proof visible: the bundled contracts are checked against the real runtimes, the pinned CRuby corpus holds verdicts and known holes with no tolerance, the agreement fixtures are tied to runtime results, and the headline theorems are restated as claims with an axiom audit.
 
 ### Added
 
@@ -39,6 +41,17 @@ with a `Top` goal as a cutoff rather than a proof.
   floods the result answers `Float`. The entries now return `Int | Rational | Float` and `Float | Complex`.
   `String#include?` names `String` instead of `Object`, and `String#match?` and `String#start_with?` name
   `String | Regexp`, which is what Ruby accepts.
+
+### Limitations
+
+- The contract conformance check exercises representative receivers and arguments rather than proving a contract for every input; partial operations still raise at run time and are counted separately.
+- The pinned CRuby corpus check covers small library methods whose parameter and return types are primitive or primitive unions. Unsupported methods are reported by reason and never counted as agreement, and the held verdicts belong to the v4.0.3 corpus tag.
+- The claim statements and `#audit_axioms` cover the named theorems; the optional external comparator run in a fresh kernel is not part of CI.
+- The trust page explains the boundary but does not reduce it: the frontend, translator, serializer and emitter remain trusted code.
+
+### Measured
+
+`crystal spec` reports 701 examples with 0 failures, `./bin/ameba` 156 files with 0 failures, `lake build` 87 jobs with `lake lint` clean, `scripts/check_agrees.rb src spec/fixtures/agrees` reports 210 pure methods with 106 agreements, and `scripts/check_self_coverage.sh` records 1383 methods with 365 proven and 0 refuted (ratio 0.2639). `ruby scripts/check_contracts.rb` reports 67 Ruby entries over 1106 calls and 66 Crystal entries over 610 calls with 0 mismatches, `./scripts/check_cruby_corpus.rb --check` keeps 15 agreements, 0 disagreements and 188 unsupported, and the held-verdict registry pins 203 proven methods. `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.9]`.
 
 ## [0.2.10] — 2026-12-22
 
