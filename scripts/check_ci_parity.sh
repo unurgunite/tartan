@@ -41,6 +41,7 @@ require_both "benchmark" "./scripts/benchmark.sh --check"
 require_both "lint_c" "./scripts/lint_c.sh"
 require_both "C tooling" "./scripts/c_tooling.sh"
 require_both "C sanitizers" "./scripts/c_sanitizers.sh"
+require_both "contract conformance" "ruby scripts/check_contracts.rb"
 require_both "corpus crystal" "./bin/tartan corpus corpus/crystal"
 require_both "corpus ruby" "./bin/tartan corpus corpus/ruby"
 require_both "generated files" "./scripts/check_generated.sh"
@@ -48,6 +49,10 @@ require_both "CI parity" "./scripts/check_ci_parity.sh"
 # The round-trip check is being added separately; gate it as soon as its script exists.
 if [[ -f "$root/scripts/check_round_trip.rb" ]]; then
   require_both "round trip" "ruby scripts/check_round_trip.rb"
+fi
+# Same for the source-level agreement check against the runtime.
+if [[ -f "$root/scripts/check_agrees_source.rb" ]]; then
+  require_both "agreement source" "ruby scripts/check_agrees_source.rb"
 fi
 # Same for the CRuby corpus comparison, which needs a built binary and Lean.
 if [[ -f "$root/scripts/check_cruby_corpus.rb" ]]; then
@@ -59,6 +64,7 @@ require_ci "Lean action" "leanprover/lean-action@v1"
 require_ci "Lean build" "build: true"
 require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"
+require_both "claim statements" "./scripts/check_claims.sh"
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1

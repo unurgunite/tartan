@@ -3,4 +3,8 @@
 agreement	15
 disagreement_max	0
 unsupported	188
-unsupported_tolerance	5
+unsupported_return_type	64
+unsupported_parameter	41
+unsupported_inputs	0
+unsupported_load	27
+unsupported_raised	56

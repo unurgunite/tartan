@@ -1,0 +1,5 @@
+# Known holes: methods that TARTAN does not prove yet and that the harness
+# expects to stay unproven until they are fixed. A row is relative file, symbol,
+# expected verdict. A hole that becomes proven must be removed in the same change;
+# new rows are refused by the not-weakened check.
+holes	0

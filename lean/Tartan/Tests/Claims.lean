@@ -1,0 +1,203 @@
+/-
+  TARTAN — claim statements.
+
+  Every headline theorem is restated here as a named `Prop`, and each claim is
+  proved by the theorem itself.  That makes the statement part of the build:
+  if a theorem's type changes, the claim no longer elaborates, so a weakened
+  statement cannot slip in while the old name still exists.
+
+  The `#audit_axioms` command at the bottom checks the axiom closure of every
+  audited theorem.  It allows only `propext`, `Classical.choice` and
+  `Quot.sound`; `sorryAx` and any custom axiom fail the build.
+-/
+import Lean
+import Tartan
+
+open Lean Elab Command
+
+namespace Tartan.Tests.Claims
+
+/-- The preservation theorem for the pure expression semantics. -/
+def evalMPreservesTypeClaim : Prop :=
+  ∀ {fuel : Nat} {e : Tartan.Expr} {s s' : Tartan.State} {v : Tartan.Value},
+    Tartan.EvalM fuel e s v s' →
+      ∀ {Γ : Tartan.TyEnv} {T : Tartan.Ty},
+        Tartan.Pure e →
+          Tartan.HasType Γ e T →
+            Tartan.State.WellFormed Γ s → Tartan.Subtype v.ty T ∧ Tartan.State.WellFormed Γ s'
+
+/-- The preservation theorem for a compiled IR expression. -/
+def evalMPreservesTypeIrClaim : Prop :=
+  ∀ {fuel : Nat} {e : Tartan.IR.Expr} {e' : Tartan.Expr} {s s' : Tartan.State}
+    {v : Tartan.Value},
+    Tartan.IR.Compiles e e' →
+      Tartan.EvalM fuel e' s v s' →
+        ∀ {Γ : Tartan.TyEnv} {T : Tartan.Ty},
+          Tartan.IR.Typed Γ e T →
+            Tartan.State.WellFormed Γ s → Tartan.Subtype v.ty T ∧ Tartan.State.WellFormed Γ s'
+
+/-- The reference lowering agrees with every compilation. -/
+def lowerSpecClaim : Prop :=
+  ∀ {e : Tartan.IR.Expr} {e' : Tartan.Expr}, Tartan.IR.Compiles e e' → Tartan.IR.lower e = e'
+
+/-- A compiled IR expression is pure. -/
+def compilesPureClaim : Prop :=
+  ∀ {e : Tartan.IR.Expr} {e' : Tartan.Expr}, Tartan.IR.Compiles e e' → Tartan.Pure e'
+
+/-- A typed IR expression compiles to a well-typed semantic expression. -/
+def compilesTypedClaim : Prop :=
+  ∀ {Γ : Tartan.TyEnv} {e : Tartan.IR.Expr} {T : Tartan.Ty} {e' : Tartan.Expr},
+    Tartan.IR.Compiles e e' → Tartan.IR.Typed Γ e T → Tartan.HasType Γ e' T
+
+/-- A single ZJIT instruction preserves the environment contract. -/
+def stepSoundClaim : Prop :=
+  ∀ {types : Tartan.ZJIT.TyEnv} {env : Tartan.ZJIT.Env} {insn : Tartan.ZJIT.Insn}
+    {result : Tartan.ZJIT.StepResult},
+    Tartan.ZJIT.EnvMatches env types →
+      Tartan.ZJIT.WellTyped types insn →
+        Tartan.ZJIT.Step env insn result → Tartan.ZJIT.StepSound types insn result
+
+/-- A ZJIT program keeps the environment contract after every step. -/
+def programSoundClaim : Prop :=
+  ∀ {types : Tartan.ZJIT.TyEnv} {env : Tartan.ZJIT.Env} {program : List Tartan.ZJIT.Insn}
+    {result : Tartan.ZJIT.StepResult},
+    Tartan.ZJIT.EnvMatches env types →
+      Tartan.ZJIT.WellTypedProgram types program →
+        Tartan.ZJIT.ProgramStep env program result → Tartan.ZJIT.ProgramSound types program result
+
+/-- A passing YJIT guard preserves refinement. -/
+def guardPreservesClaim : Prop :=
+  ∀ {expected current : Tartan.YJIT.YType} {t : Tartan.Ty},
+    expected.compatible current = true → Tartan.YJIT.RefinesType current t → Tartan.YJIT.RefinesType expected t
+
+/-- A compatible YJIT guard is reported as passed. -/
+def guardPassOfCompatibleClaim : Prop :=
+  ∀ {expected current : Tartan.YJIT.YType},
+    expected.compatible current = true → Tartan.YJIT.guard expected current = Tartan.YJIT.GuardOutcome.passed expected
+
+/-- An incompatible YJIT guard is reported as a side exit. -/
+def guardSideExitOfIncompatibleClaim : Prop :=
+  ∀ {expected current : Tartan.YJIT.YType},
+    expected.compatible current = false → Tartan.YJIT.guard expected current = Tartan.YJIT.GuardOutcome.sideExit
+
+/-- Every YJIT step preserves the block-version invariant. -/
+def stepPreservesClaim : Prop :=
+  ∀ {s s' : Tartan.YJIT.State},
+    Tartan.YJIT.Invariant s → Tartan.YJIT.Step s s' → Tartan.YJIT.Invariant s'
+
+/-- Invalidating a YJIT block version moves the version forward. -/
+def invalidateVersionClaim : Prop :=
+  ∀ (s : Tartan.YJIT.State),
+    ({ version := s.version + 1, active := none } : Tartan.YJIT.State).version > s.version
+
+/-- A declaration type is accepted by its computed kernel subtype. -/
+def meaningSoundClaim : Prop :=
+  ∀ {d : Tartan.Decl.DeclTy} {t : Tartan.Ty},
+    Tartan.Decl.Meaning d t → Tartan.Subtype t (Tartan.Decl.toTy d)
+
+/-- A CRuby type check succeeds exactly on the expected tag. -/
+def checkTypeSomeClaim : Prop :=
+  ∀ {v : Tartan.CRuby.VALUE} {expected : Tartan.CRuby.RubyType},
+    v.checkType expected = some v ↔ v.valueType = expected
+
+/-- Freezing every live CRuby object preserves the heap invariant. -/
+def freezePreservesInvariantClaim : Prop :=
+  ∀ (h : Tartan.CRuby.Heap),
+    Tartan.CRuby.HeapInvariant h → Tartan.CRuby.HeapInvariant h.freeze
+
+/-- Keeping a subset of live CRuby objects preserves the heap invariant. -/
+def liveSubsetPreservesInvariantClaim : Prop :=
+  ∀ (h : Tartan.CRuby.Heap) (keep : Tartan.CRuby.HeapObject → Bool),
+    Tartan.CRuby.HeapInvariant h → Tartan.CRuby.HeapInvariant (h.liveSubset keep)
+
+/-- A CRuby heap value refines the nominal type of its class. -/
+def heapRefinesNominalClaim : Prop :=
+  ∀ (o : Tartan.CRuby.HeapObject),
+    Tartan.Refines (Tartan.CRuby.VALUE.heap o).toLowTy (Tartan.Ty.nominal o.klass [])
+
+/-! ## The claims hold, by the theorems themselves -/
+
+theorem evalMPreservesTypeClaim_holds : evalMPreservesTypeClaim :=
+  Tartan.evalM_preserves_type
+
+theorem evalMPreservesTypeIrClaim_holds : evalMPreservesTypeIrClaim :=
+  Tartan.IR.evalM_preserves_type_ir
+
+theorem lowerSpecClaim_holds : lowerSpecClaim :=
+  Tartan.IR.lower_spec
+
+theorem compilesPureClaim_holds : compilesPureClaim :=
+  Tartan.IR.compiles_pure
+
+theorem compilesTypedClaim_holds : compilesTypedClaim :=
+  Tartan.IR.compiles_typed
+
+theorem stepSoundClaim_holds : stepSoundClaim :=
+  Tartan.ZJIT.step_sound
+
+theorem programSoundClaim_holds : programSoundClaim :=
+  Tartan.ZJIT.program_sound
+
+theorem guardPreservesClaim_holds : guardPreservesClaim :=
+  Tartan.YJIT.guard_preserves
+
+theorem guardPassOfCompatibleClaim_holds : guardPassOfCompatibleClaim :=
+  Tartan.YJIT.guard_pass_of_compatible
+
+theorem guardSideExitOfIncompatibleClaim_holds : guardSideExitOfIncompatibleClaim :=
+  Tartan.YJIT.guard_side_exit_of_incompatible
+
+theorem stepPreservesClaim_holds : stepPreservesClaim :=
+  Tartan.YJIT.step_preserves
+
+theorem invalidateVersionClaim_holds : invalidateVersionClaim :=
+  Tartan.YJIT.invalidate_version
+
+theorem meaningSoundClaim_holds : meaningSoundClaim :=
+  Tartan.Decl.meaning_sound
+
+theorem checkTypeSomeClaim_holds : checkTypeSomeClaim :=
+  Tartan.CRuby.VALUE.checkType_some
+
+theorem freezePreservesInvariantClaim_holds : freezePreservesInvariantClaim :=
+  Tartan.CRuby.Heap.freeze_preserves_invariant
+
+theorem liveSubsetPreservesInvariantClaim_holds : liveSubsetPreservesInvariantClaim :=
+  Tartan.CRuby.Heap.liveSubset_preserves_invariant
+
+theorem heapRefinesNominalClaim_holds : heapRefinesNominalClaim :=
+  Tartan.CRuby.heap_refines_nominal
+
+/-- Collect the axiom closure of each audited theorem and reject anything outside
+the three standard Lean axioms.  `sorryAx` and custom axioms fail here. -/
+elab "#audit_axioms" names:ident* : command => do
+  let allowed : NameSet :=
+    {``propext, ``Classical.choice, ``Quot.sound}
+  for name in names do
+    let constName ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo name
+    let axioms ← collectAxioms constName
+    for ax in axioms do
+      unless allowed.contains ax do
+        throwError "unexpected axiom {ax} in {constName}"
+    logInfo m!"{constName}: {axioms.toList}"
+
+#audit_axioms
+  Tartan.evalM_preserves_type
+  Tartan.IR.evalM_preserves_type_ir
+  Tartan.IR.lower_spec
+  Tartan.IR.compiles_pure
+  Tartan.IR.compiles_typed
+  Tartan.ZJIT.step_sound
+  Tartan.ZJIT.program_sound
+  Tartan.YJIT.guard_preserves
+  Tartan.YJIT.guard_pass_of_compatible
+  Tartan.YJIT.guard_side_exit_of_incompatible
+  Tartan.YJIT.step_preserves
+  Tartan.YJIT.invalidate_version
+  Tartan.Decl.meaning_sound
+  Tartan.CRuby.VALUE.checkType_some
+  Tartan.CRuby.Heap.freeze_preserves_invariant
+  Tartan.CRuby.Heap.liveSubset_preserves_invariant
+  Tartan.CRuby.heap_refines_nominal
+
+end Tartan.Tests.Claims

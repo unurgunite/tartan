@@ -95,6 +95,9 @@ jobs:
         working-directory: lean
         run: lake build TartanTests
 
+      - name: Check claim statements and axioms
+        run: ./scripts/check_claims.sh --self-test
+
       - name: Check with Nanoda
         working-directory: lean
         run: |
@@ -255,6 +258,9 @@ jobs:
 
       - name: Check emitter agreement on TARTAN and the source fixtures
         run: ruby scripts/check_agrees.rb src spec/fixtures/agrees
+
+      - name: Tie agreement fixtures to real runtime results
+        run: ruby scripts/check_agrees_source.rb --self-test
 
       - name: Round-trip the pure IR back to Ruby
         run: ruby scripts/check_round_trip.rb

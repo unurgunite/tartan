@@ -1,0 +1,67 @@
+# Trust and limits
+
+TARTAN checks a theorem about its own canonical IR. It does not prove that a Ruby or Crystal program is correct, and
+`proven` does not mean the source file has no bugs. This page states the boundary in one place so a result can be read
+without guessing which part is checked by Lean and which part is assumed.
+
+## What TARTAN proves
+
+For a translated method, TARTAN emits a Lean theorem whose statement is `inferred_return_type <: return_type` under the
+parameter types and the listed hypotheses. Lean's kernel checks that proof. A proven theorem uses no `sorry`, no
+`admit` and no custom axiom; the allowed axioms are `propext`, `Classical.choice` and `Quot.sound`.
+
+The verdicts mean:
+
+- `proven`: every obligation holds with nothing assumed beyond the listed premises.
+- `conditional`: the obligation holds under the listed hypotheses, such as `Tartan.CallTyping` for an unproved call.
+- `refuted`: Lean rejected the obligation, and a primitive mismatch carries a witness value.
+- `cutoff`: the method is outside the translated subset or needs a premise TARTAN does not model. A cutoff is a refusal,
+  not a failed proof and not evidence that the code is wrong.
+
+## What TARTAN trusts
+
+The kernel checks that the proof matches the emitted statement. It does not check that the statement describes the
+source file. The trusted base therefore includes:
+
+- the frontend that parses Ruby or Crystal and the AST-to-IR translator;
+- the canonical serializer, IR validator and proof-cache key;
+- the Lean emitter, including the early-return normalizer and the IR bridge encoders;
+- the declaration type parser and writer, and the bundled contract manifests under `contracts/`;
+- the Lean toolchain, the core modules in `lean/Tartan/` and the Batteries revision pinned in `lake-manifest.json`.
+
+A defect in any of these can weaken or misdescribe a theorem while Lean still accepts it. The declaration type language
+has a Lean model with a soundness theorem, but the parser and renderer are not extracted from that model, so their
+agreement with it is tested by examples rather than proved.
+
+## What results do not claim
+
+- A `proven` verdict is not a statement about runtime behaviour, termination, side effects or memory safety.
+- Parameter types at the public boundary are assumed. In-file calls and literal or constructor shapes are inferred, but
+  an external caller is not checked.
+- Calls without a contract or a declaration become hypotheses rather than proved facts.
+- Declarations and contracts are validated for shape, size and consistency, not for whether they describe the program
+  correctly. A wrong declaration can make a proof meaningless while still being accepted.
+- A certificate bundle is a content-addressed record for reproducibility. It is not a signature and does not establish
+  who produced it.
+- `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
+  bug in CRuby or ZJIT.
+- A cutoff is not counted as a proof in coverage or agreement numbers.
+
+## Where the boundary is tested
+
+Several checks keep the trusted base honest without making it verified:
+
+- [FIDELITY.md](FIDELITY.md) checks source-to-IR structure and round-trips the pure fragment back to Ruby.
+- [MUTATIONS.md](MUTATIONS.md) proves the verifier fails on known-bad input.
+- [CRUBY-CORPUS.md](CRUBY-CORPUS.md) compares proven primitive types with what CRuby returns on a pinned corpus.
+- [lean/SEMANTICS.md](lean/SEMANTICS.md) and [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) describe the pure IR
+  semantics and the bridge agreement theorem.
+- [THREAT-MODEL.md](THREAT-MODEL.md) lists assets, limits and untrusted inputs.
+- [TOOLCHAIN.md](TOOLCHAIN.md) records the pinned compilers and analysis tools.
+
+## How to reduce what is assumed
+
+Write parameter and return types explicitly, or supply a declarations document converted from authored RBS or Sorbet
+signatures. Prefer authored signatures over signatures generated from comments, because a generated signature can encode
+a guess and then feed it back as a premise. Review the contracts a proof relies on when a method crosses a boundary that
+matters, and read `conditional` results as a list of what still needs evidence.

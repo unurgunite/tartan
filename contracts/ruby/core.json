@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "namespace": "ruby",
-  "contract_set_version": "0.1.1",
+  "contract_set_version": "0.1.2",
   "target_runtime": "ruby >= 3.0",
   "entries": [
     {
@@ -30,7 +30,7 @@
       "method": "include?",
       "arity": 1,
       "params": [
-        "Object"
+        "String"
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -41,7 +41,7 @@
       "method": "start_with?",
       "arity": 1,
       "params": [
-        "String"
+        "String | Regexp"
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -161,7 +161,7 @@
       "params": [
         "Float"
       ],
-      "return_type": "Float",
+      "return_type": "Float | Complex",
       "purity": "pure",
       "trust": "axiom_tcb"
     },
@@ -374,7 +374,7 @@
       "params": [
         "Int"
       ],
-      "return_type": "Int",
+      "return_type": "Int | Rational | Float",
       "purity": "pure",
       "trust": "axiom_tcb"
     },
@@ -669,7 +669,7 @@
       "method": "match?",
       "arity": 1,
       "params": [
-        "Object"
+        "String | Regexp"
       ],
       "return_type": "Bool",
       "purity": "pure",

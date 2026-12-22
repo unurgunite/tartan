@@ -18,6 +18,7 @@ See GitHub Releases for the current scope and release notes.
     * [Proof selection](#proof-selection)
     * [What a proof covers](#what-a-proof-covers)
     * [IR to EvalM](#ir-to-evalm)
+* [Trust and limits](TRUST.md)
 * [Requirements](#requirements)
 * [Changelog](#changelog)
 * [Build](#build)
@@ -222,12 +223,19 @@ The theorem is about the canonical IR, not about the source file at runtime. `pr
 translated method under the listed premises. The frontend, the AST-to-IR translator, the canonical serializer and the
 Lean emitter are part of the trusted base: the kernel checks that the proof matches the statement, not that the
 statement matches the Ruby or Crystal source. A translator defect can therefore weaken or misdescribe a theorem while
-Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
+Lean still accepts it. That boundary is stated in [TRUST.md](TRUST.md) and [THREAT-MODEL.md](THREAT-MODEL.md), and a
+bundle records the IR and
 core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
 harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
 branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus. A second check prints the pure
 part of a method back to Ruby and compares its behaviour with the source, so a translation that keeps the IR shape but
 changes evaluation order or repeats a side effect is not invisible.
+
+The statements themselves are part of the build. `lean/Tartan/Tests/Claims.lean` restates each headline theorem as a
+named `Prop` and proves that claim by the theorem, so a changed statement fails to elaborate even if the theorem name
+still exists. The same module runs `#audit_axioms`, which uses `Lean.collectAxioms` and accepts only `propext`,
+`Classical.choice` and `Quot.sound`; `sorryAx` and custom axioms fail it. `./scripts/check_claims.sh --self-test` runs
+this check, proves that a statement mismatch and a custom axiom are both rejected, and is part of the Lean CI job.
 
 ### IR to EvalM
 
@@ -265,7 +273,11 @@ rescue (`rescue_form.rb`), a loop (`loop_form.cr`) and a phi (`phi_form.cr`). `s
 frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is available.
 `ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement theorem,
 splits them into `compiled` and `hypothesized` outcomes and re-checks each certificate with `tartan cert --check`; the
-coverage CI job runs it over `src` and the fixtures. `spec/tartan/backends/lean4/bridge_conformance_spec.cr` records one
+coverage CI job runs it over `src` and the fixtures. `ruby scripts/check_agrees_source.rb --self-test` additionally
+runs every fixture under CRuby or Crystal on a small input grid, checks that the observed value and class agree with the
+pinned observation and the theorem's return type, and verifies that a mutated program is caught. This is a finite check
+of the source-level examples, not a proof of source-to-IR fidelity.
+`spec/tartan/backends/lean4/bridge_conformance_spec.cr` records one
 outcome for every `Tartan::IR::Expr` subclass, so an IR node added without a bridge decision fails the suite.
 
 ## Requirements
@@ -949,6 +961,7 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/c_tooling.sh --strict --real-headers --self-test
 ./scripts/install_c_tools.sh
 ./scripts/c_sanitizers.sh
+ruby scripts/check_contracts.rb
 ./scripts/check_docs.sh
 ./bin/tartan corpus corpus/crystal
 ./bin/tartan corpus corpus/ruby
@@ -956,10 +969,18 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/check_generated.sh
 ./scripts/check_self_coverage.sh
 ruby scripts/check_cruby_corpus.rb --check
+ruby scripts/check_agrees_source.rb --self-test
+./scripts/check_claims.sh --self-test
 cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+`ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
+the built binary, `ruby`, `crystal` and Lean.
+
+`ruby scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
+input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the
+harness catches a deliberately wrong contract.
 
 `./scripts/check_self_coverage.sh` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
 proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
@@ -967,8 +988,9 @@ source is the largest Crystal program the frontend meets, and every release that
 `--write-baseline`. It is a floor rather than a target: a release does not have to move it.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
-pinned library corpus, which is fetched into a cache and never committed; [CRUBY-CORPUS.md](CRUBY-CORPUS.md) records
-the categories, the baseline and what the check cannot see.
+pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict
+file pins which methods must stay proven while a known-holes file may only shrink; [CRUBY-CORPUS.md](CRUBY-CORPUS.md)
+records the categories, the registries and what the check cannot see.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
@@ -992,7 +1014,7 @@ The `not weakened` workflow runs on pull requests into `master` and release bran
 concluded `startup_failure` in zero seconds and created no check run. Both triggers check out the base commit, so the
 pull request's own code is never executed; the difference is that GitHub reads the workflow file from the pull request
 under `pull_request`, so the guard must be treated as a report on honest changes rather than a sandbox. It computes the
-merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document. The audited theorem names live in `scripts/audited_theorems.txt`.
+merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document, and it refuses a deleted or weakened row in `scripts/held_verdicts.txt` or a new row in `scripts/known_holes.txt`. The audited theorem names live in `scripts/audited_theorems.txt`.
 
 ## CI and releases
 
