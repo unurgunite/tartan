@@ -18,6 +18,7 @@ See GitHub Releases for the current scope and release notes.
     * [Proof selection](#proof-selection)
     * [What a proof covers](#what-a-proof-covers)
     * [IR to EvalM](#ir-to-evalm)
+* [Trust and limits](TRUST.md)
 * [Requirements](#requirements)
 * [Changelog](#changelog)
 * [Build](#build)
@@ -222,7 +223,8 @@ The theorem is about the canonical IR, not about the source file at runtime. `pr
 translated method under the listed premises. The frontend, the AST-to-IR translator, the canonical serializer and the
 Lean emitter are part of the trusted base: the kernel checks that the proof matches the statement, not that the
 statement matches the Ruby or Crystal source. A translator defect can therefore weaken or misdescribe a theorem while
-Lean still accepts it. That boundary is stated in [THREAT-MODEL.md](THREAT-MODEL.md), and a bundle records the IR and
+Lean still accepts it. That boundary is stated in [TRUST.md](TRUST.md) and [THREAT-MODEL.md](THREAT-MODEL.md), and a
+bundle records the IR and
 core digests rather than a source-level certificate in [CERTIFICATES.md](CERTIFICATES.md). The source-to-IR fidelity
 harness in [FIDELITY.md](FIDELITY.md) checks the structural expectations that keep the translation honest, including
 branches, calls, blocks, exceptions, loops, multiple assignment and the existing corpus. A second check prints the pure
