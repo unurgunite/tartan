@@ -104,6 +104,10 @@ runs:
         TARTAN_CLANG: ${{ runner.os == 'Linux' && 'clang-14' || 'clang' }}
       run: ./scripts/check_docs.sh
 
+    - name: Check contract conformance
+      shell: bash
+      run: ruby scripts/check_contracts.rb
+
     - name: Check CI parity
       shell: bash
       run: ./scripts/check_ci_parity.sh

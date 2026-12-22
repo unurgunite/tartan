@@ -39,6 +39,11 @@ the value a successful call returns, not that every input returns: division by z
 float outside the range of the integer type, and a NaN passed to `ceil` or `floor` raise, and the table does not model
 those exceptions.
 
+`ruby scripts/check_contracts.rb` repeats that audit against the installed Ruby and Crystal, covering every entry with
+representative receivers and arguments, checking the returned class, input mutation and repeated-call stability, and
+counting raising calls separately. CI runs it, and `--self-test` feeds it a contract with a deliberately wrong return
+type so a blind clean result cannot pass.
+
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 
 1. the `TARTAN_CONTRACTS` environment variable,
