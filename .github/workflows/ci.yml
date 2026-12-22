@@ -407,6 +407,34 @@ jobs:
       - name: Compare proven types with CRuby
         run: ruby scripts/check_cruby_corpus.rb --fetch --check
 
+  c-tooling:
+    name: C tooling
+    runs-on: ubuntu-22.04
+    env:
+      # One compiler family for the audit, the analyzer and the sanitizers, so a
+      # finding cannot come from a compiler nobody else runs.
+      TARTAN_CLANG: clang-14
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install the compilers
+        run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
+
+      - name: Install the pinned analysis tools
+        run: ./scripts/install_c_tools.sh
+
+      - name: Install the headers of the pinned Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Check the CRuby fixtures with the full tool set
+        run: ./scripts/c_tooling.sh --strict --real-headers --self-test
+
+      - name: Run the fixtures under the sanitizers
+        run: ./scripts/c_sanitizers.sh
+
   versions:
     name: Versions
     runs-on: ubuntu-latest
@@ -450,6 +478,7 @@ jobs:
       - jit-diff
       - zjit
       - cruby-corpus
+      - c-tooling
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -462,4 +491,5 @@ jobs:
           test "${{ needs.jit-diff.result }}" = "success"
           test "${{ needs.zjit.result }}" = "success"
           test "${{ needs.cruby-corpus.result }}" = "success"
+          test "${{ needs.c-tooling.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"

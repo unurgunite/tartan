@@ -132,6 +132,17 @@ inductive Expr where
   `respond_to?`).  Arguments are evaluated by surrounding `letE` bindings;
   the node's result type and state preservation are assumptions, not claims. -/
   | effect (tag : String) (ty : Ty)
+  /-- A raise.  The expression never returns a value of its static type, so
+  every raise is typed `bot`; a `rescue` observes the exceptional outcome.
+  The raised value itself is outside the fragment and enters as a hypothesis. -/
+  | raiseException (value : Expr)
+  /-- A rescue: the body runs, and the handler runs when the body raised.  Both
+  arms must be below the node's type, which is the union the frontend records. -/
+  | rescue (body : Expr) (handler : Expr)
+  /-- A loop: the condition is checked before every body step, and the loop
+  evaluates to `nil` when the condition is false.  Fuel bounds the number of
+  steps, so a derivation is always finite. -/
+  | loop (cond : Expr) (body : Expr)
   /-- A return of a value. -/
   | ret (value : Expr)
   deriving Repr
@@ -147,6 +158,11 @@ inductive Pure : Expr → Prop where
   | narrow {kind : NarrowKind} {subject thenB elseB : Expr} {testTy : Ty} :
       Pure subject → Pure thenB → Pure elseB → Pure (.narrow kind subject testTy thenB elseB)
   | effect (tag : String) (ty : Ty) : Pure (.effect tag ty)
+  | raiseException {value : Expr} : Pure value → Pure (.raiseException value)
+  | rescue {body handler : Expr} :
+      Pure body → Pure handler → Pure (.rescue body handler)
+  | loop {cond body : Expr} :
+      Pure cond → Pure body → Pure (.loop cond body)
   | ret {value : Expr} : Pure value → Pure (.ret value)
 
 /-- Static typing for the pure fragment. -/
@@ -184,6 +200,20 @@ inductive HasType : TyEnv → Expr → Ty → Prop where
       HasType Γ (.narrow kind subject testTy thenB elseB) T
   | effect (Γ : TyEnv) (tag : String) (ty : Ty) :
       HasType Γ (.effect tag ty) ty
+  | raiseException (Γ : TyEnv) (value : Expr) (U T : Ty) :
+      HasType Γ value U → HasType Γ (.raiseException value) T
+  | rescue (Γ : TyEnv) (body handler : Expr) (U V T : Ty) :
+      HasType Γ body U →
+      HasType Γ handler V →
+      Subtype U T →
+      Subtype V T →
+      HasType Γ (.rescue body handler) T
+  | loop (Γ : TyEnv) (cond body : Expr) (U T : Ty) :
+      HasType Γ cond .boolTy →
+      HasType Γ body U →
+      Subtype U T →
+      Subtype .nilTy T →
+      HasType Γ (.loop cond body) T
   | ret (Γ : TyEnv) (value : Expr) (T : Ty) :
       HasType Γ value T → HasType Γ (.ret value) T
 
@@ -233,6 +263,33 @@ inductive EvalM : Nat → Expr → State → Value → State → Prop where
   | ret (fuel : Nat) (value : Expr) (s : State) (v : Value) (s1 : State) :
       EvalM fuel value s v s1 →
       EvalM (fuel + 1) (.ret value) s v s1
+  | raiseException (fuel : Nat) (value : Expr) (s : State) (v : Value) (s1 : State) :
+      EvalM fuel value s v s1 →
+      EvalM (fuel + 1) (.raiseException value) s ⟨.bot, none⟩ s1
+  | rescueBody (fuel : Nat) (body handler : Expr)
+      (s : State) (v : Value) (s1 : State) :
+      EvalM fuel body s v s1 →
+      v.ty ≠ .bot →
+      EvalM fuel (.rescue body handler) s v s1
+  | rescueException (fuel : Nat) (body handler : Expr)
+      (s : State) (v : Value) (s1 : State) (v2 : Value) (s2 : State) :
+      EvalM fuel body s v s1 →
+      v.ty = .bot →
+      EvalM fuel handler s1 v2 s2 →
+      EvalM fuel (.rescue body handler) s v2 s2
+  | loopStop (fuel : Nat) (cond body : Expr)
+      (s : State) (vc : Value) (s1 : State) :
+      EvalM fuel cond s vc s1 →
+      vc.isTrue = false →
+      EvalM (fuel + 1) (.loop cond body) s ⟨.nilTy, none⟩ s1
+  | loopStep (fuel : Nat) (cond body : Expr)
+      (s : State) (vc : Value) (s1 : State) (v : Value) (s2 : State)
+      (v' : Value) (s3 : State) :
+      EvalM fuel cond s vc s1 →
+      vc.isTrue = true →
+      EvalM fuel body s1 v s2 →
+      EvalM fuel (.loop cond body) s2 v' s3 →
+      EvalM (fuel + 1) (.loop cond body) s v' s3
 
 namespace State
 
@@ -441,5 +498,47 @@ theorem evalM_preserves_type
       cases hty
       have hpv : Pure value := by assumption
       exact ihValue hpv (by assumption) hwf
+  | raiseException fuel value s v s1 hevValue ihValue =>
+      intro Γ T hp hty hwf
+      cases hp
+      cases hty
+      have hpv : Pure value := by assumption
+      obtain ⟨_, hwf1⟩ := ihValue hpv (by assumption) hwf
+      exact ⟨by simpa using Subtype.bot_l T, hwf1⟩
+  | rescueBody fuel body handler s v s1 hevBody hnotBot ihBody =>
+      intro Γ T hp hty hwf
+      cases hp with
+      | rescue hpBody _ =>
+        cases hty with
+        | rescue _ _ _ _ _ _ hBody _ hSubBody _ =>
+          obtain ⟨hsub, hwf1⟩ := ihBody hpBody hBody hwf
+          exact ⟨Subtype.trans hsub hSubBody, hwf1⟩
+  | rescueException fuel body handler s v s1 v2 s2 hevBody hbot hevHandler ihBody ihHandler =>
+      intro Γ T hp hty hwf
+      cases hp with
+      | rescue hpBody hpHandler =>
+        cases hty with
+        | rescue _ _ _ _ _ _ hBody hHandler _ hSubHandler =>
+          obtain ⟨_, hwf1⟩ := ihBody hpBody hBody hwf
+          obtain ⟨hsub, hwf2⟩ := ihHandler hpHandler hHandler hwf1
+          exact ⟨Subtype.trans hsub hSubHandler, hwf2⟩
+  | loopStop fuel cond body s vc s1 hevCond hfalse ihCond =>
+      intro Γ T hp hty hwf
+      cases hp with
+      | loop hpCond _ =>
+        cases hty with
+        | loop _ _ _ _ _ hCond _ _ hSubNil =>
+          obtain ⟨_, hwf1⟩ := ihCond hpCond hCond hwf
+          exact ⟨by simpa using hSubNil, hwf1⟩
+  | loopStep fuel cond body s vc s1 v s2 v' s3 hevCond hTrue hevBody hevLoop ihCond ihBody ihLoop =>
+      intro Γ T hp hty hwf
+      cases hp with
+      | loop hpCond hpBody =>
+        cases hty with
+        | loop _ _ _ U T hCond hBody hSubBody hSubNil =>
+          obtain ⟨_, hwf1⟩ := ihCond hpCond hCond hwf
+          obtain ⟨_, hwf2⟩ := ihBody hpBody hBody hwf1
+          exact ihLoop (Pure.loop hpCond hpBody)
+            (HasType.loop Γ cond body U T hCond hBody hSubBody hSubNil) hwf2
 
 end Tartan

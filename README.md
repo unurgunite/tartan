@@ -240,15 +240,19 @@ stays well formed. The Crystal backend lowers methods in that fragment to both `
 `theorem <method>_agrees : <method>_expr = Tartan.IR.lower <method>_ir := rfl`, so the kernel checks the two encoders
 against the reference lowering. Certificate manifests carry the `typing_contract` judgment and `Certificate::Checker`
 rejects unknown judgment names. The bridge covers literals, variables, assignment sequences with fresh bindings and
-same-type rebinding, boolean `ite`, narrowing branches, opaque effect nodes and returns, including early returns
-normalized into branches with `ret` arms. A narrowing branch over a variable (`is_a` with a test type, `is_nil` with
+same-type rebinding, boolean `ite`, narrowing branches, opaque effect nodes, raises, rescues, loops, phis and returns,
+including early returns normalized into branches with `ret` arms. A narrowing branch over a variable (`is_a` with a test type, `is_nil` with
 `nil`) lowers to `Tartan.Expr.narrow`/`Tartan.IR.Expr.narrow`, which narrows the subject in the then arm. A call, ivar
 or global read and write, constant read, literal equality test or `respond_to?` lowers to an opaque `effect` node
 tagged with its origin, whose result type and state preservation are hypotheses rather than claims, and an opaque node
-in statement position is bound to a generated `#seq` local so the surrounding sequence keeps its shape. Raise, rescue,
-loops, phis, records, non-boolean truthy branches, narrower branches whose subject is not a variable and effect nodes
-with a non-atomic operand remain cutoffs under ADR 0002, and the source-to-IR translation stays inside the trusted
-base described above. The early-return rewrite is a
+in statement position is bound to a generated `#seq` local so the surrounding sequence keeps its shape. A `raise`,
+`rescue` or `loop` lowers to its own `raiseException`, `rescue` or `loop` term, where a raise is typed at any type, a
+rescue needs both arms below the result type, and a loop needs a boolean condition whose body and `nil` result are
+below the result type; a `phi` names the bindings that merge and lowers to an effect, requiring every incoming value to
+be a plain variable read. An assignment whose binding nobody reads keeps only the value it evaluates, so a loop body
+ending in an assignment still encodes. Records, non-boolean truthy branches, narrower branches whose subject is not a
+variable and effect nodes with a non-atomic operand remain cutoffs under ADR 0002, and the source-to-IR translation
+stays inside the trusted base described above. The early-return rewrite is a
 Crystal-side normalization inside the encoders, checked for encoder agreement but not proved as a source-to-IR
 translation step. The decision and its limits are recorded in [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) and in
 [lean/SEMANTICS.md](lean/SEMANTICS.md).
@@ -256,7 +260,8 @@ translation step. The decision and its limits are recorded in [ADR 0012](docs/ad
 `spec/fixtures/agrees/` holds small synthetic Ruby and Crystal sources for the source-level shapes the bridge covers:
 an assignment sequence (`let_form.rb`), an explicit return (`return_form.rb`), a boolean branch (`ite_form.cr`), a
 variable (`var_form.cr`), early-return and nested early-return methods (`early_return.cr`,
-`nested_early_return.cr`), a narrowing branch (`narrow_form.rb`) and an assignment fed by a call (`effect_form.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates them through the real
+`nested_early_return.cr`), a narrowing branch (`narrow_form.rb`), an assignment fed by a call (`effect_form.cr`), a
+rescue (`rescue_form.rb`), a loop (`loop_form.cr`) and a phi (`phi_form.cr`). `spec/tartan/backends/lean4/semantic_ir_source_spec.cr` translates them through the real
 frontends, checks the emitted terms and compiles every `<method>_agrees` theorem when Lake is available.
 `ruby scripts/check_agrees.rb src spec/fixtures/agrees` reports how many proven methods emit an agreement theorem,
 splits them into `compiled` and `hypothesized` outcomes and re-checks each certificate with `tartan cert --check`; the
@@ -941,6 +946,9 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/measure.sh --check
 ./scripts/benchmark.sh --check
 ./scripts/lint_c.sh
+./scripts/c_tooling.sh --strict --real-headers --self-test
+./scripts/install_c_tools.sh
+./scripts/c_sanitizers.sh
 ./scripts/check_docs.sh
 ./bin/tartan corpus corpus/crystal
 ./bin/tartan corpus corpus/ruby
@@ -1057,8 +1065,13 @@ types onto the wrong arguments. The access table recognizes both the lowercase s
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json and msgpack
 extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
-Clang-Tidy and Cppcheck are left for full CRuby sources once pinned Ruby headers are available; linting the stub
-declarations alone would not exercise them meaningfully.
+`./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
+the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
+warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
+because CRuby's own header accessors cast a `VALUE` to a pointer, which is the shape the stub mirrors. Without
+`--strict` a missing tool is reported and skipped; CI installs the whole set and runs it with `--strict`. The C
+fixtures are syntax-only, so the sanitizers and the profilers named in the tooling list need runnable C code and
+wait for one.
 
 ## Mutation self-tests
 

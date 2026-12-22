@@ -148,11 +148,51 @@ describe Tartan::Backends::Lean4::SemanticExpr do
     )
     Tartan::Backends::Lean4::SemanticExpr.translate_expr(nested_call).should be_nil
 
+    literal_phi = Tartan::IR::Phi.new(
+      "result",
+      [Tartan::IR::Literal.new(1), Tartan::IR::Literal.new(2)],
+    )
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(literal_phi).should be_nil
+
+    loop = Tartan::IR::Loop.new(
+      Tartan::IR::Literal.new(true),
+      Tartan::IR::Call.new(
+        "Int32#+",
+        [Tartan::IR::Call.new("Int32#-", [Tartan::IR::Literal.new(1)], semantic_int_type)],
+        semantic_int_type,
+      ),
+    )
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(loop).should be_nil
+  end
+
+  it "encodes raises, rescues, loops and phis" do
     raise_expr = Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom"))
-    Tartan::Backends::Lean4::SemanticExpr.translate_expr(raise_expr).should be_nil
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(raise_expr).should eq(
+      "(Tartan.Expr.raiseException (Tartan.Expr.lit (Tartan.Ty.stringTy) none))"
+    )
+
+    rescue_expr = Tartan::IR::Rescue.new(
+      Tartan::IR::Literal.new(1),
+      Tartan::IR::Literal.new(2),
+    )
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(rescue_expr).should eq(
+      "(Tartan.Expr.rescue (Tartan.Expr.lit (Tartan.Ty.intTy) none) " +
+      "(Tartan.Expr.lit (Tartan.Ty.intTy) none))"
+    )
 
     loop = Tartan::IR::Loop.new(Tartan::IR::Literal.new(true), Tartan::IR::Literal.new(1))
-    Tartan::Backends::Lean4::SemanticExpr.translate_expr(loop).should be_nil
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(loop).should eq(
+      "(Tartan.Expr.loop (Tartan.Expr.lit (Tartan.Ty.boolTy) (some true)) " +
+      "(Tartan.Expr.lit (Tartan.Ty.intTy) none))"
+    )
+
+    phi = Tartan::IR::Phi.new("result", [
+      Tartan::IR::Var.new("left", semantic_int_type),
+      Tartan::IR::Var.new("right", semantic_int_type),
+    ])
+    Tartan::Backends::Lean4::SemanticExpr.translate_expr(phi).should eq(
+      %((Tartan.Expr.effect "phi" (Tartan.Ty.intTy)))
+    )
   end
 
   it "emits a semantic expression definition for a pure method" do
@@ -169,8 +209,8 @@ describe Tartan::Backends::Lean4::SemanticExpr do
 
   it "omits the semantic expression for a method outside the pure fragment" do
     method = semantic_method(
-      Tartan::IR::Raise.new(Tartan::IR::Literal.new("boom")),
-      Tartan::IR::Type::Bot.new,
+      Tartan::IR::Phi.new("result", [Tartan::IR::Literal.new(1), Tartan::IR::Literal.new(2)]),
+      semantic_int_type,
     )
     lean = Tartan::Backends::Lean4::Emitter.new.emit(method)
 
