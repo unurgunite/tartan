@@ -254,7 +254,7 @@ jobs:
         run: ./bin/tartan coverage src
 
       - name: Keep TARTAN's own coverage above the recorded floor
-        run: ./scripts/check_self_coverage.sh
+        run: ruby scripts/check_self_coverage.rb
 
       - name: Check emitter agreement on TARTAN and the source fixtures
         run: ruby scripts/check_agrees.rb src spec/fixtures/agrees
@@ -427,13 +427,13 @@ jobs:
       - name: Install the compilers
         run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
 
-      - name: Install the pinned analysis tools
-        run: ./scripts/install_c_tools.sh
-
-      - name: Install the headers of the pinned Ruby
+      - name: Install Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '4.0'
+
+      - name: Install the pinned analysis tools
+        run: ./scripts/install_c_tools.sh
 
       - name: Check the CRuby fixtures with the full tool set
         run: ./scripts/c_tooling.sh --strict --real-headers --self-test
