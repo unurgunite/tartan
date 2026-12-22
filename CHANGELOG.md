@@ -8,6 +8,15 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- `scripts/check_cruby_corpus.rb` now holds every proven method in `scripts/held_verdicts.txt` and records the
+  unsupported count by reason, with no tolerance. `scripts/known_holes.txt` starts empty and may only shrink; a hole
+  that becomes proven must be removed. The not-weakened check refuses deleted or weakened held rows and new holes.
+- `--self-test` drives synthetic held-verdict and known-hole cases, so the ratchet itself is tested.
+
 ## [0.2.10] — 2026-12-22
 
 ### Added

@@ -23,6 +23,9 @@ TAG = "v4.0.3"
 TARTAN_BIN = ENV.fetch("TARTAN_BIN", File.expand_path("../bin/tartan", __dir__))
 CACHE_DIR = ENV.fetch("TARTAN_CRUBY_CACHE", File.join(Dir.home, ".cache", "tartan", "cruby"))
 BASELINE = File.expand_path("cruby_corpus.txt", __dir__)
+HELD_VERDICTS = File.expand_path("held_verdicts.txt", __dir__)
+KNOWN_HOLES = File.expand_path("known_holes.txt", __dir__)
+UNSUPPORTED_REASONS = %w[return_type parameter inputs load raised].freeze
 
 # A proven type and the class CRuby has to return for it.
 EXPECTED_CLASSES = {
@@ -190,8 +193,23 @@ def expected?(classes, observation)
   observation["ok"] && classes.include?(observation["class"])
 end
 
-def candidates(root, files)
-  report = coverage(root, files)
+def relative_path(path, root)
+  File.expand_path(path).delete_prefix(File.expand_path(root) + "/")
+end
+
+def verdict_token(entry)
+  return entry["cutoff_reason"] if entry["cutoff_reason"]
+
+  entry["verdict"]
+end
+
+def corpus_verdicts(report, root)
+  report["methods"].each_with_object({}) do |entry, verdicts|
+    verdicts["#{relative_path(entry["file"], root)}\t#{entry["symbol"]}"] = verdict_token(entry)
+  end
+end
+
+def candidates(report, root)
   proven = report["methods"].select { |entry| entry["verdict"] == "proven" }
   proven.group_by { |entry| entry["file"] }.flat_map do |file, entries|
     index = ir_methods(file).to_h { |method| [symbol_for(method), method] }
@@ -201,38 +219,115 @@ end
 
 def check_method(method, file, root, mutate)
   classes = expected_classes(method["return_type"])
-  return [:unsupported, "return type is not primitive"] unless classes
+  return [:unsupported, "return type is not primitive", "return_type"] unless classes
 
   params = method["params"] || []
-  return [:unsupported, "a parameter is not primitive"] unless params.all? { |param| expected_classes(param["type"]) }
+  unless params.all? { |param| expected_classes(param["type"]) }
+    return [:unsupported, "a parameter is not primitive", "parameter"]
+  end
 
   grid = input_grid(params)
-  return [:unsupported, "no inputs for the parameter types"] if grid.empty?
+  return [:unsupported, "no inputs for the parameter types", "inputs"] if grid.empty?
 
   observations = grid.map { |values| observe(file, method, argument_inputs(values), root, mutate) }
   if observations.all? { |observation| observation["ok"] == false && observation["error"] == "driver" }
-    return [:unsupported, "the corpus file does not load: #{observations.first["message"]}"]
+    return [:unsupported, "the corpus file does not load: #{observations.first["message"]}", "load"]
   end
 
   wrong = observations.find { |observation| observation["ok"] && !expected?(classes, observation) }
   if wrong
     detail = "claimed #{classes.join(' or ')}, returned #{wrong['class']} (#{wrong['inspect']})"
-    return [:disagreement, detail]
+    return [:disagreement, detail, nil]
   end
 
   returned = observations.count { |observation| observation["ok"] }
-  return [:unsupported, "every call raised"] if returned.zero?
+  return [:unsupported, "every call raised", "raised"] if returned.zero?
 
-  [:agreement, "#{classes.join(' or ')} over #{returned} returning inputs"]
+  [:agreement, "#{classes.join(' or ')} over #{returned} returning inputs", nil]
 end
 
 def run(files, root, mutate)
-  results = { agreement: [], disagreement: [], unsupported: [] }
-  candidates(root, files).each do |file, method|
-    category, detail = check_method(method, file, root, mutate)
+  report = coverage(root, files)
+  results = {
+    agreement: [], disagreement: [], unsupported: [],
+    unsupported_reasons: Hash.new(0), verdicts: corpus_verdicts(report, root),
+  }
+  candidates(report, root).each do |file, method|
+    category, detail, reason = check_method(method, file, root, mutate)
     results[category] << "#{symbol_for(method)} (#{detail})"
+    results[:unsupported_reasons][reason] += 1 if reason
   end
   results
+end
+
+def read_rows(path)
+  return [] unless File.exist?(path)
+
+  File.readlines(path, chomp: true).each_with_object([]) do |line, rows|
+    next if line.empty? || line.start_with?("#")
+
+    cells = line.split("\t")
+    rows << cells if cells.size >= 3
+  end
+end
+
+def read_hole_count(path, rows)
+  return rows.size unless File.exist?(path)
+
+  line = File.readlines(path, chomp: true).find { |text| text.start_with?("holes\t") }
+  value = line&.split("\t")&.last
+  Integer(value.to_s, exception: false) || rows.size
+end
+
+def held_problems(rows, verdicts)
+  rows.each_with_object([]) do |(file, symbol, expected), problems|
+    actual = verdicts["#{file}\t#{symbol}"]
+    if actual.nil?
+      problems << "held method #{symbol} in #{file} is not in the corpus result"
+    elsif actual != expected
+      problems << "held method #{symbol} in #{file} is #{actual}, the file says #{expected}"
+    end
+  end
+end
+
+def hole_problems(rows, count, verdicts)
+  problems = []
+  problems << "known_holes says #{count} holes but lists #{rows.size}" if count != rows.size
+  rows.each do |file, symbol, expected|
+    actual = verdicts["#{file}\t#{symbol}"]
+    if actual.nil?
+      problems << "known hole #{symbol} in #{file} is not in the corpus result"
+    elsif actual == "proven"
+      problems << "known hole #{symbol} in #{file} is proven; remove the row"
+    elsif actual != expected
+      problems << "known hole #{symbol} in #{file} is #{actual}, the file says #{expected}"
+    end
+  end
+  problems
+end
+
+def registry_problems(verdicts)
+  problems = []
+  problems << "no held verdict registry at #{HELD_VERDICTS}" unless File.exist?(HELD_VERDICTS)
+  problems << "no known holes registry at #{KNOWN_HOLES}" unless File.exist?(KNOWN_HOLES)
+  held = read_rows(HELD_VERDICTS)
+  holes = read_rows(KNOWN_HOLES)
+  problems.concat(held_problems(held, verdicts))
+  problems.concat(hole_problems(holes, read_hole_count(KNOWN_HOLES, holes), verdicts))
+  problems
+end
+
+def write_held(verdicts)
+  lines = [
+    "# Verdicts held by scripts/check_cruby_corpus.rb for the pinned corpus.",
+    "# A row is relative file, symbol, verdict. Proven rows may not be lost.",
+    "# corpus_tag\t#{TAG}",
+  ]
+  verdicts.select { |_key, verdict| verdict == "proven" }.sort.each do |key, verdict|
+    lines << "#{key}\t#{verdict}"
+  end
+  File.write(HELD_VERDICTS, lines.join("\n") + "\n")
+  HELD_VERDICTS
 end
 
 def read_baseline
@@ -253,8 +348,10 @@ def write_baseline(results)
     "agreement\t#{results[:agreement].size}",
     "disagreement_max\t0",
     "unsupported\t#{results[:unsupported].size}",
-    "unsupported_tolerance\t5",
   ]
+  UNSUPPORTED_REASONS.each do |reason|
+    lines << "unsupported_#{reason}\t#{results[:unsupported_reasons][reason]}"
+  end
   File.write(BASELINE, lines.join("\n") + "\n")
   BASELINE
 end
@@ -267,19 +364,42 @@ def compare(results)
   if baseline.key?("agreement") && results[:agreement].size < baseline["agreement"]
     problems << "agreement fell from #{baseline["agreement"]} to #{results[:agreement].size}"
   end
-  # A lib file loads only when its optional gems are present, so the unsupported
-  # count gets a small tolerance rather than a fixed ceiling.
-  tolerance = baseline.fetch("unsupported_tolerance", 5)
-  if baseline.key?("unsupported") && results[:unsupported].size > baseline["unsupported"] + tolerance
-    problems << "unsupported rose from #{baseline["unsupported"]} to #{results[:unsupported].size}"
+  if baseline.key?("unsupported") && results[:unsupported].size != baseline["unsupported"]
+    problems << "unsupported changed from #{baseline["unsupported"]} to #{results[:unsupported].size}"
+  end
+  UNSUPPORTED_REASONS.each do |reason|
+    key = "unsupported_#{reason}"
+    next unless baseline.key?(key)
+
+    actual = results[:unsupported_reasons][reason]
+    problems << "unsupported_#{reason} changed from #{baseline[key]} to #{actual}" if actual != baseline[key]
   end
   allowed = baseline.fetch("disagreement_max", 0)
   problems << "#{results[:disagreement].size} disagreements, at most #{allowed} allowed" if results[:disagreement].size > allowed
+  problems.concat(registry_problems(results[:verdicts]))
   problems
 end
 
+def self_test_registries
+  lost = held_problems([["lib/a.rb", "A#ok", "proven"]], {})
+  raise "held-verdict control did not catch a lost method" if lost.empty?
+
+  closed = held_problems([["lib/a.rb", "A#ok", "cutoff.missing_contract"]], { "lib/a.rb\tA#ok" => "proven" })
+  raise "held-verdict control did not catch a closed cutoff" if closed.empty?
+
+  holes = [["lib/a.rb", "A#ok", "cutoff.missing_contract"]]
+  closed_hole = hole_problems(holes, 1, { "lib/a.rb\tA#ok" => "proven" })
+  raise "known-holes control did not catch a closed hole" if closed_hole.empty?
+
+  wrong_count = hole_problems(holes, 0, { "lib/a.rb\tA#ok" => "cutoff.missing_contract" })
+  raise "known-holes control did not catch a count mismatch" if wrong_count.empty?
+end
+
 def main(argv)
-  options = { limit: 120, max_bytes: 12000, json: false, check: false, self_test: false, fetch: false, mutate: false, write: false }
+  options = {
+    limit: 120, max_bytes: 12000, json: false, check: false, self_test: false,
+    fetch: false, mutate: false, write: false, write_verdicts: false,
+  }
   root = nil
   argv = argv.dup
   until argv.empty?
@@ -289,6 +409,7 @@ def main(argv)
     when "--json" then options[:json] = true
     when "--check" then options[:check] = true
     when "--write-baseline" then options[:write] = true
+    when "--write-verdicts" then options[:write_verdicts] = true
     when "--self-test" then options[:self_test] = true
     when "--mutate" then options[:mutate] = true
     when "--limit" then options[:limit] = Integer(argv.shift.to_s, exception: false) || 120
@@ -296,7 +417,7 @@ def main(argv)
     when "--corpus" then root = argv.shift
     when "-h", "--help"
       puts "usage: check_cruby_corpus.rb [--fetch] [--corpus DIR] [--limit N] [--max-bytes N] [--check] " \
-           "[--write-baseline] [--self-test] [--json]"
+           "[--write-baseline] [--write-verdicts] [--self-test] [--json]"
       return 0
     else
       warn "cruby_corpus: unknown option #{flag}"
@@ -324,12 +445,27 @@ def main(argv)
       return 1
     end
 
+    begin
+      self_test_registries
+    rescue RuntimeError => error
+      warn "cruby_corpus self-test: #{error.message}"
+      return 1
+    end
+
     puts "cruby_corpus self-test: disagreement caught (#{results[:disagreement].first})"
+    puts "cruby_corpus self-test: held verdicts and known holes caught their mutations"
     return 0
   end
 
   if options[:write]
     puts "cruby_corpus: wrote #{write_baseline(results)}"
+    return 0
+  end
+
+  if options[:write_verdicts]
+    path = write_held(results[:verdicts])
+    proven = results[:verdicts].count { |_key, verdict| verdict == "proven" }
+    puts "cruby_corpus: wrote #{path} (#{proven} proven)"
     return 0
   end
 
