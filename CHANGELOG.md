@@ -8,7 +8,7 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.10] — 2026-12-22
 
 ### Added
 
@@ -38,6 +38,17 @@ with a `Top` goal as a cutoff rather than a proof.
 
 - The `C tooling` CI job runs on ubuntu-22.04 with `TARTAN_CLANG=clang-14`, installs the pinned analysis tools and the
   Ruby headers, then runs `c_tooling.sh --strict --real-headers --self-test` and `c_sanitizers.sh`.
+
+### Limitations
+
+- The bridge encodes a phi only when every incoming value is a plain variable read, and a loop only when its condition and its body stay inside the encoded fragment. Records, non-boolean truthy branches, a narrow over a non-variable and effect nodes with non-atomic operands stay refused.
+- The loop rule is fuel-indexed and stops at a false condition, so the theorem covers a bounded run rather than termination of arbitrary source loops.
+- The C checks cover the fixtures under `spec/fixtures/cruby_c` and the headers of the installed Ruby. The sanitizer harness is a miniature payload model rather than compiled CRuby, and cppcheck on real headers needs two documented suppressions (`syntaxError` for `RBIMPL_ATTR_NORETURN()` in `variable.h`, `shiftTooManyBitsSigned` in `internal/fl_type.h`).
+- The Clang driver and the C analysis tools are pinned separately: `clang-14` on Linux for the AST the audit walks, and `clang-format`/`clang-tidy` 18.1.8 from PyPI wheels for the analysis.
+
+### Measured
+
+`crystal spec` reports 692 examples with 0 failures, `./bin/ameba` 154 files with 0 failures, `lake build` 85 jobs with `lake lint` clean, `scripts/check_agrees.rb src spec/fixtures/agrees` reports 210 pure methods with 106 agreements (11 fixtures, 9 compiled and 2 hypothesized), and `scripts/check_self_coverage.sh` records 1383 methods with 365 proven and 0 refuted (ratio 0.2639, up from 1370 and 355 in `[0.2.9]`). `./scripts/check_round_trip.rb` reports 0 divergences and `./scripts/check_cruby_corpus.rb --check` keeps 15 agreements, 0 disagreements and 188 unsupported; `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.9]`.
 
 ## [0.2.9] — 2026-12-21
 
