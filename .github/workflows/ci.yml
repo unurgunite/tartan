@@ -89,6 +89,9 @@ jobs:
       - name: Check claim statements and axioms
         run: ./scripts/check_claims.sh --self-test
 
+      - name: Check Lean test imports and audited theorems
+        run: ./scripts/check_lean_tests.sh --self-test
+
       - name: Check with Nanoda
         working-directory: lean
         run: |
