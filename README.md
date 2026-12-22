@@ -967,7 +967,7 @@ ruby scripts/check_contracts.rb
 ./bin/tartan corpus corpus/ruby
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
-./scripts/check_self_coverage.sh
+ruby scripts/check_self_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
@@ -982,7 +982,7 @@ the built binary, `ruby`, `crystal` and Lean.
 input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the
 harness catches a deliberately wrong contract.
 
-`./scripts/check_self_coverage.sh` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
+`ruby scripts/check_self_coverage.rb` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
 proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
 source is the largest Crystal program the frontend meets, and every release that reads more of it raises the floor with
 `--write-baseline`. It is a floor rather than a target: a release does not have to move it.
@@ -1014,7 +1014,7 @@ The `not weakened` workflow runs on pull requests into `master` and release bran
 concluded `startup_failure` in zero seconds and created no check run. Both triggers check out the base commit, so the
 pull request's own code is never executed; the difference is that GitHub reads the workflow file from the pull request
 under `pull_request`, so the guard must be treated as a report on honest changes rather than a sandbox. It computes the
-merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.py` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document, and it refuses a deleted or weakened row in `scripts/held_verdicts.txt` or a new row in `scripts/known_holes.txt`. The audited theorem names live in `scripts/audited_theorems.txt`.
+merge with `git merge-tree` as data and runs the base branch's `scripts/check_not_weakened.rb` against the two trees. A pull request fails when it removes a Crystal example or Lean theorem, adds a `sorry`, `admit` or custom axiom, adds a lint suppression, lowers the coverage baseline, raises a benchmark budget, removes a CI job, drops an audited theorem or deletes a guarded corpus, fixture, ADR or root document, and it refuses a deleted or weakened row in `scripts/held_verdicts.txt` or a new row in `scripts/known_holes.txt`. The audited theorem names live in `scripts/audited_theorems.txt`.
 
 ## CI and releases
 

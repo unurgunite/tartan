@@ -4,8 +4,7 @@ private def self_coverage_run(args : Array(String), env : Hash(String, String)? 
   output = IO::Memory.new
   error = IO::Memory.new
   status = Process.run(
-    "./scripts/check_self_coverage.sh",
-    args,
+    ["ruby", "scripts/check_self_coverage.rb"] + args,
     output: output,
     error: error,
     env: env,
@@ -13,7 +12,7 @@ private def self_coverage_run(args : Array(String), env : Hash(String, String)? 
   {status.exit_code, output.to_s, error.to_s}
 end
 
-describe "scripts/check_self_coverage.sh" do
+describe "scripts/check_self_coverage.rb" do
   it "refuses to run without a built binary" do
     code, _, error = self_coverage_run([] of String, {"TARTAN_BIN" => "/nonexistent/tartan"})
     code.should eq(2)
