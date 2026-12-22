@@ -949,6 +949,7 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/c_tooling.sh --strict --real-headers --self-test
 ./scripts/install_c_tools.sh
 ./scripts/c_sanitizers.sh
+ruby scripts/check_contracts.rb
 ./scripts/check_docs.sh
 ./bin/tartan corpus corpus/crystal
 ./bin/tartan corpus corpus/ruby
@@ -960,6 +961,10 @@ cd lean && lake build && lake lint
 ```
 
 The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the built binary and `ruby` on `PATH`.
+
+`ruby scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
+input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the
+harness catches a deliberately wrong contract.
 
 `./scripts/check_self_coverage.sh` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
 proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
