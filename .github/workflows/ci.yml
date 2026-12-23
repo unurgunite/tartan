@@ -395,6 +395,9 @@ jobs:
       - name: Compare proven types with CRuby
         run: ruby scripts/check_cruby_corpus.rb --fetch --check
 
+      - name: Check the recorded corpus fixtures
+        run: ruby scripts/check_corpus_fixtures.rb --self-test
+
   c-tooling:
     name: C tooling
     runs-on: ubuntu-22.04

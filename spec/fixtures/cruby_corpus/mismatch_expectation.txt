@@ -1,0 +1,2 @@
+# Deliberately wrong expectation used by check_corpus_fixtures_spec.
+verify	spec/fixtures/cruby_corpus/verified_literal.rb	Counter#answer	proven:string

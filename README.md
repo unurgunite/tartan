@@ -969,6 +969,7 @@ ruby scripts/check_contracts.rb
 ./scripts/check_generated.sh
 ruby scripts/check_self_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
+ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
 ruby scripts/check_workflows.rb
