@@ -195,7 +195,7 @@ describe Tartan::CLI do
     end
 
     code.should eq(0)
-    output.to_s.should eq(%({"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}\n))
+    output.to_s.should eq(%({"version":3,"verdict":"proven","diagnostics":[],"hypotheses":[],"assumptions":[]}\n))
   end
 
   it "reports a rejected module as a limit and maps the source span" do

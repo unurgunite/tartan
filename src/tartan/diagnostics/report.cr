@@ -1,5 +1,6 @@
 require "json"
 require "./diagnostic"
+require "./assumption"
 require "../ir"
 require "../contracts/declarations"
 
@@ -39,24 +40,30 @@ module Tartan
 
     # The versioned diagnostics report printed by `tartan verify`.
     class Report
-      SCHEMA_VERSION = 2
+      SCHEMA_VERSION = 3
 
       getter diagnostics : Array(Diagnostic)
       getter hypotheses : Array(IR::Hypothesis)
       getter verdict : Verdict
       getter declarations : Contracts::Declarations::Usage?
+      getter assumptions : Array(Assumption)
 
       def initialize(
         @diagnostics : Array(Diagnostic) = [] of Diagnostic,
         @hypotheses : Array(IR::Hypothesis) = [] of IR::Hypothesis,
         verdict : Verdict? = nil,
         @declarations : Contracts::Declarations::Usage? = nil,
+        @assumptions : Array(Assumption) = [] of Assumption,
       )
         @verdict = verdict || derive
       end
 
       def with_declarations(usage : Contracts::Declarations::Usage) : Report
-        Report.new(@diagnostics, @hypotheses, @verdict, usage)
+        Report.new(@diagnostics, @hypotheses, @verdict, usage, @assumptions)
+      end
+
+      def with_assumptions(list : Array(Assumption)) : Report
+        Report.new(@diagnostics, @hypotheses, @verdict, @declarations, list)
       end
 
       def error? : Bool
@@ -79,24 +86,41 @@ module Tartan
             json.object do
               json.field "version", SCHEMA_VERSION
               json.field "verdict", @verdict.to_token
-              json.field "diagnostics" do
-                json.array do
-                  @diagnostics.each(&.to_json(json))
-                end
-              end
-              json.field "hypotheses" do
-                json.array do
-                  @hypotheses.each { |hypothesis| write_hypothesis(json, hypothesis) }
-                end
-              end
+              write_diagnostics(json)
+              write_hypotheses(json)
               write_declarations(json)
+              write_assumptions(json)
             end
           end
         end
       end
 
+      private def write_diagnostics(json : JSON::Builder) : Nil
+        json.field "diagnostics" do
+          json.array do
+            @diagnostics.each(&.to_json(json))
+          end
+        end
+      end
+
+      private def write_hypotheses(json : JSON::Builder) : Nil
+        json.field "hypotheses" do
+          json.array do
+            @hypotheses.each { |hypothesis| write_hypothesis(json, hypothesis) }
+          end
+        end
+      end
+
+      private def write_assumptions(json : JSON::Builder) : Nil
+        json.field "assumptions" do
+          json.array do
+            @assumptions.each(&.to_json(json))
+          end
+        end
+      end
+
       def to_text : String
-        return "No diagnostics.\nVerdict: #{@verdict.to_token}.\n" if @diagnostics.empty? && @hypotheses.empty?
+        return "No diagnostics.\nVerdict: #{@verdict.to_token}.\n" if @diagnostics.empty? && @hypotheses.empty? && @assumptions.empty?
         String.build do |io|
           @diagnostics.each { |diagnostic| write_text(io, diagnostic) }
           write_verdict(io)
@@ -123,6 +147,9 @@ module Tartan
         io << ".\n"
         @hypotheses.each do |hypothesis|
           io << "  assumes " << hypothesis.symbol << " : " << hypothesis.lean_prop << '\n'
+        end
+        @assumptions.each do |assumption|
+          io << "  assuming: " << assumption.source << " " << assumption.reference << '\n'
         end
       end
 

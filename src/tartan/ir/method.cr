@@ -2,6 +2,7 @@ require "./type"
 require "./span"
 require "./expr"
 require "./hypothesis"
+require "./assumption"
 
 module Tartan
   module IR
@@ -35,6 +36,10 @@ module Tartan
       # generated theorem.
       getter hypotheses : Array(Hypothesis)
 
+      # Premises recorded while translating, such as declared parameter types
+      # and the contract entries the body leaned on.
+      getter assumptions : Array(Assumption)
+
       def initialize(
         @name : String,
         params : Array(T),
@@ -45,10 +50,12 @@ module Tartan
         hypotheses : Array(H) = [] of Hypothesis,
         @owner : String? = nil,
         @class_method : Bool = false,
-      ) forall T, H
+        assumptions : Array(A) = [] of Assumption,
+      ) forall T, H, A
         @params = params.map { |param| param.as(Parameter) }
         @purity = purity || @body.purity
         @hypotheses = hypotheses.map { |hypothesis| hypothesis.as(Hypothesis) }
+        @assumptions = assumptions.map { |assumption| assumption.as(Assumption) }
       end
 
       # Stable name inside a file: `A#label`, `A.label`, or the bare name when

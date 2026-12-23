@@ -200,7 +200,8 @@ module Tartan
       hypotheses = object["hypotheses"].as_a.map { |item| hypothesis(item) }
       diagnostics = object["diagnostics"].as_a.map { |item| diagnostic(item) }
       verdict = Diagnostics::Verdict.from_token(object["verdict"].as_s)
-      Diagnostics::Report.new(diagnostics, hypotheses, verdict)
+      assumptions = object["assumptions"]?.try(&.as_a).try(&.map { |item| assumption(item) }) || [] of Diagnostics::Assumption
+      Diagnostics::Report.new(diagnostics, hypotheses, verdict, nil, assumptions)
     end
 
     private def hypothesis(item : JSON::Any) : IR::Hypothesis
@@ -210,6 +211,10 @@ module Tartan
         item["contract"].as_s,
         item["lean_prop"].as_s,
       )
+    end
+
+    private def assumption(item : JSON::Any) : Diagnostics::Assumption
+      Diagnostics::Assumption.new(item["source"].as_s, item["reference"].as_s)
     end
 
     private def diagnostic(item : JSON::Any) : Diagnostics::Diagnostic
