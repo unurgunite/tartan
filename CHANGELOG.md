@@ -10,6 +10,8 @@ with a `Top` goal as a cutoff rather than a proof.
 
 ## [Unreleased]
 
+- `tartan verify` reports now carry an `assumptions` list (schema 3) naming every annotation, declaration, contract, hypothesis and inferred ivar the proof relies on, print them as `assuming:` lines, and count them under `--strict`.
+
 ### Added
 
 - Every workflow action is pinned by commit SHA, the Lean setup action installs the toolchain pinned in `lean/lean-toolchain` with a sha256 check from `.lean-toolchain.sha256`, caches `.lake` on the toolchain and manifest, and `scripts/check_workflows.rb` (run in CI and listed in the README gates) rejects unpinned actions, unparsable YAML and a missing checksum or version check. The CI C-tooling job restores `.cache/c-tools` keyed on `.c-tooling-versions` and the runner OS and runs `./scripts/install_c_tools.sh --check` before installing, so a restored tool with the wrong version fails with the expected and actual versions.

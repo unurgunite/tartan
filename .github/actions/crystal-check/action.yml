@@ -108,6 +108,10 @@ runs:
       shell: bash
       run: ruby scripts/check_contracts.rb
 
+    - name: Check assumption ratchet
+      shell: bash
+      run: ruby scripts/check_assumptions.rb
+
     - name: Check CI parity
       shell: bash
       run: ./scripts/check_ci_parity.sh

@@ -1,7 +1,7 @@
 # Diagnostics schema
 
 `tartan verify` compiles an emitted Lean module with `lake env lean` and reports what Lean says as a versioned report.
-This document is the contract for that report. The schema version is `2`; a breaking change bumps it.
+This document is the contract for that report. The schema version is `3`; a breaking change bumps it.
 
 ## Report
 
@@ -9,17 +9,23 @@ The report is a single JSON object with its fields written in this order:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "verdict": "proven",
   "diagnostics": [],
-  "hypotheses": []
+  "hypotheses": [],
+  "assumptions": [
+    {
+      "source": "annotation",
+      "reference": "Calc#answer param value"
+    }
+  ]
 }
 ```
 
 `version` is the schema version. `verdict` is the four-valued outcome described below. `diagnostics` is an array of
 diagnostic objects, in the order Lean printed them. `hypotheses` lists the premises the run could not discharge, in the
-order the frontend recorded them. A fifth field, `declarations`, is present only when the run was given a declarations
-document:
+order the frontend recorded them. `assumptions` lists every type fact the proof stands on, in traversal order. A sixth
+field, `declarations`, is present only when the run was given a declarations document:
 
 ```json
 "declarations":{
@@ -71,6 +77,21 @@ Fields are always present, in this order:
 
 Two runs over the same source produce the same ids, so premises are diffable in CI.
 
+## Assumption object
+
+An assumption records a type fact the report relied on without proving it. Fields are always present, in this order:
+
+| Field       | Type   | Notes                                                                                              |
+|-------------|--------|----------------------------------------------------------------------------------------------------|
+| `source`    | string | `declaration`, `annotation`, `contract`, `hypothesis` or `inference`.                              |
+| `reference` | string | What was assumed: a parameter, a contract entry, a hypothesis id, an ivar or a local.             |
+
+Declared parameters come from a declarations document (`declaration`) or a source annotation (`annotation`).
+Every contract entry the translator used is recorded as `contract` with its `Receiver#method/arity` key, and every
+`CallTyping` or `ConstantValue` premise appears as `hypothesis` with its stable id. Types learned from ivar writes or
+local inference are `inference`. Under `--strict` or `--deny-assumptions`, any assumption makes the run exit `3`; a
+proven method with no parameters and no external calls has an empty list.
+
 `tartan verify --format text` renders the same diagnostics as text:
 
 ```
@@ -84,6 +105,7 @@ A clean run prints `No diagnostics.` followed by the verdict line. The report go
 ```
 Verdict: conditional (1 open premise).
   assumes String#frobnicate : Tartan.CallTyping "String#frobnicate" Tartan.Ty.stringTy
+  assuming: hypothesis hyp:sha256:...
 ```
 
 ## SARIF
@@ -250,7 +272,7 @@ Every command that prints JSON carries a version field, so a consumer can reject
 
 | Command              | Field                                                    | Version   | Document                                                                     |
 |----------------------|----------------------------------------------------------|-----------|------------------------------------------------------------------------------|
-| `tartan verify`      | `version`                                                | 2         | this report, one object per method                                           |
+| `tartan verify`      | `version`                                                | 3         | this report, one object per method                                           |
 | `tartan server`      | protocol `1` in `ping`, same report as verify            | 2         | [SERVER.md](SERVER.md)                                                       |
 | `tartan coverage`    | `schema_version`                                         | 4         | [COVERAGE.md](COVERAGE.md)                                                   |
 | `tartan premises`    | `version`                                                | 1         | `file`, `violated`, `premises`                                               |

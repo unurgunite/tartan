@@ -1340,9 +1340,11 @@ module Tartan
     # flag, so the policy lives here rather than inside the report.
     private def self.strict_exit(report : Diagnostics::Report, options : VerifyOptions) : Int32?
       open = report.hypotheses.size
-      return unless options.strict? || (limit = options.max_hypotheses)
-      return if open.zero?
-      return if limit && open <= limit
+      if options.strict?
+        return EXIT_UNPROVEN_ASSUMPTIONS if open > 0 || !report.assumptions.empty?
+      end
+      return unless limit = options.max_hypotheses
+      return if open.zero? || open <= limit
       EXIT_UNPROVEN_ASSUMPTIONS
     end
 

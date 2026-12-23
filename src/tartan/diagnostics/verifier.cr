@@ -6,8 +6,10 @@ require "./reporter"
 require "./witness"
 require "../backends/lean4/emitter"
 require "./report"
+require "./assumption"
 require "../cache"
 require "../limits"
+require "../contracts"
 
 module Tartan
   module Diagnostics
@@ -35,7 +37,71 @@ module Tartan
         lean : String? = nil,
         timeout : Time::Span? = nil,
       ) : Report
-        verify_detailed(method, lake, workspace, lean, timeout: timeout).report
+        verify_detailed(method, lake, workspace, lean, timeout: timeout).report.with_assumptions(assumptions_for(method))
+      end
+
+      # Premises a verdict rests on: declared parameter types, open hypotheses,
+      # bundled contracts and types inferred from ivars or constants in the file.
+      def assumptions_for(method : IR::Method) : Array(Assumption)
+        list = [] of Assumption
+        method.params.each do |param|
+          next if param.type.normalize.is_a?(IR::Type::Top)
+          list << Assumption.new("annotation", "#{method.symbol} param #{param.name}")
+        end
+        method.hypotheses.each do |hypothesis|
+          list << Assumption.new("hypothesis", hypothesis.id)
+        end
+        collect_assumptions(method.body, list)
+        list.uniq!(&.reference)
+      end
+
+      private def collect_assumptions(expr : IR::Expr, list : Array(Assumption)) : Nil
+        case expr
+        when IR::Call
+          note_contract(expr, list)
+          expr.args.each { |arg| collect_assumptions(arg, list) }
+        when IR::ConstantRead
+          list << Assumption.new("inference", "constant #{expr.name}")
+        when IR::IvarRead
+          list << Assumption.new("inference", "ivar #{expr.name}")
+        when IR::IvarWrite
+          list << Assumption.new("inference", "ivar #{expr.name}")
+          collect_assumptions(expr.value, list)
+        else
+          each_child(expr) { |child| collect_assumptions(child, list) }
+        end
+      end
+
+      private def each_child(expr : IR::Expr, &block : IR::Expr ->) : Nil
+        case expr
+        when IR::Assign then block.call(expr.value)
+        when IR::Branch
+          block.call(expr.subject)
+          block.call(expr.then_branch)
+          block.call(expr.else_branch)
+        when IR::Return      then block.call(expr.value)
+        when IR::Seq         then expr.exprs.each { |item| block.call(item) }
+        when IR::Phi         then expr.incoming.each { |item| block.call(item) }
+        when IR::EqLiteral   then block.call(expr.subject)
+        when IR::RespondsTo  then block.call(expr.subject)
+        when IR::GlobalWrite then block.call(expr.value)
+        end
+      end
+
+      private def note_contract(call : IR::Call, list : Array(Assumption)) : Nil
+        separator = call.callee.index('#') || call.callee.index('.')
+        return unless separator && separator > 0
+        receiver = call.callee[0, separator]
+        method = call.callee[(separator + 1)..]
+        arity = call.args.size
+        [Contracts.default, Contracts.ruby].each do |registry|
+          registry.entries.each do |entry|
+            next unless entry.method == method && entry.arity == arity
+            next unless entry.receiver == receiver || receiver.starts_with?(entry.receiver)
+            list << Assumption.new("contract", "#{registry.namespace} #{entry.receiver}##{entry.method}/#{entry.arity}")
+            return
+          end
+        end
       end
 
       # A goal of `Top` is satisfied by every type, so a proof of it says

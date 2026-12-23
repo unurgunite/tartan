@@ -68,6 +68,7 @@ require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"
 require_both "claim statements" "./scripts/check_claims.sh"
 require_both "Lean test integrity" "./scripts/check_lean_tests.sh"
+require_both "assumption ratchet" "ruby scripts/check_assumptions.rb"
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1

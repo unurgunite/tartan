@@ -338,7 +338,7 @@ describe "tartan cert" do
 
         code.should eq(2)
         payload = JSON.parse(output)
-        payload["version"].as_i.should eq(2)
+        payload["version"].as_i.should eq(3)
         payload["verdict"].as_s.should eq("cutoff")
         payload["diagnostics"].as_a.first["code"].as_s.should eq("tartan.vacuous_goal")
       ensure

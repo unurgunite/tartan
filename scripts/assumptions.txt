@@ -1,0 +1,5 @@
+# Assumption ratchet baseline for spec/fixtures/assumptions.
+annotation	1
+contract	1
+inference	1
+total	3
