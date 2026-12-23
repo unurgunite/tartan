@@ -201,7 +201,7 @@ module CrystalDriver
     output, error, status = Open3.capture3(binary, JSON.generate(args))
     raise "crystal driver failed: #{error.strip}" unless status.success?
 
-    line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
+    line = output.lines.rfind { |item| item.strip.start_with?('{') }
     raise 'no Crystal observation' unless line
 
     JSON.parse(line)
@@ -271,7 +271,7 @@ module Driver
     )
     raise "ruby failed for #{target}: #{error.strip}" unless status.success?
 
-    line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
+    line = output.lines.rfind { |item| item.strip.start_with?('{') }
     raise "no observation from #{target}" unless line
 
     JSON.parse(line)

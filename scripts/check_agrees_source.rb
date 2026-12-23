@@ -245,7 +245,7 @@ def observation_for(path, method, args, driver, crystal_binary)
     end
   raise "#{File.basename(path)} failed to run: #{error.strip}" unless status.success?
 
-  line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
+  line = output.lines.rfind { |item| item.strip.start_with?('{') }
   raise "#{File.basename(path)} produced no observation" unless line
 
   observed = JSON.parse(line)

@@ -47,11 +47,3 @@ Lint/NonLocalExitFromIterator:
 # point that uses them.
 Style/OneClassPerFile:
   Enabled: false
-
-# The helper scripts also run under the CI job's older system Ruby, where
-# Array#rfind and the preloaded pathname library are not available yet.
-Style/ReverseFind:
-  Enabled: false
-
-Lint/RedundantRequireStatement:
-  Enabled: false
