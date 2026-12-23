@@ -397,6 +397,59 @@ jobs:
 
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test
+  rbs-corpus:
+    name: RBS corpus
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Cache libprism
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
+      - name: Build tartan
+        run: shards build tartan
+
+      - name: Install Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+
+      # The gem signatures are a pinned offline corpus fetched into this cache
+      # and never committed; the baseline keeps conversion from falling.
+      - name: Cache the RBS corpus
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/tartan/gems
+          key: ${{ runner.os }}-rbs-corpus-v1
+
+      - name: Convert real gem signatures
+        run: ruby scripts/check_rbs_corpus.rb --fetch --check
 
   c-tooling:
     name: C tooling
@@ -483,6 +536,7 @@ jobs:
       - jit-diff
       - zjit
       - cruby-corpus
+      - rbs-corpus
       - c-tooling
       - versions
     runs-on: ubuntu-latest
@@ -496,5 +550,6 @@ jobs:
           test "${{ needs.jit-diff.result }}" = "success"
           test "${{ needs.zjit.result }}" = "success"
           test "${{ needs.cruby-corpus.result }}" = "success"
+          test "${{ needs.rbs-corpus.result }}" = "success"
           test "${{ needs.c-tooling.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"
