@@ -8,21 +8,28 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.2.13] — 2026-12-23
+
+This release makes the assumptions behind a verdict visible, pins the CI toolchain and the bundled contracts to their sources, and checks the declaration converter against real gem signatures.
 
 ### Added
 
+- `tartan verify` reports now carry an `assumptions` list, schema version 3, naming what a verdict rests on: parameter annotations and declarations, bundled contracts, translated hypotheses, and constants read from a file. Text reports print `assuming:` lines, and `--strict` or `--deny-assumptions` exits 3 when a clean method still rests on assumptions.
 - `contracts/*/core.rbs` is now the pinned source for the bundled core contracts, with explicit overrides recorded in `contracts/*/overrides.json` together with their reasons and provenance digests in `contracts/*/provenance.json`. `ruby scripts/generate_contracts.rb --check` (also `./scripts/check_contracts_source.sh`) regenerates the manifests and fails on drift; the runtime-audit corrections for `Int#**`, `Float#**`, `String#include?`, `String#match?` and `String#start_with?` are now visible overrides.
 - Every workflow action is pinned by commit SHA, the Lean setup action installs the toolchain pinned in `lean/lean-toolchain` with a sha256 check from `.lean-toolchain.sha256`, caches `.lake` on the toolchain and manifest, and `scripts/check_workflows.rb` (run in CI and listed in the README gates) rejects unpinned actions, unparsable YAML and a missing checksum or version check. The CI C-tooling job restores `.cache/c-tools` keyed on `.c-tooling-versions` and the runner OS and runs `./scripts/install_c_tools.sh --check` before installing, so a restored tool with the wrong version fails with the expected and actual versions.
 - `scripts/check_corpus_fixtures.rb` runs the recorded fixture manifest (`scripts/corpus_fixtures.txt`) through `tartan coverage` and `tartan c-audit`, classifying each row as verified, cutoff or mismatch and exiting non-zero on a mismatch. The manifest covers a proven Ruby literal, an untyped-parameter cutoff, a guarded C function, an unguarded `RARRAY_LEN` finding and a `GotoStmt` cutoff; `--self-test` and `spec/fixtures/cruby_corpus/mismatch_expectation.txt` prove a wrong expectation is caught. The script runs in the CRuby corpus CI job.
 - `scripts/check_lean_tests.sh` verifies that every module under `lean/Tartan/Tests/` is imported from `lean/Tartan/Tests.lean`, rebuilds `TartanTests`, rechecks each test module with `-DwarningAsError=true`, and confirms every audited theorem name still exists. Its `--self-test` proves a missing import and a renamed theorem are rejected.
 - `scripts/check_rbs_corpus.rb` converts a pinned set of real gem `.rbs` and `.rbi` files into declarations documents, checks every document against `schema_version` 1 and `tartan ir --declarations`, and ratchets converted, diagnosed and failed counters. The RBS parser now resolves nested owners and qualified names, keeps keyword parameters as keyword kind rather than optional, skips interfaces without emitting signatures, and diagnoses repeated parameter names.
 
-## [Unreleased]
+### Limitations
 
-### Added
+- Assumptions are reported and ratcheted, not discharged; a verdict that rests on annotations, contracts or hypotheses still depends on them.
+- The declarations converter still diagnoses overloads, block and procedure types, and intersections instead of widening them to `untyped`, and the RBS corpus is a pinned offline sample rather than every installed gem.
+- Contract provenance records the pinned sources and digests, but a contract still assumes the runtime behaviour of the corresponding CRuby or Crystal method.
 
-- `tartan verify` reports now carry an `assumptions` list, schema version 3, naming what a verdict rests on: parameter annotations and declarations, bundled contracts, translated hypotheses, and constants read from a file. Text reports print `assuming:` lines, and `--strict` or `--deny-assumptions` exits 3 when a clean method still rests on assumptions.
+### Measured
+
+`crystal spec` reports 722 examples with 0 failures, `./bin/ameba` 165 files with 0 failures, the self-coverage floor records 367 proven of 1394 methods with 0 refuted and 985 cutoffs, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.12]`.
 
 ## [0.2.12] — 2026-12-22
 
