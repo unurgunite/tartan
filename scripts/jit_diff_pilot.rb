@@ -28,10 +28,14 @@ require 'optparse'
 require 'tempfile'
 require 'timeout'
 
-ANSI = /\e\[[0-9;]*m/.freeze
+ANSI = /\e\[[0-9;]*m/
+
+def normalise_output(text)
+  text.lines.map { |line| normalise_line(line) }.join("\n")
+end
 
 # Remove what cannot be compared between two processes, keep what can.
-define_method(:normalise_line, lambda do |line|
+def normalise_line(line)
   line = line.gsub(ANSI, '').gsub(/0x[0-9a-f]+/, '0xADDR')
   line = line.gsub(/Finished in .*$/, 'Finished in TIME')
   line = line.gsub(%r{[\d.]+ (?:tests|assertions)/s}, 'RATE')
@@ -45,23 +49,21 @@ define_method(:normalise_line, lambda do |line|
   line = line.gsub(%r{(?:/private)?/var/folders/\S+|/tmp/\S+}, 'TMPPATH')
   line = line.gsub(/\bd\d{8}-\d+-\w+/, 'TMPDIR')
   line.rstrip
-end)
-
-define_method(:normalise_output, lambda do |text|
-  text.lines.map { |line| normalise_line(line) }.join("\n")
-end)
+end
 
 # Group engines by Ruby version, because engines from different versions are
 # not comparable. A version without a binary is skipped, not failed.
 module Engines
-  define_singleton_method(:build, lambda do |options, mode|
+  module_function
+
+  def build(options, mode)
     groups = []
     collect('3.4', options[:ruby34], %w[yjit], mode) { |group| groups << group }
     collect('4.0', options[:ruby40], %w[yjit zjit], mode) { |group| groups << group }
     groups
-  end)
+  end
 
-  define_singleton_method(:collect, lambda do |label, bin, flags, mode, &block|
+  def collect(label, bin, flags, mode)
     return if bin.nil? || !File.executable?(bin)
 
     engines = [engine("yarv-#{label}", bin, mode, nil)]
@@ -75,10 +77,12 @@ module Engines
 
       engines << engine("#{flag}-#{label}", bin, mode, flag)
     end
-    block.call({ version: label, engines: engines })
-  end)
+    yield({ version: label, engines: engines })
+  end
 
-  define_singleton_method(:engine, lambda do |name, bin, mode, flag|
+  def engine(name, bin, mode, flag)
+    # A suite spawns its own processes, so the engine is selected by an
+    # environment variable that every child inherits, not by a command flag.
     return { name: name, bin: bin, env: flag ? { "RUBY_#{flag.upcase}_ENABLE" => '1' } : {} } if mode == :suite
 
     flags = ['--disable-gems']
@@ -88,18 +92,18 @@ module Engines
       flags << threshold if supported?(bin, threshold, mode)
     end
     { name: name, bin: bin, flags: flags }
-  end)
+  end
 
-  define_singleton_method(:supported?, lambda do |bin, flag, mode|
+  def supported?(bin, flag, mode)
     return flag_supported?(bin, flag) if mode == :suite
 
     _, _, status = Open3.capture3(bin, "--#{flag}", '-e', '0')
     status.success?
   rescue StandardError
     false
-  end)
+  end
 
-  define_singleton_method(:flag_supported?, lambda do |bin, flag|
+  def flag_supported?(bin, flag)
     const = flag.upcase
     probe = "print((defined?(RubyVM::#{const}) && RubyVM::#{const}.respond_to?(:enabled?) && " \
             "RubyVM::#{const}.enabled?) ? 'yes' : 'no')"
@@ -107,18 +111,18 @@ module Engines
     out.strip == 'yes'
   rescue StandardError
     false
-  end)
+  end
 end
 
 Observation = Struct.new(:engine, :exit_code, :signal, :timed_out, :ok,
                          :result_class, :result_inspect, :error_class,
                          :compiled, :invalidations, :stderr_tail, keyword_init: true) do
   # What the program observed, with the parts that cannot be compared removed.
-  define_method(:fingerprint, lambda do
+  def fingerprint
     [signal, timed_out, ok, result_class, result_inspect, error_class]
-  end)
+  end
 
-  define_method(:summary, lambda do
+  def summary
     return 'TIMEOUT' if timed_out
     return "CRASH(sig=#{signal}, exit=#{exit_code})" if signal || error_class == 'VM_CRASH_OR_NO_OUTPUT'
 
@@ -128,7 +132,7 @@ Observation = Struct.new(:engine, :exit_code, :signal, :timed_out, :ok,
     else
       "RAISE #{error_class}: #{result_inspect} [#{evidence}]"
     end
-  end)
+  end
 end
 
 # The program runs inside a lambda so the wrapper can observe its value. A
@@ -152,7 +156,7 @@ WRAPPER = <<~RUBY
   # An address is the one part of an inspect that cannot be compared.
   normalise = ->(value) { value.inspect.gsub(/0x[0-9a-f]+/, "0xADDR")[0, 160] }
   payload = lambda do
-    __PAYLOAD__
+    %s
   end
   begin
     res = payload.call
@@ -175,15 +179,15 @@ CONTROLS = {
   'control:zjit_flag' => 'defined?(RubyVM::ZJIT) && RubyVM::ZJIT.enabled? ? :zjit_on : :zjit_off'
 }.freeze
 
-# Runs one program snippet under every engine of one version and compares the
-# observed result, exception and compilation counts.
+# Runs one program under every engine of one Ruby version and reports where
+# the engines disagree.
 class Pilot
-  define_method(:initialize, lambda do |options|
+  def initialize(options)
     @options = options
     @groups = Engines.build(options, :program)
-  end)
+  end
 
-  define_method(:run, lambda do
+  def run
     if @groups.empty?
       warn 'no Ruby binary given: pass --ruby34 PATH and/or --ruby40 PATH'
       return 2
@@ -228,44 +232,11 @@ class Pilot
     return 1 if @options[:fail_on_diff] && !(findings.empty? && blind.empty?)
 
     0
-  end)
+  end
 
   private
 
-  define_method(:describe, lambda do
-    @groups.map { |g| "#{g[:version]}=#{g[:engines].map { |e| e[:name] }.join('/')}" }.join(' ')
-  end)
-
-  define_method(:control?, lambda do |name|
-    name.start_with?('control:')
-  end)
-
-  define_method(:control_engine, lambda do |name|
-    name.delete_prefix('control:').split('_').first
-  end)
-
-  define_method(:diverged?, lambda do |observations|
-    baseline = observations.first
-    observations.any? { |observation| observation.fingerprint != baseline.fingerprint }
-  end)
-
-  define_method(:report, lambda do |total, findings, inactive, blind|
-    if @options[:json]
-      puts JSON.pretty_generate(
-        cases: total,
-        engines: @groups.flat_map { |g| g[:engines].map { |e| e[:name] } },
-        discrepancies: findings.map do |f|
-          { case: f[:case], version: f[:version], results: f[:observations].map(&:to_h) }
-        end,
-        blind_controls: blind.map { |b| { case: b[:case], version: b[:version] } }
-      )
-      return
-    end
-    puts "\ncases=#{total} groups=#{@groups.size} discrepancies=#{findings.size} " \
-         "blind_controls=#{blind.size} runs_without_compilation=#{inactive}"
-  end)
-
-  define_method(:collect_cases, lambda do
+  def collect_cases
     cases = CONTROLS.dup
     dir = @options[:corpus_dir]
     return cases if dir.nil?
@@ -274,13 +245,17 @@ class Pilot
       warn "corpus directory #{dir} does not exist"
       return cases
     end
-    Dir.glob(File.join(dir, '**', '*.rb')).sort.each { |path| cases[File.basename(path)] = File.read(path) }
+    Dir.glob(File.join(dir, '**', '*.rb')).each { |path| cases[File.basename(path)] = File.read(path) }
     cases
-  end)
+  end
 
-  define_method(:observe, lambda do |engine, code|
+  def describe
+    @groups.map { |g| "#{g[:version]}=#{g[:engines].map { |e| e[:name] }.join('/')}" }.join(' ')
+  end
+
+  def observe(engine, code)
     Tempfile.create(['jit_diff_', '.rb']) do |file|
-      file.write(WRAPPER.gsub('__PAYLOAD__') { code })
+      file.write(format(WRAPPER, code))
       file.flush
       captured = capture(engine, file.path)
       return captured if captured.is_a?(Observation)
@@ -300,54 +275,83 @@ class Pilot
                       result_inspect: parsed['result_inspect'], error_class: parsed['error_class'],
                       compiled: parsed['compiled'], invalidations: parsed['inv'])
     end
-  end)
+  end
+
+  def control?(name)
+    name.start_with?('control:')
+  end
+
+  def control_engine(name)
+    name.delete_prefix('control:').split('_').first
+  end
+
+  def diverged?(observations)
+    baseline = observations.first
+    observations.any? { |observation| observation.fingerprint != baseline.fingerprint }
+  end
 
   # Returns the process output, or a TIMEOUT observation when it had to be cut.
-  define_method(:capture, lambda do |engine, path|
+  def capture(engine, path)
     Timeout.timeout(@options[:timeout]) do
       return Open3.capture3(engine[:bin], *engine[:flags], path)
     end
   rescue Timeout::Error
     Observation.new(engine: engine[:name], timed_out: true, ok: false, error_class: 'TIMEOUT')
-  end)
+  end
 
-  define_method(:print_case, lambda do |name, version, observations, tag|
+  def print_case(name, version, observations, tag)
     puts "\n#{tag} #{name} (#{version})"
     observations.each do |observation|
       puts "  #{observation.engine.ljust(10)} #{observation.summary}"
       tail = observation.stderr_tail
       puts "    stderr: #{tail.strip}" if tail && !tail.empty?
     end
-  end)
+  end
+
+  def report(total, findings, inactive, blind)
+    if @options[:json]
+      puts JSON.pretty_generate(
+        cases: total,
+        engines: @groups.flat_map { |g| g[:engines].map { |e| e[:name] } },
+        discrepancies: findings.map do |f|
+          { case: f[:case], version: f[:version], results: f[:observations].map(&:to_h) }
+        end,
+        blind_controls: blind.map { |b| { case: b[:case], version: b[:version] } }
+      )
+      return
+    end
+    puts "\ncases=#{total} groups=#{@groups.size} discrepancies=#{findings.size} " \
+         "blind_controls=#{blind.size} runs_without_compilation=#{inactive}"
+  end
 end
 
 SuiteRun = Struct.new(:engine, :exit_code, :timed_out, :failures, :counts,
                       :output_digest, :output, :duration, :leftovers, keyword_init: true) do
-  define_method(:fingerprint, lambda do
+  def fingerprint
     [timed_out, exit_code, failures.sort]
-  end)
+  end
 
-  define_method(:summary, lambda do
+  def summary
     return "TIMEOUT after #{duration}" if timed_out
 
     leftovers_text = leftovers ? ' left-processes=yes' : ''
     "exit=#{exit_code} #{counts} failures=#{failures.size} (#{duration})#{leftovers_text}"
-  end)
+  end
 end
 
 # Runs an external command such as a test suite under every engine of one
 # version and compares the pass/fail sets. A test that passes on YARV and fails
 # on YJIT is the finding this exists for.
 class SuitePilot
-  define_method(:initialize, lambda do |options|
+  def initialize(options)
     @options = options
     @groups = Engines.build(options, :suite)
     @outputs = {}
     @stdout_path = File.join(Dir.tmpdir, "jit_diff_stdout.#{Process.pid}")
     @stderr_path = File.join(Dir.tmpdir, "jit_diff_stderr.#{Process.pid}")
-  end)
+  end
 
-  define_method(:run, lambda do
+  def run
     if @groups.empty?
       warn 'no Ruby binary given: pass --ruby34 PATH and/or --ruby40 PATH'
       return 2
@@ -372,34 +376,44 @@ class SuitePilot
     return 1 if @options[:strict_output] && !notes.empty?
 
     0
-  end)
+  end
 
   private
 
-  define_method(:report, lambda do |findings, notes|
-    if @options[:json]
-      puts JSON.pretty_generate(
-        command: @options[:suite_cmd],
-        notes: notes,
-        discrepancies: findings.map do |f|
-          {
-            version: f[:version],
-            problems: f[:problems],
-            runs: f[:runs].map { |r| r.to_h.slice(:engine, :exit_code, :timed_out, :failures, :counts, :duration) }
-          }
-        end
-      )
-      return
-    end
-    puts "\nsuite=#{@options[:suite_cmd]} groups=#{@groups.size} discrepancies=#{findings.size} " \
-         "output_notes=#{notes.size}"
-  end)
+  # Output goes to files, not pipes, and the child runs in its own process
+  # group.  A suite that leaves a daemon behind keeps an inherited pipe open
+  # forever, which hangs a pipe-based reader long after the suite exited; a
+  # file has no such problem, and a timeout can kill the whole group instead of
+  # orphaning it.
+  def run_suite(engine)
+    env = engine[:env].merge('PATH' => "#{File.dirname(engine[:bin])}:#{ENV.fetch('PATH', nil)}")
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    opts = { pgroup: true, out: @stdout_path, err: @stderr_path }
+    opts[:chdir] = @options[:suite_dir] if @options[:suite_dir]
+    pid = Process.spawn(env, @options[:suite_cmd], **opts)
+    status = wait_for(pid)
+    return SuiteRun.new(engine: engine[:name], timed_out: true, failures: [], duration: 'timeout') unless status
+
+    text = "#{read(@stdout_path)}\n#{read(@stderr_path)}"
+    normalised = normalise_output(text)
+    @outputs[engine[:name]] = normalised
+    # A suite that leaves a daemon behind would otherwise let the next engine
+    # talk to the previous engine's server, so the leftovers are killed once
+    # their existence has been recorded.
+    leftovers = reap(pid)
+    # Failures are read from the raw text: normalising paths would erase the
+    # "spec/foo_spec.rb:12" identity this comparison is about.
+    SuiteRun.new(engine: engine[:name], exit_code: status.exitstatus, failures: failures_of(text),
+                 counts: counts_of(normalised), output_digest: Digest::SHA256.hexdigest(normalised),
+                 output: normalised, leftovers: leftovers,
+                 duration: format('%.1fs', Process.clock_gettime(Process::CLOCK_MONOTONIC) - started))
+  end
 
   # Behavioural divergence (a different verdict, a different failing set) and
   # textual divergence (different log output) are separated on purpose: a suite
   # that passes everywhere but logs a different path is not a bug, and letting
   # that fail the gate would train everyone to ignore it.
-  define_method(:compare, lambda do |runs|
+  def compare(runs)
     baseline = runs.first
     problems = []
     notes = []
@@ -427,9 +441,9 @@ class SuitePilot
       notes << "output differs (#{run.engine}): #{first_difference(baseline.engine, run.engine)}"
     end
     [problems, notes]
-  end)
+  end
 
-  define_method(:first_difference, lambda do |left_engine, right_engine|
+  def first_difference(left_engine, right_engine)
     left = @outputs[left_engine].to_s.lines
     right = @outputs[right_engine].to_s.lines
     index = left.each_index.find { |i| left[i] != right[i] }
@@ -437,48 +451,19 @@ class SuitePilot
 
     "#{left_engine}: #{left[index].to_s.strip[0, 120].inspect} " \
       "#{right_engine}: #{right[index].to_s.strip[0, 120].inspect}"
-  end)
-
-  # Output goes to files, not pipes, and the child runs in its own process
-  # group.  A suite that leaves a daemon behind keeps an inherited pipe open
-  # forever, which hangs a pipe-based reader long after the suite exited; a
-  # file has no such problem, and a timeout can kill the whole group instead of
-  # orphaning it.
-  define_method(:run_suite, lambda do |engine|
-    env = engine[:env].merge('PATH' => "#{File.dirname(engine[:bin])}:#{ENV.fetch('PATH', nil)}")
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    opts = { pgroup: true, out: @stdout_path, err: @stderr_path }
-    opts[:chdir] = @options[:suite_dir] if @options[:suite_dir]
-    pid = Process.spawn(env, @options[:suite_cmd], **opts)
-    status = wait_for(pid)
-    return SuiteRun.new(engine: engine[:name], timed_out: true, failures: [], duration: 'timeout') unless status
-
-    text = "#{read(@stdout_path)}\n#{read(@stderr_path)}"
-    normalised = normalise_output(text)
-    @outputs[engine[:name]] = normalised
-    # A suite that leaves a daemon behind would otherwise let the next engine
-    # talk to the previous engine's server, so the leftovers are killed once
-    # their existence has been recorded.
-    leftovers = reap(pid)
-    # Failures are read from the raw text: normalising paths would erase the
-    # "spec/foo_spec.rb:12" identity this comparison is about.
-    SuiteRun.new(engine: engine[:name], exit_code: status.exitstatus, failures: failures_of(text),
-                 counts: counts_of(normalised), output_digest: Digest::SHA256.hexdigest(normalised),
-                 output: normalised, leftovers: leftovers,
-                 duration: format('%.1fs', Process.clock_gettime(Process::CLOCK_MONOTONIC) - started))
-  end)
+  end
 
   # Whether anything outlived the suite, killing it either way.
-  define_method(:reap, lambda do |pid|
+  def reap(pid)
     Process.kill(0, -pid)
     Process.kill('KILL', -pid)
     true
   rescue Errno::ESRCH, Errno::EPERM
     false
-  end)
+  end
 
   # The child's status, or nil when the deadline passed and its group was killed.
-  define_method(:wait_for, lambda do |pid|
+  def wait_for(pid)
     Timeout.timeout(@options[:suite_timeout]) { Process.wait2(pid).last }
   rescue Timeout::Error
     Process.kill('KILL', -pid)
@@ -486,21 +471,21 @@ class SuitePilot
     nil
   rescue Errno::ESRCH
     nil
-  end)
+  end
 
   # A suite may print bytes that are not valid UTF-8, and normalising a line
   # with such bytes raises. Replacing them keeps the comparison running; two
   # engines emitting the same bytes still compare equal.
-  define_method(:read, lambda do |path|
+  def read(path)
     File.read(path).scrub('?')
   rescue StandardError
     ''
-  end)
+  end
 
   # Failing test identities, in the two shapes this repository and most Ruby
   # projects produce: rspec's "rspec ./spec/foo_spec.rb:12" and minitest's
   # numbered "Failure:" block naming Class#test.
-  define_method(:failures_of, lambda do |text|
+  def failures_of(text)
     found = []
     pending = false
     text.each_line do |line|
@@ -521,23 +506,42 @@ class SuitePilot
       found << Regexp.last_match(1) if line.match(%r{^rspec (\./\S+:\d+)})
     end
     found.compact.uniq
-  end)
+  end
 
-  define_method(:counts_of, lambda do |text|
+  def counts_of(text)
     text.lines.reverse_each do |line|
       return line.strip if line.match?(/^\d+ examples?, \d+ failures?/)
       return line.strip if line.match?(/^\d+ runs?, \d+ assertions?/)
       return line.strip if line.match?(/^\d+ tests?, \d+ assertions?, \d+ failures?/)
     end
     'no summary'
-  end)
+  end
 
-  define_method(:print_findings, lambda do |group, runs, problems, notes|
+  def print_findings(group, runs, problems, notes)
     puts "\n[#{problems.empty? ? 'NOTE' : 'DIFF'}] #{@options[:suite_cmd]} (#{group[:version]})"
     runs.each { |run| puts "  #{run.engine.ljust(10)} #{run.summary}" }
     problems.each { |problem| puts "  -> #{problem}" }
     notes.each { |note| puts "  .. #{note}" }
-  end)
+  end
+
+  def report(findings, notes)
+    if @options[:json]
+      puts JSON.pretty_generate(
+        command: @options[:suite_cmd],
+        notes: notes,
+        discrepancies: findings.map do |f|
+          {
+            version: f[:version],
+            problems: f[:problems],
+            runs: f[:runs].map { |r| r.to_h.slice(:engine, :exit_code, :timed_out, :failures, :counts, :duration) }
+          }
+        end
+      )
+      return
+    end
+    puts "\nsuite=#{@options[:suite_cmd]} groups=#{@groups.size} discrepancies=#{findings.size} " \
+         "output_notes=#{notes.size}"
+  end
 end
 
 options = {

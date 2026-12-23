@@ -20,9 +20,11 @@ MAX_CASES = 8
 
 class Unsupported < StandardError; end
 
-# Renders a pure IR body back to Ruby source.
+# Turns the pure IR fragment back into a Ruby method body.
 module Printer
-  define_singleton_method(:render_method, lambda do |method|
+  module_function
+
+  def render_method(method)
     params = method.fetch('params', []).map { |param| param.fetch('name') }
     body = render(method.fetch('body'), true)
     lines = []
@@ -32,9 +34,9 @@ module Printer
     lines << '  end'
     lines << 'end'
     "#{lines.join("\n")}\n"
-  end)
+  end
 
-  define_singleton_method(:pure?, lambda do |expression|
+  def pure?(expression)
     case expression.fetch('kind')
     when 'literal', 'var' then true
     when 'assign', 'return' then pure?(expression.fetch('value'))
@@ -45,9 +47,9 @@ module Printer
         pure?(expression.fetch('else'))
     else false
     end
-  end)
+  end
 
-  define_singleton_method(:render, lambda do |expression, statement|
+  def render(expression, statement)
     case expression.fetch('kind')
     when 'literal' then render_literal(expression.fetch('value'))
     when 'var' then expression.fetch('name')
@@ -57,9 +59,9 @@ module Printer
     when 'return' then "return #{render(expression.fetch('value'), false)}"
     else raise Unsupported, "no Ruby form for #{expression.fetch('kind')}"
     end
-  end)
+  end
 
-  define_singleton_method(:render_literal, lambda do |value|
+  def render_literal(value)
     kind = value.fetch('kind')
     case kind
     when 'nil' then 'nil'
@@ -68,26 +70,26 @@ module Printer
     when 'string', 'symbol' then value.fetch('value').inspect
     else raise Unsupported, "no Ruby literal for #{kind}"
     end
-  end)
+  end
 
-  define_singleton_method(:render_assign, lambda do |expression|
+  def render_assign(expression)
     "#{expression.fetch('name')} = #{render(expression.fetch('value'), false)}"
-  end)
+  end
 
-  define_singleton_method(:render_sequence, lambda do |expression, statement|
+  def render_sequence(expression, statement)
     parts = expression.fetch('exprs').map { |item| render(item, false) }
     code = parts.join("\n")
     statement ? code : "(begin\n#{code}\nend)"
-  end)
+  end
 
-  define_singleton_method(:render_branch, lambda do |expression|
+  def render_branch(expression)
     predicate = render_predicate(expression)
     then_code = indent(render(expression.fetch('then'), true))
     else_code = indent(render(expression.fetch('else'), true))
     "if #{predicate}\n#{then_code}\nelse\n#{else_code}\nend"
-  end)
+  end
 
-  define_singleton_method(:render_predicate, lambda do |expression|
+  def render_predicate(expression)
     subject = render(expression.fetch('subject'), false)
     case expression.fetch('predicate')
     when 'truthy' then subject
@@ -95,9 +97,9 @@ module Printer
     when 'is_a' then "#{subject}.is_a?(#{type_test(expression['test_type'])})"
     else raise Unsupported, "no Ruby predicate for #{expression.fetch('predicate')}"
     end
-  end)
+  end
 
-  define_singleton_method(:type_test, lambda do |type|
+  def type_test(type)
     case type.fetch('kind')
     when 'int' then 'Integer'
     when 'float' then 'Float'
@@ -108,44 +110,25 @@ module Printer
     when 'nominal' then type.fetch('name')
     else raise Unsupported, "no Ruby class for #{type.fetch('kind')}"
     end
-  end)
+  end
 
-  define_singleton_method(:indent, lambda do |code|
+  def indent(code)
     code.each_line.map { |line| "  #{line.chomp}" }.join("\n")
-  end)
+  end
 end
 
-# Compiles one generated Crystal driver and runs it per input.
+# Builds and runs the Crystal twin of a round-trip case.
 module CrystalDriver
-  define_singleton_method(:available?, lambda do
+  module_function
+
+  def available?
     _out, _err, status = Open3.capture3('crystal', '--version')
     status.success?
   rescue StandardError
     false
-  end)
+  end
 
-  define_singleton_method(:cast, lambda do |type, argument|
-    kind = type.fetch('kind')
-    case kind
-    when 'int' then "#{argument}.as_i.to_i32"
-    when 'float' then "#{argument}.as_f"
-    when 'string' then "#{argument}.as_s"
-    when 'bool' then "#{argument}.as_bool"
-    when 'nil' then 'nil'
-    when 'union'
-      members = type.fetch('members')
-      has_nil = members.any? { |member| member.fetch('kind') == 'nil' }
-      rest = members.reject { |member| member.fetch('kind') == 'nil' }
-      raise Unsupported, 'union of several non-nil types' unless rest.length == 1
-
-      inner = cast(rest.first, argument)
-      has_nil ? "(#{argument}.raw.nil? ? nil : #{inner})" : inner
-    else
-      raise Unsupported, "no Crystal cast for #{kind}"
-    end
-  end)
-
-  define_singleton_method(:build, lambda do |path, method, source, directory|
+  def build(path, method, source, directory)
     name = method.fetch('name')
     owner = method['owner'].to_s
     args = method.fetch('params', []).each_with_index.map do |param, index|
@@ -191,22 +174,45 @@ module CrystalDriver
       return nil
     end
     binary
-  end)
+  end
 
-  define_singleton_method(:run, lambda do |binary, args|
+  def cast(type, argument)
+    kind = type.fetch('kind')
+    case kind
+    when 'int' then "#{argument}.as_i.to_i32"
+    when 'float' then "#{argument}.as_f"
+    when 'string' then "#{argument}.as_s"
+    when 'bool' then "#{argument}.as_bool"
+    when 'nil' then 'nil'
+    when 'union'
+      members = type.fetch('members')
+      has_nil = members.any? { |member| member.fetch('kind') == 'nil' }
+      rest = members.reject { |member| member.fetch('kind') == 'nil' }
+      raise Unsupported, 'union of several non-nil types' unless rest.length == 1
+
+      inner = cast(rest.first, argument)
+      has_nil ? "(#{argument}.raw.nil? ? nil : #{inner})" : inner
+    else
+      raise Unsupported, "no Crystal cast for #{kind}"
+    end
+  end
+
+  def run(binary, args)
     output, error, status = Open3.capture3(binary, JSON.generate(args))
     raise "crystal driver failed: #{error.strip}" unless status.success?
 
-    line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
+    line = output.lines.rfind { |item| item.strip.start_with?('{') }
     raise 'no Crystal observation' unless line
 
     JSON.parse(line)
-  end)
+  end
 end
 
-# Runs a Ruby program that calls the printed method with fixed inputs.
+# Runs one case in a child Ruby process and reports what it observed.
 module Driver
-  define_singleton_method(:source, lambda do
+  module_function
+
+  def source
     <<~RUBY
       require "json"
       require "stringio"
@@ -257,121 +263,22 @@ module Driver
 
       puts JSON.generate(result)
     RUBY
-  end)
+  end
 
-  define_singleton_method(:run, lambda do |driver, target, meta, args|
+  def run(driver, target, meta, args)
     output, error, status = Open3.capture3(
       'ruby', '--disable-gems', driver, target, JSON.generate(meta), JSON.generate(args)
     )
     raise "ruby failed for #{target}: #{error.strip}" unless status.success?
 
-    line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
+    line = output.lines.rfind { |item| item.strip.start_with?('{') }
     raise "no observation from #{target}" unless line
 
     JSON.parse(line)
-  end)
+  end
 end
 
-define_method(:inputs_for_type, lambda do |type|
-  case type.fetch('kind')
-  when 'int' then [0, 1, 2, -1]
-  when 'float' then [0.0, 1.5, -2.5]
-  when 'string' then ['text', '']
-  when 'bool' then [true, false]
-  when 'union' then type.fetch('members').flat_map { |member| inputs_for_type(member) }.uniq
-  when 'top' then INPUTS
-  else [nil]
-  end
-end)
-
-define_method(:input_grid, lambda do |types|
-  return [[]] if types.empty?
-
-  lists = types.map { |type| inputs_for_type(type) }
-  grid = [[]]
-  lists.each do |values|
-    grid = grid.flat_map { |prefix| values.map { |value| prefix + [value] } }
-    grid = grid.first(MAX_CASES)
-  end
-  grid
-end)
-
-define_method(:cases, lambda do |method|
-  input_grid(method.fetch('params', []).map { |param| param.fetch('type') })
-end)
-
-define_method(:compare, lambda do |driver, path, method, printed_path, meta, crystal_binary = nil|
-  failures = []
-  cases(method).each do |args|
-    original = crystal_binary ? CrystalDriver.run(crystal_binary, args) : Driver.run(driver, path, meta, args)
-    printed = Driver.run(driver, printed_path, meta.merge('generated' => true), args)
-    next if original == printed
-
-    failures << {
-      'file' => path,
-      'method' => method.fetch('name'),
-      'args' => args,
-      'original' => original,
-      'printed' => printed
-    }
-  end
-  failures
-end)
-
-define_method(:ir_methods, lambda do |path|
-  raise 'tartan binary not found' unless File.executable?(TARTAN_BIN)
-
-  output, error, _status = Open3.capture3(TARTAN_BIN, 'ir', path, '--format', 'json')
-  raise "tartan ir failed for #{path}: #{error.strip}" if output.strip.empty?
-
-  JSON.parse(output)
-rescue JSON::ParserError => e
-  raise "tartan ir returned invalid JSON for #{path}: #{e.message}"
-end)
-
-define_method(:paths_from, lambda do |arguments|
-  if arguments == ['--samples']
-    return Dir.glob(File.join(ROOT, 'samples', '*', '*')).select do |path|
-      File.file?(path) && %w[.cr .rb].include?(File.extname(path))
-    end
-  end
-
-  arguments = %w[samples corpus] if arguments.empty?
-  arguments.flat_map do |argument|
-    path = File.expand_path(argument, ROOT)
-    if File.directory?(path)
-      Dir.glob(File.join(path, '**', '*')).select do |item|
-        File.file?(item) && %w[.cr .rb].include?(File.extname(item))
-      end
-    else
-      [path]
-    end
-  end
-end)
-
-define_method(:run_self_test, lambda do
-  Dir.mktmpdir('tartan-round-trip-self-test') do |dir|
-    driver = File.join(dir, 'driver.rb')
-    File.write(driver, Driver.source)
-    original = File.join(dir, 'original.rb')
-    printed = File.join(dir, 'printed.rb')
-    File.write(original, "class Program\n  def self.call\n    puts \"side\"\n    1\n  end\nend\n")
-    File.write(printed,
-               "class RoundTripProgram\n  def self.call\n    puts \"side\"\n    puts \"side\"\n    1\n  end\nend\n")
-    meta = { 'name' => 'call', 'owner' => 'Program', 'class_method' => true, 'generated' => true }
-    original_meta = meta.merge('generated' => false)
-    left = Driver.run(driver, original, original_meta, [])
-    right = Driver.run(driver, printed, meta, [])
-    if left == right
-      warn 'round_trip self-test: double evaluation was NOT caught'
-      return 1
-    end
-    puts 'round_trip self-test: double evaluation caught'
-    0
-  end
-end)
-
-define_method(:run, lambda do
+def run
   return run_self_test if ARGV.include?('--self-test')
 
   driver = File.join(Dir.tmpdir, 'tartan-round-trip-driver.rb')
@@ -424,9 +331,108 @@ define_method(:run, lambda do
   puts "round_trip: files=#{files.length} methods=#{methods} comparisons=#{comparisons} " \
        "skipped=#{skipped} divergences=#{failures.length}"
   failures.empty? ? 0 : 1
-rescue Unsupported, StandardError => e
-  warn "round_trip: #{e.class}: #{e.message}"
+rescue Unsupported, StandardError => error
+  warn "round_trip: #{error.class}: #{error.message}"
   2
-end)
+end
+
+def run_self_test
+  Dir.mktmpdir('tartan-round-trip-self-test') do |dir|
+    driver = File.join(dir, 'driver.rb')
+    File.write(driver, Driver.source)
+    original = File.join(dir, 'original.rb')
+    printed = File.join(dir, 'printed.rb')
+    File.write(original, "class Program\n  def self.call\n    puts \"side\"\n    1\n  end\nend\n")
+    File.write(printed,
+               "class RoundTripProgram\n  def self.call\n    puts \"side\"\n    puts \"side\"\n    1\n  end\nend\n")
+    meta = { 'name' => 'call', 'owner' => 'Program', 'class_method' => true, 'generated' => true }
+    original_meta = meta.merge('generated' => false)
+    left = Driver.run(driver, original, original_meta, [])
+    right = Driver.run(driver, printed, meta, [])
+    if left == right
+      warn 'round_trip self-test: double evaluation was NOT caught'
+      return 1
+    end
+    puts 'round_trip self-test: double evaluation caught'
+    0
+  end
+end
+
+def paths_from(arguments)
+  if arguments == ['--samples']
+    return Dir.glob(File.join(ROOT, 'samples', '*', '*')).select do |path|
+      File.file?(path) && %w[.cr .rb].include?(File.extname(path))
+    end
+  end
+
+  arguments = %w[samples corpus] if arguments.empty?
+  arguments.flat_map do |argument|
+    path = File.expand_path(argument, ROOT)
+    if File.directory?(path)
+      Dir.glob(File.join(path, '**', '*')).select do |item|
+        File.file?(item) && %w[.cr .rb].include?(File.extname(item))
+      end
+    else
+      [path]
+    end
+  end
+end
+
+def ir_methods(path)
+  raise 'tartan binary not found' unless File.executable?(TARTAN_BIN)
+
+  output, error, _status = Open3.capture3(TARTAN_BIN, 'ir', path, '--format', 'json')
+  raise "tartan ir failed for #{path}: #{error.strip}" if output.strip.empty?
+
+  JSON.parse(output)
+rescue JSON::ParserError => error
+  raise "tartan ir returned invalid JSON for #{path}: #{error.message}"
+end
+
+def compare(driver, path, method, printed_path, meta, crystal_binary = nil)
+  failures = []
+  cases(method).each do |args|
+    original = crystal_binary ? CrystalDriver.run(crystal_binary, args) : Driver.run(driver, path, meta, args)
+    printed = Driver.run(driver, printed_path, meta.merge('generated' => true), args)
+    next if original == printed
+
+    failures << {
+      'file' => path,
+      'method' => method.fetch('name'),
+      'args' => args,
+      'original' => original,
+      'printed' => printed
+    }
+  end
+  failures
+end
+
+def cases(method)
+  input_grid(method.fetch('params', []).map { |param| param.fetch('type') })
+end
+
+def input_grid(types)
+  return [[]] if types.empty?
+
+  lists = types.map { |type| inputs_for_type(type) }
+  grid = [[]]
+  lists.each do |values|
+    grid = grid.flat_map { |prefix| values.map { |value| prefix + [value] } }
+    grid = grid.first(MAX_CASES)
+  end
+  grid
+end
+
+def inputs_for_type(type)
+  case type.fetch('kind')
+  when 'int' then [0, 1, 2, -1]
+  when 'float' then [0.0, 1.5, -2.5]
+  when 'string' then ['text', '']
+  when 'bool' then [true, false]
+  when 'union' then type.fetch('members').flat_map { |member| inputs_for_type(member) }.uniq
+  when 'top' then INPUTS
+  else [nil]
+  end
+end
 
 exit run

@@ -111,15 +111,111 @@ RUBY_DRIVER = <<~DRIVER
   puts JSON.generate(result)
 DRIVER
 
-define_method(:symbol_for, lambda do |method|
-  owner = method['owner']
-  name = method['name']
-  return name if owner.nil? || owner.empty?
+def check_fixtures(fixture_dir)
+  failures = []
+  counters = Hash.new(0)
+  Dir.mktmpdir('tartan-agrees-source-driver') do |dir|
+    driver = File.join(dir, 'driver.rb')
+    File.write(driver, RUBY_DRIVER)
+    EXPECTED.each_key do |relative|
+      check_fixture(fixture_dir, relative, driver, failures, counters)
+    end
+  end
+  [failures, counters]
+end
 
-  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
-end)
+def run_self_test(fixture_dir)
+  Dir.mktmpdir('tartan-agrees-source-self-test') do |dir|
+    copy = File.join(dir, 'agrees')
+    FileUtils.cp_r(fixture_dir, copy)
+    mutated = File.join(copy, 'let_form.rb')
+    source = File.read(mutated)
+    if source.include?('value = 7')
+      File.write(mutated, source.sub('value = 7', 'value = 8'))
+    else
+      warn 'agrees_source self-test: let_form.rb no longer binds value = 7'
+      return 1
+    end
+    driver = File.join(dir, 'driver.rb')
+    File.write(driver, RUBY_DRIVER)
+    failures = []
+    counters = Hash.new(0)
+    check_fixture(copy, 'let_form.rb', driver, failures, counters)
+    if failures.any? { |item| item.include?('expected Integer "7", got Integer "8"') }
+      puts 'agrees_source self-test: mutated program caught'
+      return 0
+    end
+    warn "agrees_source self-test: mutation was not caught (#{failures.length} failures)"
+    return 1
+  end
+end
 
-define_method(:allowed_classes, lambda do |type|
+def check_fixture(fixture_dir, relative, driver, failures, counters)
+  path = File.join(fixture_dir, relative)
+  unless File.file?(path)
+    failures << "#{relative}: fixture is missing"
+    return
+  end
+  counters[:fixtures] += 1
+  methods, error = translate(path)
+  if error
+    failures << "#{relative}: #{error}"
+    return
+  end
+  expected = EXPECTED.fetch(relative)
+  by_symbol = {}
+  methods.each { |method| by_symbol[symbol_for(method)] = method }
+  missing = expected.keys - by_symbol.keys
+  extra = by_symbol.keys - expected.keys
+  failures << "#{relative}: no observation for #{missing.sort.join(', ')}" unless missing.empty?
+  failures << "#{relative}: unexpected method #{extra.sort.join(', ')}" unless extra.empty?
+  return unless missing.empty? && extra.empty?
+
+  Dir.mktmpdir('tartan-agrees-source-run') do |dir|
+    crystal_method = methods.first
+    crystal_binary = nil
+    if File.extname(path) == '.cr'
+      crystal_binary, build_error = build_crystal(path, crystal_method, dir)
+      if build_error
+        failures << "#{relative}#{symbol_for(crystal_method)}: #{build_error}"
+        return
+      end
+    end
+
+    expected.each do |symbol, cases|
+      method = by_symbol.fetch(symbol)
+      counters[:methods] += 1
+      cert_error = check_certificate(method)
+      failures << "#{relative}#{symbol}: #{cert_error}" if cert_error
+      classes = allowed_classes(method.fetch('return_type'))
+      if classes != :any && classes.nil?
+        failures << "#{relative}#{symbol}: return type is not backed by a runtime class"
+        next
+      end
+
+      cases.each do |args, expected_class, expected_inspect|
+        counters[:cases] += 1
+        if classes != :any && !classes.include?(expected_class)
+          failures << "#{relative}#{symbol} #{args.inspect}: expected class #{expected_class} " \
+                      "is not below #{method['return_type']}"
+          next
+        end
+        begin
+          observed = observation_for(path, method, args, driver, crystal_binary)
+        rescue StandardError => error
+          failures << "#{relative}#{symbol} #{args.inspect}: #{error.message}"
+          next
+        end
+        next if observed['ok'] && observed['class'] == expected_class && observed['inspect'] == expected_inspect
+
+        failures << "#{relative}#{symbol} #{args.inspect}: expected #{expected_class} #{expected_inspect.inspect}, " \
+                    "got #{observed['class']} #{observed['inspect'].inspect}"
+      end
+    end
+  end
+end
+
+def allowed_classes(type)
   case type['kind']
   when 'int', 'float', 'string', 'symbol', 'nil', 'bool'
     CLASS_BY_KIND[type['kind']]
@@ -128,28 +224,18 @@ define_method(:allowed_classes, lambda do |type|
   when 'top'
     :any
   end
-end)
+end
 
-define_method(:translate, lambda do |path|
+def translate(path)
   out, err, = Open3.capture3(BINARY, 'ir', path, '--format', 'json', chdir: ROOT)
   return [nil, "could not translate #{path}: #{err.strip}"] if out.strip.empty?
 
   [JSON.parse(out), nil]
-rescue JSON::ParserError => e
-  [nil, "invalid IR JSON for #{path}: #{e.message}"]
-end)
+rescue JSON::ParserError => error
+  [nil, "invalid IR JSON for #{path}: #{error.message}"]
+end
 
-define_method(:normalize_class, lambda do |observed|
-  case observed['class']
-  when 'Int32', 'Int64', 'UInt32', 'UInt64' then 'Integer'
-  when 'Float32', 'Float64' then 'Float'
-  when 'Nil' then 'NilClass'
-  when 'Bool' then observed['inspect'] == 'true' ? 'TrueClass' : 'FalseClass'
-  else observed['class']
-  end
-end)
-
-define_method(:observation_for, lambda do |path, method, args, driver, crystal_binary|
+def observation_for(path, method, args, driver, crystal_binary)
   meta = { 'name' => method.fetch('name'), 'owner' => method['owner'], 'class_method' => method['class_method'] }
   output, error, status =
     if crystal_binary
@@ -159,26 +245,25 @@ define_method(:observation_for, lambda do |path, method, args, driver, crystal_b
     end
   raise "#{File.basename(path)} failed to run: #{error.strip}" unless status.success?
 
-  line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
+  line = output.lines.rfind { |item| item.strip.start_with?('{') }
   raise "#{File.basename(path)} produced no observation" unless line
 
   observed = JSON.parse(line)
   observed['class'] = normalize_class(observed)
   observed
-end)
+end
 
-define_method(:crystal_cast, lambda do |type, argument|
-  case type.fetch('kind')
-  when 'int' then "#{argument}.as_i.to_i32"
-  when 'float' then "#{argument}.as_f"
-  when 'string' then "#{argument}.as_s"
-  when 'bool' then "#{argument}.as_bool"
-  when 'nil' then 'nil'
-  else raise "no Crystal cast for #{type.fetch('kind')}"
+def normalize_class(observed)
+  case observed['class']
+  when 'Int32', 'Int64', 'UInt32', 'UInt64' then 'Integer'
+  when 'Float32', 'Float64' then 'Float'
+  when 'Nil' then 'NilClass'
+  when 'Bool' then observed['inspect'] == 'true' ? 'TrueClass' : 'FalseClass'
+  else observed['class']
   end
-end)
+end
 
-define_method(:build_crystal, lambda do |path, method, directory|
+def build_crystal(path, method, directory)
   name = method.fetch('name')
   owner = method['owner'].to_s
   params = method.fetch('params', []).each_with_index.map do |param, index|
@@ -210,9 +295,20 @@ define_method(:build_crystal, lambda do |path, method, directory|
   return [nil, "does not compile under Crystal: #{error.lines.first.to_s.strip}"] unless status.success?
 
   [binary, nil]
-end)
+end
 
-define_method(:check_certificate, lambda do |method|
+def crystal_cast(type, argument)
+  case type.fetch('kind')
+  when 'int' then "#{argument}.as_i.to_i32"
+  when 'float' then "#{argument}.as_f"
+  when 'string' then "#{argument}.as_s"
+  when 'bool' then "#{argument}.as_bool"
+  when 'nil' then 'nil'
+  else raise "no Crystal cast for #{type.fetch('kind')}"
+  end
+end
+
+def check_certificate(method)
   Dir.mktmpdir('tartan-agrees-source-cert') do |dir|
     method_path = File.join(dir, 'method.json')
     File.write(method_path, JSON.generate(method))
@@ -238,116 +334,20 @@ define_method(:check_certificate, lambda do |method|
 
     nil
   end
-end)
+end
 
-define_method(:check_fixture, lambda do |fixture_dir, relative, driver, failures, counters|
-  path = File.join(fixture_dir, relative)
-  unless File.file?(path)
-    failures << "#{relative}: fixture is missing"
-    return
-  end
-  counters[:fixtures] += 1
-  methods, error = translate(path)
-  if error
-    failures << "#{relative}: #{error}"
-    return
-  end
-  expected = EXPECTED.fetch(relative)
-  by_symbol = {}
-  methods.each { |method| by_symbol[symbol_for(method)] = method }
-  missing = expected.keys - by_symbol.keys
-  extra = by_symbol.keys - expected.keys
-  failures << "#{relative}: no observation for #{missing.sort.join(', ')}" unless missing.empty?
-  failures << "#{relative}: unexpected method #{extra.sort.join(', ')}" unless extra.empty?
-  return unless missing.empty? && extra.empty?
+def symbol_for(method)
+  owner = method['owner']
+  name = method['name']
+  return name if owner.nil? || owner.empty?
 
-  Dir.mktmpdir('tartan-agrees-source-run') do |dir|
-    crystal_method = methods.first
-    crystal_binary = nil
-    if File.extname(path) == '.cr'
-      crystal_binary, build_error = build_crystal(path, crystal_method, dir)
-      if build_error
-        failures << "#{relative}#{symbol_for(crystal_method)}: #{build_error}"
-        next
-      end
-    end
+  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
+end
 
-    expected.each do |symbol, cases|
-      method = by_symbol.fetch(symbol)
-      counters[:methods] += 1
-      cert_error = check_certificate(method)
-      failures << "#{relative}#{symbol}: #{cert_error}" if cert_error
-      classes = allowed_classes(method.fetch('return_type'))
-      if classes != :any && classes.nil?
-        failures << "#{relative}#{symbol}: return type is not backed by a runtime class"
-        next
-      end
-
-      cases.each do |args, expected_class, expected_inspect|
-        counters[:cases] += 1
-        if classes != :any && !classes.include?(expected_class)
-          failures << "#{relative}#{symbol} #{args.inspect}: expected class #{expected_class} " \
-                      "is not below #{method['return_type']}"
-          next
-        end
-        begin
-          observed = observation_for(path, method, args, driver, crystal_binary)
-        rescue StandardError => e
-          failures << "#{relative}#{symbol} #{args.inspect}: #{e.message}"
-          next
-        end
-        next if observed['ok'] && observed['class'] == expected_class && observed['inspect'] == expected_inspect
-
-        failures << "#{relative}#{symbol} #{args.inspect}: expected #{expected_class} #{expected_inspect.inspect}, " \
-                    "got #{observed['class']} #{observed['inspect'].inspect}"
-      end
-    end
-  end
-end)
-
-define_method(:check_fixtures, lambda do |fixture_dir|
-  failures = []
-  counters = Hash.new(0)
-  Dir.mktmpdir('tartan-agrees-source-driver') do |dir|
-    driver = File.join(dir, 'driver.rb')
-    File.write(driver, RUBY_DRIVER)
-    EXPECTED.each_key do |relative|
-      check_fixture(fixture_dir, relative, driver, failures, counters)
-    end
-  end
-  [failures, counters]
-end)
-
-define_method(:summary_line, lambda do |counters, failures|
+def summary_line(counters, failures)
   "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} " \
     "cases=#{counters[:cases]} failures=#{failures.length}"
-end)
-
-define_method(:run_self_test, lambda do |fixture_dir|
-  Dir.mktmpdir('tartan-agrees-source-self-test') do |dir|
-    copy = File.join(dir, 'agrees')
-    FileUtils.cp_r(fixture_dir, copy)
-    mutated = File.join(copy, 'let_form.rb')
-    source = File.read(mutated)
-    if source.include?('value = 7')
-      File.write(mutated, source.sub('value = 7', 'value = 8'))
-    else
-      warn 'agrees_source self-test: let_form.rb no longer binds value = 7'
-      return 1
-    end
-    driver = File.join(dir, 'driver.rb')
-    File.write(driver, RUBY_DRIVER)
-    failures = []
-    counters = Hash.new(0)
-    check_fixture(copy, 'let_form.rb', driver, failures, counters)
-    if failures.any? { |item| item.include?('expected Integer "7", got Integer "8"') }
-      puts 'agrees_source self-test: mutated program caught'
-      return 0
-    end
-    warn "agrees_source self-test: mutation was not caught (#{failures.length} failures)"
-    return 1
-  end
-end)
+end
 
 if ARGV.include?('--self-test')
   failures, counters = check_fixtures(FIXTURE_DIR)

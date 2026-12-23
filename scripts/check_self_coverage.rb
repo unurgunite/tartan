@@ -46,8 +46,8 @@ end
 
 begin
   summary = JSON.parse(raw[start..])['summary']
-rescue JSON::ParserError => e
-  warn "#{NAME}: tartan coverage src printed invalid JSON: #{e.message}"
+rescue JSON::ParserError => error
+  warn "#{NAME}: tartan coverage src printed invalid JSON: #{error.message}"
   exit 2
 end
 

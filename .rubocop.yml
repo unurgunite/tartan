@@ -1,6 +1,11 @@
 plugins:
   - rubocop-sorted_methods_by_call
 
+# Helper scripts mix one orchestrating method with helpers that call each other,
+# so a sibling-order edge would sometimes contradict the real call graph.
+SortedMethodsByCall/Waterfall:
+  SkipCyclicSiblingEdges: true
+
 AllCops:
   TargetRubyVersion: 4.0
   NewCops: enable
@@ -13,8 +18,32 @@ AllCops:
     # Corpus files are verification inputs, not code under style rules.
     - 'corpus/**/*'
 
-# The JIT comparison pilots keep one comparison per file: each owns its own
-# process lifecycle, so splitting them would scatter a single comparison.
-Metrics/ClassLength:
+# The helper scripts are linear procedures: one readable pass from arguments to
+# report. Cutting them into short methods to satisfy length and complexity
+# scores only hid that flow behind indirection.
+Metrics:
   Exclude:
-    - 'scripts/jit_diff_pilot.rb'
+    - 'scripts/**/*'
+
+# Report lines in the helper scripts use positional tokens.
+Style/FormatStringToken:
+  EnforcedStyle: unannotated
+
+# The helper scripts name their rescued object `error` in their reports.
+Naming/RescuedExceptionsVariableName:
+  PreferredName: error
+
+# Named splat arguments read clearer than anonymous forwarding when the call
+# also passes keywords.
+Style/ArgumentsForwarding:
+  UseAnonymousForwarding: false
+
+# Returning early out of a `Dir.mktmpdir` block leaves the method with the
+# failure already recorded, which is what the helper scripts mean.
+Lint/NonLocalExitFromIterator:
+  Enabled: false
+
+# The round-trip and JIT pilots keep their support modules beside the entry
+# point that uses them.
+Style/OneClassPerFile:
+  Enabled: false

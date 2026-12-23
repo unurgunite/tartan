@@ -36,7 +36,7 @@ MODELS = {
 WRAPPER = <<~RUBY
   require "json"
   payload = lambda do
-    __PAYLOAD__
+    %s
   end
   stats = lambda do
     if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enabled?) && RubyVM::YJIT.enabled?
@@ -71,88 +71,7 @@ RUBY
 Options = Struct.new(:ruby, :corpus_dir, :lean_file, :json, :fail_on_diff, :models_only,
                      keyword_init: true)
 
-define_method(:parse_options, lambda do |argv|
-  options = Options.new(ruby: nil, corpus_dir: 'corpus/jit',
-                        lean_file: 'lean/Tartan/Tests/YjitFixtures.lean',
-                        json: false, fail_on_diff: false, models_only: false)
-  parser = OptionParser.new do |opts|
-    opts.banner = 'Usage: ruby scripts/yjit_fixtures.rb [options]'
-    opts.on('--ruby PATH', 'Ruby binary to run the fixtures with') { |value| options.ruby = value }
-    opts.on('--corpus-dir DIR', 'Directory containing the real fixtures') { |value| options.corpus_dir = value }
-    opts.on('--lean-file PATH', 'Lean file with fixture_<stem> cases') { |value| options.lean_file = value }
-    opts.on('--json', 'Emit a JSON report') { options.json = true }
-    opts.on('--fail-on-diff', 'Exit 1 on a YARV/YJIT discrepancy') { options.fail_on_diff = true }
-    opts.on('--models-only', 'Check fixture/model wiring without running Ruby') { options.models_only = true }
-  end
-  parser.parse!(argv)
-  options
-end)
-
-define_method(:fixture_files, lambda do |dir|
-  Dir.glob(File.join(dir, '*.rb')).sort
-end)
-
-define_method(:check_models, lambda do |files, lean_file|
-  problems = []
-  stems = files.map { |path| File.basename(path, '.rb') }
-  stems.each do |stem|
-    problems << "fixture #{stem}.rb has no entry in scripts/yjit_fixtures.rb" unless MODELS.key?(stem)
-  end
-  MODELS.each_key do |stem|
-    unless stems.include?(stem)
-      problems << "model case #{stem} has no fixture in #{File.dirname(files.first || 'corpus/jit')}"
-    end
-  end
-  unless File.file?(lean_file)
-    problems << "Lean fixture file #{lean_file} does not exist"
-    return problems
-  end
-  text = File.read(lean_file, encoding: Encoding::UTF_8)
-  stems.each do |stem|
-    pattern = /^\s*theorem\s+fixture_#{Regexp.escape(stem)}\b/
-    problems << "Lean file #{lean_file} has no theorem fixture_#{stem}" unless text.match?(pattern)
-  end
-  problems
-end)
-
-define_method(:run_fixture, lambda do |ruby, fixture, yjit|
-  code = File.read(fixture, encoding: Encoding::UTF_8)
-  Tempfile.create(['yjit_fixture_', '.rb']) do |file|
-    file.write(WRAPPER.gsub('__PAYLOAD__') { code })
-    file.flush
-    flags = ['--disable-gems']
-    flags += ['--yjit', '--yjit-call-threshold=2'] if yjit
-    capture(ruby, flags, file.path)
-  end
-end)
-
-define_method(:capture, lambda do |ruby, flags, path|
-  out, err, status = Timeout.timeout(20) { Open3.capture3(ruby, *flags, path) }
-  parsed = JSON.parse(out.lines.last.to_s)
-  parsed.merge('exit_code' => status.exitstatus, 'stderr' => err.lines.last(4).join)
-rescue Timeout::Error
-  { 'ok' => false, 'error_class' => 'TIMEOUT', 'result_class' => nil, 'result_inspect' => nil,
-    'compiled' => 0, 'invalidations' => 0, 'exit_code' => nil, 'stderr' => '' }
-rescue StandardError => e
-  { 'ok' => false, 'error_class' => 'NO_OBSERVATION', 'result_class' => nil,
-    'result_inspect' => e.message[0, 160], 'compiled' => 0, 'invalidations' => 0,
-    'exit_code' => nil, 'stderr' => '' }
-end)
-
-define_method(:fingerprint, lambda do |observation|
-  [observation['ok'], observation['result_class'], observation['result_inspect'],
-   observation['error_class']]
-end)
-
-define_method(:summarize, lambda do |observation|
-  if observation['ok']
-    "#{observation['result_class']}(#{observation['result_inspect']})"
-  else
-    "RAISE #{observation['error_class']}: #{observation['result_inspect']}"
-  end
-end)
-
-define_method(:main, lambda do |argv|
+def main(argv)
   options = parse_options(argv)
   files = fixture_files(options.corpus_dir)
   if files.empty?
@@ -196,7 +115,7 @@ define_method(:main, lambda do |argv|
       candidates: candidates.map { |row| row[:fixture] }
     )
   else
-    puts 'fixture                        status compiled  inv   model'
+    puts format('%-30s %-6s %-9s %-5s %s', *%w[fixture status compiled inv model])
     rows.each do |row|
       yjit = row[:yjit]
       puts format('%-30s %-6s %-9s %-5s %s',
@@ -205,14 +124,95 @@ define_method(:main, lambda do |argv|
     end
     candidates.each do |row|
       warn "\nCANDIDATE #{row[:fixture]}: YARV #{summarize(row[:yarv])} vs YJIT #{summarize(row[:yjit])}"
-      warn "  repro: #{ruby} --disable-gems --yjit --yjit-call-threshold=2 #{File.join(options.corpus_dir,
-                                                                                       "#{row[:fixture]}.rb")}"
+      warn "  repro: #{ruby} --disable-gems --yjit --yjit-call-threshold=2 " \
+           "#{File.join(options.corpus_dir, "#{row[:fixture]}.rb")}"
     end
     puts "\nyjit fixtures: #{rows.size} checked, #{candidates.size} candidates"
   end
   return 1 if options.fail_on_diff && !candidates.empty?
 
   0
-end)
+end
+
+def parse_options(argv)
+  options = Options.new(ruby: nil, corpus_dir: 'corpus/jit',
+                        lean_file: 'lean/Tartan/Tests/YjitFixtures.lean',
+                        json: false, fail_on_diff: false, models_only: false)
+  parser = OptionParser.new do |opts|
+    opts.banner = 'Usage: ruby scripts/yjit_fixtures.rb [options]'
+    opts.on('--ruby PATH', 'Ruby binary to run the fixtures with') { |value| options.ruby = value }
+    opts.on('--corpus-dir DIR', 'Directory containing the real fixtures') { |value| options.corpus_dir = value }
+    opts.on('--lean-file PATH', 'Lean file with fixture_<stem> cases') { |value| options.lean_file = value }
+    opts.on('--json', 'Emit a JSON report') { options.json = true }
+    opts.on('--fail-on-diff', 'Exit 1 on a YARV/YJIT discrepancy') { options.fail_on_diff = true }
+    opts.on('--models-only', 'Check fixture/model wiring without running Ruby') { options.models_only = true }
+  end
+  parser.parse!(argv)
+  options
+end
+
+def fixture_files(dir)
+  Dir.glob(File.join(dir, '*.rb'))
+end
+
+def check_models(files, lean_file)
+  problems = []
+  stems = files.map { |path| File.basename(path, '.rb') }
+  stems.each do |stem|
+    problems << "fixture #{stem}.rb has no entry in scripts/yjit_fixtures.rb" unless MODELS.key?(stem)
+  end
+  MODELS.each_key do |stem|
+    unless stems.include?(stem)
+      problems << "model case #{stem} has no fixture in #{File.dirname(files.first || 'corpus/jit')}"
+    end
+  end
+  unless File.file?(lean_file)
+    problems << "Lean fixture file #{lean_file} does not exist"
+    return problems
+  end
+  text = File.read(lean_file, encoding: Encoding::UTF_8)
+  stems.each do |stem|
+    pattern = /^\s*theorem\s+fixture_#{Regexp.escape(stem)}\b/
+    problems << "Lean file #{lean_file} has no theorem fixture_#{stem}" unless text.match?(pattern)
+  end
+  problems
+end
+
+def run_fixture(ruby, fixture, yjit)
+  code = File.read(fixture, encoding: Encoding::UTF_8)
+  Tempfile.create(['yjit_fixture_', '.rb']) do |file|
+    file.write(format(WRAPPER, code))
+    file.flush
+    flags = ['--disable-gems']
+    flags += ['--yjit', '--yjit-call-threshold=2'] if yjit
+    capture(ruby, flags, file.path)
+  end
+end
+
+def capture(ruby, flags, path)
+  out, err, status = Timeout.timeout(20) { Open3.capture3(ruby, *flags, path) }
+  parsed = JSON.parse(out.lines.last.to_s)
+  parsed.merge('exit_code' => status.exitstatus, 'stderr' => err.lines.last(4).join)
+rescue Timeout::Error
+  { 'ok' => false, 'error_class' => 'TIMEOUT', 'result_class' => nil, 'result_inspect' => nil,
+    'compiled' => 0, 'invalidations' => 0, 'exit_code' => nil, 'stderr' => '' }
+rescue StandardError => error
+  { 'ok' => false, 'error_class' => 'NO_OBSERVATION', 'result_class' => nil,
+    'result_inspect' => error.message[0, 160], 'compiled' => 0, 'invalidations' => 0,
+    'exit_code' => nil, 'stderr' => '' }
+end
+
+def fingerprint(observation)
+  [observation['ok'], observation['result_class'], observation['result_inspect'],
+   observation['error_class']]
+end
+
+def summarize(observation)
+  if observation['ok']
+    "#{observation['result_class']}(#{observation['result_inspect']})"
+  else
+    "RAISE #{observation['error_class']}: #{observation['result_inspect']}"
+  end
+end
 
 exit(main(ARGV)) if $PROGRAM_NAME == __FILE__

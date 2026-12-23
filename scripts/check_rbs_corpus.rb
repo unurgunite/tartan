@@ -6,7 +6,6 @@ require 'fileutils'
 require 'json'
 require 'net/http'
 require 'open3'
-require 'pathname'
 require 'rubygems/package'
 require 'tmpdir'
 require 'uri'
@@ -61,11 +60,81 @@ CORPUS = [
   }
 ].freeze
 
-define_method(:sha256_of, lambda do |path|
-  Digest::SHA256.file(path).hexdigest
-end)
+def convert_corpus(bin, fetch)
+  counters = { gems: 0, files: 0, converted: 0, diagnosed: 0, failed: 0 }
+  failures = []
+  CORPUS.each do |gem|
+    ensure_gem(gem, fetch)
+    counters[:gems] += 1
+    gem[:files].each do |relative|
+      source = File.join(unpacked_dir(gem), relative)
+      abort "rbs_corpus: missing #{source} in the unpacked gem" unless File.file?(source)
+      counters[:files] += 1
+      Dir.mktmpdir('rbs-corpus') do |tmp|
+        output = File.join(tmp, 'declarations.json')
+        status, stderr = run_tartan(bin, source, output)
+        diagnostics = stderr.lines.map(&:strip).reject(&:empty?)
+        if status == 2 || !File.file?(output)
+          counters[:failed] += 1
+          failures << "#{gem[:name]}-#{gem[:version]}/#{relative}: #{diagnostics.join('; ')}"
+          next
+        end
+        document = JSON.parse(File.read(output))
+        unless document['schema_version'] == 1 && document['methods'].is_a?(Array)
+          counters[:failed] += 1
+          failures << "#{gem[:name]}-#{gem[:version]}/#{relative}: document is not schema_version 1"
+          next
+        end
+        probe = File.join(tmp, 'probe.rb')
+        File.write(probe, "class AcceptanceProbe\nend\n")
+        _out, ir_err, ir_status = Open3.capture3(bin, 'ir', probe, '--declarations', output, '--format', 'json')
+        unless ir_status.exitstatus.zero?
+          counters[:failed] += 1
+          failures << "#{gem[:name]}-#{gem[:version]}/#{relative}: tartan ir rejected the document (#{ir_err.strip})"
+          next
+        end
+        counters[:converted] += document['methods'].size
+        counters[:diagnosed] += diagnostics.size if status == 1
+      end
+    end
+  end
+  [counters, failures]
+end
 
-define_method(:download, lambda do |url, destination, redirects = 3|
+def ensure_gem(gem, fetch)
+  dir = unpacked_dir(gem)
+  archive = archive_path(gem)
+  if File.directory?(dir)
+    if File.file?(archive)
+      actual = sha256_of(archive)
+      unless actual == gem[:sha256]
+        abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
+      end
+    end
+    return
+  end
+
+  unless fetch
+    abort "rbs_corpus: no unpacked #{gem[:name]}-#{gem[:version]} at #{dir}; pass --fetch to download pinned gems"
+  end
+
+  FileUtils.mkdir_p(GEM_CACHE)
+  unless File.file?(archive)
+    url = "https://rubygems.org/gems/#{gem[:name]}-#{gem[:version]}.gem"
+    download(url, archive)
+  end
+  actual = sha256_of(archive)
+  unless actual == gem[:sha256]
+    abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
+  end
+  Gem::Package.new(archive).extract_files(dir)
+end
+
+def sha256_of(path)
+  Digest::SHA256.file(path).hexdigest
+end
+
+def download(url, destination, redirects = 3)
   raise "too many redirects fetching #{url}" if redirects.negative?
 
   response = Net::HTTP.get_response(URI(url))
@@ -77,127 +146,60 @@ define_method(:download, lambda do |url, destination, redirects = 3|
   else
     raise "GET #{url} returned #{response.code}"
   end
-end)
+end
 
-define_method(:archive_path, lambda do |gem|
+def archive_path(gem)
   File.join(GEM_CACHE, "#{gem[:name]}-#{gem[:version]}.gem")
-end)
+end
 
-define_method(:unpacked_dir, lambda do |gem|
+def unpacked_dir(gem)
   File.join(GEM_CACHE, "#{gem[:name]}-#{gem[:version]}")
-end)
+end
 
-define_method(:ensure_gem, lambda do |gem, fetch|
-  dir = unpacked_dir(gem)
-  archive = archive_path(gem)
-  return verify_archive(gem, archive) if File.directory?(dir)
-
-  unless fetch
-    abort "rbs_corpus: no unpacked #{gem[:name]}-#{gem[:version]} at #{dir}; pass --fetch to download pinned gems"
-  end
-
-  fetch_gem(gem, archive)
-  verify_archive(gem, archive)
-  Gem::Package.new(archive).extract_files(dir)
-end)
-
-define_method(:verify_archive, lambda do |gem, archive|
-  return unless File.file?(archive)
-
-  actual = sha256_of(archive)
-  return if actual == gem[:sha256]
-
-  abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
-end)
-
-define_method(:fetch_gem, lambda do |gem, archive|
-  FileUtils.mkdir_p(GEM_CACHE)
-  return if File.file?(archive)
-
-  download("https://rubygems.org/gems/#{gem[:name]}-#{gem[:version]}.gem", archive)
-end)
-
-define_method(:run_tartan, lambda do |bin, source, output|
+def run_tartan(bin, source, output)
   _stdout, stderr, status = Open3.capture3(bin, 'declarations', '-o', output, source)
   [status.exitstatus, stderr]
-end)
+end
 
-define_method(:convert_corpus, lambda do |bin, fetch|
-  counters = { gems: 0, files: 0, converted: 0, diagnosed: 0, failed: 0 }
-  failures = []
-  CORPUS.each { |gem| convert_gem(bin, gem, fetch, counters, failures) }
-  [counters, failures]
-end)
-
-define_method(:convert_gem, lambda do |bin, gem, fetch, counters, failures|
-  ensure_gem(gem, fetch)
-  counters[:gems] += 1
-  gem[:files].each do |relative|
-    counters[:files] += 1
-    outcome = convert_file(bin, gem, relative)
-    apply_outcome(outcome, counters, failures, "#{gem[:name]}-#{gem[:version]}/#{relative}")
+def self_test
+  baseline = { 'gems' => 5, 'files' => 9, 'converted' => 100, 'diagnosed' => 10, 'failed' => 0 }
+  dropped = regressions(baseline, { gems: 5, files: 9, converted: 99, diagnosed: 10, failed: 0 })
+  raised = regressions(baseline, { gems: 5, files: 9, converted: 100, diagnosed: 11, failed: 0 })
+  broken = regressions(baseline, { gems: 5, files: 9, converted: 100, diagnosed: 10, failed: 1 })
+  problems = []
+  problems << 'converted drop' unless dropped.any? { |line| line.include?('converted fell') }
+  problems << 'diagnosed rise' unless raised.any? { |line| line.include?('diagnosed rose') }
+  problems << 'failure rise' unless broken.any? { |line| line.include?('failed rose') }
+  Dir.mktmpdir('rbs-corpus-self-test') do |dir|
+    path = File.join(dir, 'baseline.txt')
+    write_baseline(path, { gems: 5, files: 9, converted: 100, diagnosed: 10, failed: 0 })
+    problems << 'baseline round trip' unless read_baseline(path)['converted'] == 100
   end
-end)
-
-define_method(:convert_file, lambda do |bin, gem, relative|
-  source = File.join(unpacked_dir(gem), relative)
-  abort "rbs_corpus: missing #{source} in the unpacked gem" unless File.file?(source)
-
-  Dir.mktmpdir('rbs-corpus') { |tmp| convert_in_tmp(bin, source, tmp) }
-end)
-
-define_method(:convert_in_tmp, lambda do |bin, source, tmp|
-  output = File.join(tmp, 'declarations.json')
-  status, stderr = run_tartan(bin, source, output)
-  diagnostics = stderr.lines.map(&:strip).reject(&:empty?)
-  return failed_outcome(diagnostics.join('; ')) if status == 2 || !File.file?(output)
-
-  document = JSON.parse(File.read(output))
-  return failed_outcome('document is not schema_version 1') unless valid_document?(document)
-
-  acceptance(bin, tmp, output, diagnostics, status)
-end)
-
-define_method(:valid_document?, lambda do |document|
-  document['schema_version'] == 1 && document['methods'].is_a?(Array)
-end)
-
-define_method(:acceptance, lambda do |bin, tmp, output, diagnostics, status|
-  probe = File.join(tmp, 'probe.rb')
-  File.write(probe, "class AcceptanceProbe\nend\n")
-  _out, ir_err, ir_status = Open3.capture3(bin, 'ir', probe, '--declarations', output, '--format', 'json')
-  return failed_outcome("tartan ir rejected the document (#{ir_err.strip})") unless ir_status.exitstatus.zero?
-
-  { converted: JSON.parse(File.read(output))['methods'].size, diagnosed: status == 1 ? diagnostics.size : 0 }
-end)
-
-define_method(:failed_outcome, lambda do |message|
-  { failure: message }
-end)
-
-define_method(:apply_outcome, lambda do |outcome, counters, failures, label|
-  if outcome[:failure]
-    counters[:failed] += 1
-    failures << "#{label}: #{outcome[:failure]}"
-  else
-    counters[:converted] += outcome[:converted]
-    counters[:diagnosed] += outcome[:diagnosed]
+  unless problems.empty?
+    warn "rbs_corpus self-test failed: #{problems.join(', ')}"
+    exit 1
   end
-end)
+  puts 'rbs_corpus self-test: converted drop, diagnosed rise and failure rise caught'
+end
 
-define_method(:read_baseline, lambda do |path|
-  rows = {}
-  File.readlines(path).each do |line|
-    stripped = line.strip
-    next if stripped.empty? || stripped.start_with?('#')
-
-    key, value = stripped.split("\t", 2)
-    rows[key] = value.to_i if key && value
+def regressions(baseline, counters)
+  problems = []
+  if baseline.key?('files') && baseline['files'] != counters[:files]
+    problems << "files changed from #{baseline['files']} to #{counters[:files]}"
   end
-  rows
-end)
+  if baseline.key?('converted') && counters[:converted] < baseline['converted']
+    problems << "converted fell from #{baseline['converted']} to #{counters[:converted]}"
+  end
+  if baseline.key?('diagnosed') && counters[:diagnosed] > baseline['diagnosed']
+    problems << "diagnosed rose from #{baseline['diagnosed']} to #{counters[:diagnosed]}"
+  end
+  if baseline.key?('failed') && counters[:failed] > baseline['failed']
+    problems << "failed rose from #{baseline['failed']} to #{counters[:failed]}"
+  end
+  problems
+end
 
-define_method(:write_baseline, lambda do |path, counters|
+def write_baseline(path, counters)
   lines = [
     '# RBS/RBI corpus agreement baseline: pinned gem signatures converted by scripts/check_rbs_corpus.rb.',
     '# The gems are fetched into ~/.cache/tartan/gems and never committed.',
@@ -207,69 +209,19 @@ define_method(:write_baseline, lambda do |path, counters|
     lines << "#{key}\t#{counters[key.to_sym]}"
   end
   File.write(path, "#{lines.join("\n")}\n")
-end)
+end
 
-define_method(:regressions, lambda do |baseline, counters|
-  problems = []
-  problems << changed_problem(baseline, counters, 'files') if baseline.key?('files')
-  problems << moved_problem(baseline, counters, 'converted', :<, 'fell')
-  problems << moved_problem(baseline, counters, 'diagnosed', :>, 'rose')
-  problems << moved_problem(baseline, counters, 'failed', :>, 'rose')
-  problems.compact
-end)
+def read_baseline(path)
+  rows = {}
+  File.readlines(path).each do |line|
+    stripped = line.strip
+    next if stripped.empty? || stripped.start_with?('#')
 
-define_method(:changed_problem, lambda do |baseline, counters, key|
-  return nil if baseline[key] == counters[key.to_sym]
-
-  "#{key} changed from #{baseline[key]} to #{counters[key.to_sym]}"
-end)
-
-define_method(:moved_problem, lambda do |baseline, counters, key, direction, verb|
-  return nil unless baseline.key?(key)
-
-  before = baseline[key]
-  after = counters[key.to_sym]
-  return nil unless after.public_send(direction, before)
-
-  "#{key} #{verb} from #{before} to #{after}"
-end)
-
-define_method(:self_test, lambda do
-  baseline = { 'gems' => 5, 'files' => 9, 'converted' => 100, 'diagnosed' => 10, 'failed' => 0 }
-  problems = self_test_problems(baseline)
-  problems.concat(self_test_round_trip)
-  unless problems.empty?
-    warn "rbs_corpus self-test failed: #{problems.join(', ')}"
-    exit 1
+    key, value = stripped.split("\t", 2)
+    rows[key] = value.to_i if key && value
   end
-  puts 'rbs_corpus self-test: converted drop, diagnosed rise and failure rise caught'
-end)
-
-define_method(:self_test_problems, lambda do |baseline|
-  problems = []
-  check_self_test_case(problems, baseline, { gems: 5, files: 9, converted: 99, diagnosed: 10, failed: 0 },
-                       'converted drop', 'converted fell')
-  check_self_test_case(problems, baseline, { gems: 5, files: 9, converted: 100, diagnosed: 11, failed: 0 },
-                       'diagnosed rise', 'diagnosed rose')
-  check_self_test_case(problems, baseline, { gems: 5, files: 9, converted: 100, diagnosed: 10, failed: 1 },
-                       'failure rise', 'failed rose')
-  problems
-end)
-
-define_method(:check_self_test_case, lambda do |problems, baseline, counters, label, expected|
-  found = regressions(baseline, counters).any? { |line| line.include?(expected) }
-  problems << label unless found
-end)
-
-define_method(:self_test_round_trip, lambda do
-  Dir.mktmpdir('rbs-corpus-self-test') do |dir|
-    path = File.join(dir, 'baseline.txt')
-    write_baseline(path, { gems: 5, files: 9, converted: 100, diagnosed: 10, failed: 0 })
-    return [] if read_baseline(path)['converted'] == 100
-
-    return ['baseline round trip']
-  end
-end)
+  rows
+end
 
 options = { fetch: false, check: false, write: false, json: false }
 ARGV.each do |arg|

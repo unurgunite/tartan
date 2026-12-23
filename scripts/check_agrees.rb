@@ -11,132 +11,27 @@ require 'tmpdir'
 ROOT = File.expand_path('..', __dir__)
 BINARY = File.expand_path(ENV.fetch('TARTAN_BIN', 'bin/tartan'), ROOT)
 
-# Leaf nodes the bridge can encode directly: literals and variables, plus the
-# opaque effect nodes whose subexpressions are themselves literals or variables.
-define_method(:bridge_leaf?, lambda do |expr|
-  return false unless expr.is_a?(Hash)
-
-  case expr['kind']
-  when 'literal', 'var', 'ivar_read', 'global_read', 'constant_read'
-    true
-  when 'call'
-    Array(expr['args']).all? { |arg| atomic?(arg) }
-  when 'eq_literal', 'responds_to'
-    atomic?(expr['subject'])
-  when 'ivar_write', 'global_write'
-    atomic?(expr['value'])
-  else
-    false
+def audit_file(path, counters)
+  out, err, = run_tartan('ir', path, '--format', 'json')
+  if out.strip.empty?
+    counters[:failures] += 1
+    warn "check_agrees: could not translate #{path}: #{err.strip}"
+    return
   end
-end)
 
-define_method(:atomic?, lambda do |expr|
-  expr.is_a?(Hash) && %w[literal var].include?(expr['kind'])
-end)
+  methods = JSON.parse(out)
+  methods.each do |method|
+    next unless pure_body?(method['body'])
 
-# Value-producing nodes the bridge encodes as a whole: a phi needs every
-# incoming binding to be a plain variable read, and a raise, rescue or loop
-# encodes through its own term.
-define_method(:bridge_value?, lambda do |expr|
-  return false unless expr.is_a?(Hash)
-
-  case expr['kind']
-  when 'raise'
-    pure_with?(expr['value'], nil)
-  when 'rescue'
-    pure_with?(expr['body'], nil) && pure_with?(expr['rescue_body'], nil)
-  when 'loop'
-    pure_with?(expr['condition'], nil) && pure_with?(expr['body'], nil)
-  when 'phi'
-    Array(expr['incoming']).all? { |value| value.is_a?(Hash) && value['kind'] == 'var' }
-  else
-    bridge_leaf?(expr)
+    counters[:pure] += 1
+    check_method(method, counters)
   end
-end)
+rescue JSON::ParserError => error
+  counters[:failures] += 1
+  warn "check_agrees: invalid IR JSON for #{path}: #{error.message}"
+end
 
-define_method(:pure_body?, lambda do |expr|
-  pure_with?(expr, nil)
-end)
-
-define_method(:pure_with?, lambda do |expr, continuation|
-  return false unless expr.is_a?(Hash)
-
-  case expr['kind']
-  when 'literal', 'var'
-    continuation ? pure_with?(continuation, nil) : true
-  when 'return', 'raise'
-    pure_with?(expr['value'], nil)
-  when 'seq'
-    pure_sequence?(expr['exprs'], continuation)
-  when 'branch'
-    pure_branch?(expr, continuation)
-  else
-    value = expr['kind'] == 'assign' ? expr['value'] : expr
-    bridge_value?(value) && (continuation.nil? || pure_with?(continuation, nil))
-  end
-end)
-
-define_method(:pure_sequence?, lambda do |exprs, continuation|
-  return false unless exprs.is_a?(Array)
-  return !continuation.nil? && pure_with?(continuation, nil) if exprs.empty?
-
-  rest = exprs.drop(1)
-  combined =
-    if rest.empty?
-      continuation
-    elsif continuation.nil?
-      rest.size == 1 ? rest.first : { 'kind' => 'seq', 'exprs' => rest }
-    else
-      { 'kind' => 'seq', 'exprs' => rest + [continuation] }
-    end
-  pure_with?(exprs.first, combined)
-end)
-
-define_method(:pure_branch?, lambda do |expr, continuation|
-  subject = expr['subject']
-  pure_with?(subject, nil) &&
-    case expr['predicate']
-    when 'truthy'
-      subject.is_a?(Hash) && subject.dig('static_type', 'kind') == 'bool'
-    when 'is_a', 'is_nil'
-      subject.is_a?(Hash) && subject['kind'] == 'var'
-    else
-      false
-    end &&
-    pure_with?(expr['then'], continuation) &&
-    pure_with?(expr['else'], continuation)
-end)
-
-define_method(:symbol_for, lambda do |method|
-  owner = method['owner']
-  name = method['name']
-  return name if owner.nil? || owner.empty?
-
-  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
-end)
-
-define_method(:expand_paths, lambda do |args|
-  paths = []
-  args.each do |arg|
-    full = File.expand_path(arg, ROOT)
-    unless File.exist?(full)
-      warn "check_agrees: no such path: #{arg}"
-      exit 2
-    end
-    if File.directory?(full)
-      paths.concat(Dir.glob(File.join(full, '**', '*.{rb,cr}')).select { |path| File.file?(path) }.sort)
-    else
-      paths << full
-    end
-  end
-  paths.uniq
-end)
-
-define_method(:run_tartan, lambda do |*args|
-  Open3.capture3(BINARY, *args, chdir: ROOT)
-end)
-
-define_method(:check_method, lambda do |method, counters|
+def check_method(method, counters)
   Dir.mktmpdir('tartan-agrees') do |dir|
     method_path = File.join(dir, 'method.json')
     File.write(method_path, JSON.generate(method))
@@ -149,28 +44,28 @@ define_method(:check_method, lambda do |method, counters|
         counters[:failures] += 1
         warn "check_agrees: cert failed for #{symbol_for(method)}: #{(err.empty? ? out : err).strip}"
       end
-      next
+      return
     end
 
     bundles = Dir.glob(File.join(dir, '*')).select { |path| File.directory?(path) }
     if bundles.size != 1
       counters[:failures] += 1
       warn "check_agrees: expected one certificate bundle for #{symbol_for(method)}, found #{bundles.size}"
-      next
+      return
     end
 
     bundle = bundles.first
     manifest = JSON.parse(File.read(File.join(bundle, 'manifest.json')))
     if manifest['verdict'] != 'proven'
       counters[:skipped] += 1
-      next
+      return
     end
 
     counters[:proven] += 1
     unless File.binread(File.join(bundle, 'Module.lean')).include?('_agrees')
       counters[:failures] += 1
       warn "check_agrees: proven pure method #{symbol_for(method)} has no _agrees theorem"
-      next
+      return
     end
 
     counters[:agrees] += 1
@@ -188,27 +83,133 @@ define_method(:check_method, lambda do |method, counters|
       warn "check_agrees: cert --check failed for #{symbol_for(method)}: #{detail}"
     end
   end
-end)
+end
 
-define_method(:audit_file, lambda do |path, counters|
-  out, err, = run_tartan('ir', path, '--format', 'json')
-  if out.strip.empty?
-    counters[:failures] += 1
-    warn "check_agrees: could not translate #{path}: #{err.strip}"
-    return
+def run_tartan(*args)
+  Open3.capture3(BINARY, *args, chdir: ROOT)
+end
+
+def symbol_for(method)
+  owner = method['owner']
+  name = method['name']
+  return name if owner.nil? || owner.empty?
+
+  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
+end
+
+def pure_body?(expr)
+  pure_with?(expr, nil)
+end
+
+def pure_with?(expr, continuation)
+  return false unless expr.is_a?(Hash)
+
+  case expr['kind']
+  when 'literal', 'var'
+    continuation ? pure_with?(continuation, nil) : true
+  when 'assign'
+    bridge_value?(expr['value']) && (continuation.nil? || pure_with?(continuation, nil))
+  when 'return', 'raise'
+    pure_with?(expr['value'], nil)
+  when 'seq'
+    pure_sequence?(expr['exprs'], continuation)
+  when 'branch'
+    pure_branch?(expr, continuation)
+  else
+    bridge_value?(expr) && (continuation.nil? || pure_with?(continuation, nil))
   end
+end
 
-  methods = JSON.parse(out)
-  methods.each do |method|
-    next unless pure_body?(method['body'])
+def pure_branch?(expr, continuation)
+  subject = expr['subject']
+  pure_with?(subject, nil) &&
+    case expr['predicate']
+    when 'truthy'
+      subject.is_a?(Hash) && subject.dig('static_type', 'kind') == 'bool'
+    when 'is_a', 'is_nil'
+      subject.is_a?(Hash) && subject['kind'] == 'var'
+    else
+      false
+    end &&
+    pure_with?(expr['then'], continuation) &&
+    pure_with?(expr['else'], continuation)
+end
 
-    counters[:pure] += 1
-    check_method(method, counters)
+def pure_sequence?(exprs, continuation)
+  return false unless exprs.is_a?(Array)
+  return !continuation.nil? && pure_with?(continuation, nil) if exprs.empty?
+
+  rest = exprs.drop(1)
+  combined =
+    if rest.empty?
+      continuation
+    elsif continuation.nil?
+      rest.size == 1 ? rest.first : { 'kind' => 'seq', 'exprs' => rest }
+    else
+      { 'kind' => 'seq', 'exprs' => rest + [continuation] }
+    end
+  pure_with?(exprs.first, combined)
+end
+
+# Value-producing nodes the bridge encodes as a whole: a phi needs every
+# incoming binding to be a plain variable read, and a raise, rescue or loop
+# encodes through its own term.
+def bridge_value?(expr)
+  return false unless expr.is_a?(Hash)
+
+  case expr['kind']
+  when 'raise'
+    pure_with?(expr['value'], nil)
+  when 'rescue'
+    pure_with?(expr['body'], nil) && pure_with?(expr['rescue_body'], nil)
+  when 'loop'
+    pure_with?(expr['condition'], nil) && pure_with?(expr['body'], nil)
+  when 'phi'
+    Array(expr['incoming']).all? { |value| value.is_a?(Hash) && value['kind'] == 'var' }
+  else
+    bridge_leaf?(expr)
   end
-rescue JSON::ParserError => e
-  counters[:failures] += 1
-  warn "check_agrees: invalid IR JSON for #{path}: #{e.message}"
-end)
+end
+
+# Leaf nodes the bridge can encode directly: literals and variables, plus the
+# opaque effect nodes whose subexpressions are themselves literals or variables.
+def bridge_leaf?(expr)
+  return false unless expr.is_a?(Hash)
+
+  case expr['kind']
+  when 'literal', 'var', 'ivar_read', 'global_read', 'constant_read'
+    true
+  when 'call'
+    Array(expr['args']).all? { |arg| atomic?(arg) }
+  when 'eq_literal', 'responds_to'
+    atomic?(expr['subject'])
+  when 'ivar_write', 'global_write'
+    atomic?(expr['value'])
+  else
+    false
+  end
+end
+
+def atomic?(expr)
+  expr.is_a?(Hash) && %w[literal var].include?(expr['kind'])
+end
+
+def expand_paths(args)
+  paths = []
+  args.each do |arg|
+    full = File.expand_path(arg, ROOT)
+    unless File.exist?(full)
+      warn "check_agrees: no such path: #{arg}"
+      exit 2
+    end
+    if File.directory?(full)
+      paths.concat(Dir.glob(File.join(full, '**', '*.{rb,cr}')).select { |path| File.file?(path) }.sort)
+    else
+      paths << full
+    end
+  end
+  paths.uniq
+end
 
 unless File.executable?(BINARY)
   warn "check_agrees: tartan binary not found: #{BINARY}"

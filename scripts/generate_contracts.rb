@@ -10,11 +10,39 @@ require 'json'
 ROOT = File.expand_path('..', __dir__)
 LANGUAGES = %w[ruby crystal].freeze
 
-define_method(:sha256, lambda do |text|
-  Digest::SHA256.hexdigest(text)
-end)
+def generate(language)
+  dir = File.join(ROOT, 'contracts', language)
+  core_path = File.join(dir, 'core.json')
+  source_path = File.join(dir, 'core.rbs')
+  overrides_path = File.join(dir, 'overrides.json')
+  existing = JSON.parse(File.read(core_path))
+  source = File.read(source_path)
+  overrides_text = File.exist?(overrides_path) ? File.read(overrides_path) : ''
+  entries = parse_source(source_path)
+  overrides = load_overrides(overrides_path)
+  applied = apply_overrides(entries, overrides, overrides_path)
+  entries.sort_by! { |entry| [entry['receiver'], entry['method'], entry['arity']] }
+  document = {
+    'schema_version' => existing['schema_version'], 'namespace' => existing['namespace'],
+    'contract_set_version' => existing['contract_set_version'],
+    'target_runtime' => existing['target_runtime'], 'entries' => entries
+  }
+  json = "#{JSON.pretty_generate(document).gsub(/\[\s*\]/, '[]')}\n"
+  provenance = {
+    'schema_version' => 1, 'language' => language,
+    'source' => "contracts/#{language}/core.rbs",
+    'source_version' => source[/^# source_version: (.+)$/, 1],
+    'runtime_tag' => source[/^# runtime_tag: (.+)$/, 1],
+    'source_sha256' => sha256(source),
+    'overrides_sha256' => overrides_text.empty? ? nil : sha256(overrides_text),
+    'override_count' => applied.size,
+    'contract_set_version' => existing['contract_set_version'],
+    'generated_sha256' => sha256(json)
+  }
+  [core_path, json, File.join(dir, 'provenance.json'), "#{JSON.pretty_generate(provenance)}\n"]
+end
 
-define_method(:parse_source, lambda do |path|
+def parse_source(path)
   entries = []
   owner = nil
   File.read(path).each_line.with_index(1) do |line, number|
@@ -49,9 +77,9 @@ define_method(:parse_source, lambda do |path|
     end
   end
   entries
-end)
+end
 
-define_method(:load_overrides, lambda do |path|
+def load_overrides(path)
   return [] unless File.exist?(path)
 
   document = JSON.parse(File.read(path))
@@ -66,9 +94,9 @@ define_method(:load_overrides, lambda do |path|
     end
   end
   list
-end)
+end
 
-define_method(:apply_overrides, lambda do |entries, overrides, path|
+def apply_overrides(entries, overrides, path)
   index = {}
   entries.each { |entry| index[[entry['receiver'], entry['method'], entry['arity']]] = entry }
   applied = []
@@ -86,39 +114,11 @@ define_method(:apply_overrides, lambda do |entries, overrides, path|
     }
   end
   applied
-end)
+end
 
-define_method(:generate, lambda do |language|
-  dir = File.join(ROOT, 'contracts', language)
-  core_path = File.join(dir, 'core.json')
-  source_path = File.join(dir, 'core.rbs')
-  overrides_path = File.join(dir, 'overrides.json')
-  existing = JSON.parse(File.read(core_path))
-  source = File.read(source_path)
-  overrides_text = File.exist?(overrides_path) ? File.read(overrides_path) : ''
-  entries = parse_source(source_path)
-  overrides = load_overrides(overrides_path)
-  applied = apply_overrides(entries, overrides, overrides_path)
-  entries.sort_by! { |entry| [entry['receiver'], entry['method'], entry['arity']] }
-  document = {
-    'schema_version' => existing['schema_version'], 'namespace' => existing['namespace'],
-    'contract_set_version' => existing['contract_set_version'],
-    'target_runtime' => existing['target_runtime'], 'entries' => entries
-  }
-  json = "#{JSON.pretty_generate(document).gsub(/\[\s*\]/, '[]')}\n"
-  provenance = {
-    'schema_version' => 1, 'language' => language,
-    'source' => "contracts/#{language}/core.rbs",
-    'source_version' => source[/^# source_version: (.+)$/, 1],
-    'runtime_tag' => source[/^# runtime_tag: (.+)$/, 1],
-    'source_sha256' => sha256(source),
-    'overrides_sha256' => overrides_text.empty? ? nil : sha256(overrides_text),
-    'override_count' => applied.size,
-    'contract_set_version' => existing['contract_set_version'],
-    'generated_sha256' => sha256(json)
-  }
-  [core_path, json, File.join(dir, 'provenance.json'), "#{JSON.pretty_generate(provenance)}\n"]
-end)
+def sha256(text)
+  Digest::SHA256.hexdigest(text)
+end
 
 check = ARGV.include?('--check')
 unknown = ARGV.reject { |arg| arg == '--check' }
