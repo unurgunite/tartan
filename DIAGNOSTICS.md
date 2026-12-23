@@ -1,7 +1,7 @@
 # Diagnostics schema
 
 `tartan verify` compiles an emitted Lean module with `lake env lean` and reports what Lean says as a versioned report.
-This document is the contract for that report. The schema version is `2`; a breaking change bumps it.
+This document is the contract for that report. The schema version is `3`; a breaking change bumps it.
 
 ## Report
 
@@ -9,17 +9,29 @@ The report is a single JSON object with its fields written in this order:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "verdict": "proven",
   "diagnostics": [],
-  "hypotheses": []
+  "hypotheses": [],
+  "assumptions": [
+    {
+      "source": "annotation",
+      "reference": "Calc#add param a"
+    },
+    {
+      "source": "contract",
+      "reference": "Int#+/1"
+    }
+  ]
 }
 ```
 
 `version` is the schema version. `verdict` is the four-valued outcome described below. `diagnostics` is an array of
 diagnostic objects, in the order Lean printed them. `hypotheses` lists the premises the run could not discharge, in the
-order the frontend recorded them. A fifth field, `declarations`, is present only when the run was given a declarations
-document:
+order the frontend recorded them. `assumptions` lists what the verdict rests on, whether or not it is open: `annotation`
+or `declaration` for a parameter type, `contract` for a bundled contract entry, `hypothesis` for an open premise, and
+`inference` for an ivar or constant read from the file. A field, `declarations`, is present only when the run was given
+a declarations document:
 
 ```json
 "declarations":{
@@ -84,7 +96,11 @@ A clean run prints `No diagnostics.` followed by the verdict line. The report go
 ```
 Verdict: conditional (1 open premise).
   assumes String#frobnicate : Tartan.CallTyping "String#frobnicate" Tartan.Ty.stringTy
+  assuming: annotation Calc#label param value
+  assuming: hypothesis String#frobnicate (hyp:sha256:...)
 ```
+
+Under `--strict` or `--deny-assumptions`, a report with any listed assumption exits `3` rather than `0`.
 
 ## SARIF
 

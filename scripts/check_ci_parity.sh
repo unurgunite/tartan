@@ -42,6 +42,7 @@ require_both "lint_c" "./scripts/lint_c.sh"
 require_both "C tooling" "./scripts/c_tooling.sh"
 require_both "C sanitizers" "./scripts/c_sanitizers.sh"
 require_both "contract conformance" "ruby scripts/check_contracts.rb"
+require_both "contract sources" "./scripts/check_contracts_source.sh"
 require_both "corpus crystal" "./bin/tartan corpus corpus/crystal"
 require_both "corpus ruby" "./bin/tartan corpus corpus/ruby"
 require_both "generated files" "./scripts/check_generated.sh"
@@ -58,13 +59,23 @@ fi
 if [[ -f "$root/scripts/check_cruby_corpus.rb" ]]; then
   require_both "CRuby corpus" "ruby scripts/check_cruby_corpus.rb"
 fi
+if [[ -f "$root/scripts/check_corpus_fixtures.rb" ]]; then
+  require_both "corpus fixtures" "ruby scripts/check_corpus_fixtures.rb"
+fi
+# Same for the pinned RBS/RBI conversion corpus.
+if [[ -f "$root/scripts/check_rbs_corpus.rb" ]]; then
+  require_both "RBS corpus" "ruby scripts/check_rbs_corpus.rb"
+fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
-require_ci "Lean action" "leanprover/lean-action@v1"
+require_ci "Lean setup" ".github/actions/lean-setup"
+require_readme "Lean setup" "scripts/install_lean.sh"
+require_both "workflow pin" "ruby scripts/check_workflows.rb"
 require_ci "Lean build" "build: true"
 require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"
 require_both "claim statements" "./scripts/check_claims.sh"
+require_both "Lean test integrity" "./scripts/check_lean_tests.sh"
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1

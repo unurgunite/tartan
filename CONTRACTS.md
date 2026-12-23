@@ -213,6 +213,21 @@ methods still produce a usable document. Overloaded methods, block and procedure
 `T.all`) and types outside the mapping are omitted rather than widened to `untyped`, so a diagnostic always names what
 was left out.
 
+## Deriving the bundled contracts
+
+`contracts/<language>/core.rbs` is the pinned source for the bundled manifests. Each `core.rbs` file names its source
+version and runtime tag in its header, and `ruby scripts/generate_contracts.rb` parses it into `core.json` plus a
+`provenance.json` digest record (source digest, override digest, generated digest and contract set version).
+
+A change to the bundled contracts is made in `core.rbs`, or in `contracts/<language>/overrides.json` when a runtime
+audit disagrees with the source. Every override names its receiver, method, arity and the reason it exists; the
+generator applies overrides only to known entries and fails on an unknown or malformed entry. The current overrides
+cover the Ruby runtime-audit corrections: `Int#**` and `Float#**` can return `Rational`, `Complex` or `Float`,
+`String#include?` expects a `String`, and `String#match?` and `String#start_with?` also accept a `Regexp`.
+
+`./scripts/check_contracts_source.sh` (which runs the generator with `--check`) fails when `core.json` or
+`provenance.json` no longer matches the source and overrides, and CI runs it before the conformance audit.
+
 ## Type language
 
 The result type is a small language, not a general expression:

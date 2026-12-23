@@ -35,7 +35,10 @@ module Tartan
             blocks << false
             return index + 1
           end
-          return parse_def_line(lines, index, owners.last?) if text.starts_with?("def ")
+          if text.starts_with?("def ")
+            return index + 1 unless blocks.empty? || blocks.last
+            return parse_def_line(lines, index, owners.last?)
+          end
           index + 1
         end
 
@@ -77,6 +80,9 @@ module Tartan
           return_text = text[(arrow + 2)..].strip
           raise Unsupported.new("block types are not supported") if return_text.includes?('{')
           params = read_params(params_text, line)
+          if repeated = repeated_parameter(params)
+            raise Unsupported.new("parameter #{repeated} is repeated")
+          end
           {params, TypeReader.read_rbs(return_text)}
         end
 
@@ -110,7 +116,9 @@ module Tartan
         private def read_param(token : String, index : Int32) : Declarations::Parameter
           kind, text = param_kind(token.strip)
           if colon = TypeReader.find_top_colon(text)
-            kind = Declarations::Kind::Keyword if kind == Declarations::Kind::Optional
+            if kind == Declarations::Kind::Required || kind == Declarations::Kind::Optional
+              kind = Declarations::Kind::Keyword
+            end
             return build_parameter(text[0, colon].strip, text[(colon + 1)..].strip, kind)
           end
           type_text, name = split_type_and_name(text)
@@ -138,6 +146,14 @@ module Tartan
           end
           raise Unsupported.new("missing type for parameter #{name}") if type_text.empty?
           Declarations::Parameter.new(name, TypeReader.read_rbs(type_text), kind)
+        end
+
+        private def repeated_parameter(params : Array(Declarations::Parameter)) : String?
+          seen = Set(String).new
+          params.each do |param|
+            return param.name unless seen.add?(param.name)
+          end
+          nil
         end
 
         private def add_signatures(

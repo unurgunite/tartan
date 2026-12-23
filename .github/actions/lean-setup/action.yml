@@ -1,0 +1,68 @@
+name: Set up Lean
+
+description: Install the pinned Lean toolchain, cache the build, and optionally build or lint
+
+inputs:
+  working-directory:
+    description: Directory of the Lake package
+    required: false
+    default: lean
+  build:
+    description: Run lake build
+    required: false
+    default: 'true'
+  lint:
+    description: Run lake lint
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Read the pinned toolchain
+      id: toolchain
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: echo "toolchain=$(cat lean-toolchain)" >> "$GITHUB_OUTPUT"
+
+    - name: Install the pinned Lean toolchain
+      shell: bash
+      run: ./scripts/install_lean.sh
+
+    - name: Check the installed Lean version
+      shell: bash
+      env:
+        TOOLCHAIN: ${{ steps.toolchain.outputs.toolchain }}
+      run: |
+        set -euo pipefail
+        version="$(lean --version)"
+        echo "$version"
+        desired="${TOOLCHAIN##*:}"
+        desired="${desired#v}"
+        case "$version" in
+          "Lean (version $desired,"*) ;;
+          *)
+            echo "lean-setup: expected $TOOLCHAIN, got $version" >&2
+            exit 1
+            ;;
+        esac
+
+    - name: Cache the Lake build
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ inputs.working-directory }}/.lake
+        key: ${{ runner.os }}-lake-${{ hashFiles('lean-toolchain', 'lean/lean-toolchain', 'lean/lake-manifest.json') }}
+        restore-keys: |
+          ${{ runner.os }}-lake-
+
+    - name: Build the Lean package
+      if: inputs.build == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: lake build
+
+    - name: Lint the Lean package
+      if: inputs.lint == 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: lake lint

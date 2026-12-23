@@ -1341,6 +1341,7 @@ module Tartan
     private def self.strict_exit(report : Diagnostics::Report, options : VerifyOptions) : Int32?
       open = report.hypotheses.size
       return unless options.strict? || (limit = options.max_hypotheses)
+      return EXIT_UNPROVEN_ASSUMPTIONS if options.strict? && !report.assumptions.empty? && open.zero?
       return if open.zero?
       return if limit && open <= limit
       EXIT_UNPROVEN_ASSUMPTIONS

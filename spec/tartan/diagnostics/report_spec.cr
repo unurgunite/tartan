@@ -65,13 +65,13 @@ end
 
 describe Tartan::Diagnostics::Report do
   it "serializes the versioned JSON schema deterministically" do
-    expected = %q({"version":2,"verdict":"refuted","diagnostics":[{"code":"lean.unsolved_goals","severity":"error","message":"unsolved goals","file":"src/example.cr","line":10,"column":2,"goal":"x : Ty\n⊢ P x","trace":["branch IsA"],"witness":null}],"hypotheses":[]})
+    expected = %q({"version":3,"verdict":"refuted","diagnostics":[{"code":"lean.unsolved_goals","severity":"error","message":"unsolved goals","file":"src/example.cr","line":10,"column":2,"goal":"x : Ty\n⊢ P x","trace":["branch IsA"],"witness":null}],"hypotheses":[],"assumptions":[]})
 
     diagnostic_report.to_json.should eq(expected)
   end
 
   it "serializes an empty report" do
-    Tartan::Diagnostics::Report.new.to_json.should eq(%q({"version":2,"verdict":"proven","diagnostics":[],"hypotheses":[]}))
+    Tartan::Diagnostics::Report.new.to_json.should eq(%q({"version":3,"verdict":"proven","diagnostics":[],"hypotheses":[],"assumptions":[]}))
   end
 
   it "renders text diagnostics" do

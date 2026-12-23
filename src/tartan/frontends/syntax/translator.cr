@@ -31,6 +31,8 @@ module Tartan
         # Classes and modules the file defines: a bare name for one is a class object.
         property class_names : Set(String) = Set(String).new
 
+        property assumptions : Array(IR::Assumption) = [] of IR::Assumption
+
         def initialize(
           @table : SymbolTable,
           @file : String,
@@ -104,9 +106,13 @@ module Tartan
           @tail_call = false
           declared = @declared || expr.static_type.normalize
           export_globals
+          assumptions = @assumptions + @hypotheses.map do |hypothesis|
+            IR::Assumption.new("hypothesis", "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})")
+          end
+          deduped = assumptions.uniq
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
-            owner, node.class_method?,
+            owner, node.class_method?, deduped,
           )
         end
 
@@ -187,7 +193,9 @@ module Tartan
           reject_stale_kinds(node)
           positional = 0
           node.params.each do |param|
-            declared = param.type || declared_param(param, positional)
+            restricted = param.type
+            declared = restricted || declared_param(param, positional)
+            record_param_assumption(param, restricted) if declared
             type = declared || untyped_param(param)
             @declared_locals << param.name if declared
             positional += 1 unless param.keyword?
@@ -197,6 +205,18 @@ module Tartan
             # as in `def f(x = (seen = true; nil))`.
             record_defaults(param.default)
           end
+        end
+
+        private def record_param_assumption(param : ParamNode, restricted : IR::Type?) : Nil
+          if restricted
+            @assumptions << IR::Assumption.new("annotation", "#{@symbol} param #{param.name}")
+          elsif declaration = @declaration
+            @assumptions << IR::Assumption.new("declaration", "#{declaration.symbol} param #{param.name}")
+          end
+        end
+
+        private def record_assumption(source : String, reference : String) : Nil
+          @assumptions << IR::Assumption.new(source, reference)
         end
 
         # Binds the locals a default value assigns, without translating it: the
@@ -949,6 +969,7 @@ module Tartan
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr
           type = @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new
+          record_assumption("inference", "ivar #{node.name} : #{type.normalize.to_lean}") unless type.normalize.is_a?(IR::Type::Top)
           IR::IvarRead.new(node.name, type).with_span(node.span)
         end
 
@@ -965,6 +986,7 @@ module Tartan
             return IR::ConstantRead.new(node.name, IR::Type::Top.new).with_span(node.span)
           end
           premise(type, node.name)
+          record_assumption("inference", "constant #{node.name} : #{type.normalize.to_lean}")
           IR::ConstantRead.new(node.name, type.normalize).with_span(node.span)
         end
 
@@ -1065,7 +1087,7 @@ module Tartan
         private def operator_assign(read : IR::Expr, operator : String, value : IR::Expr) : IR::Expr
           old = read.static_type.normalize
           return read if old.is_a?(IR::Type::Top)
-          result = resolve_return(old, operator, 1)
+          result = resolve_return(old, operator, 1, true)
           return read unless result
           IR::Call.new("#{label(old)}##{operator}", [value], result.normalize, IR::Purity::Pure)
         end
@@ -1159,7 +1181,7 @@ module Tartan
           end
           resolved = argument_return(node, receiver, args) ||
                      missing_key(receiver, node, args) ||
-                     resolve_return(receiver.static_type.normalize, node.name, node.args.size)
+                     resolve_return(receiver.static_type.normalize, node.name, node.args.size, true)
           if resolved
             hypothesize_trust(receiver, node, resolved)
             return resolved
@@ -1333,11 +1355,14 @@ module Tartan
 
         # Resolution order: the declarative contract set, then the structural
         # rules whose result depends on a type argument, then union agreement.
-        private def resolve_return(type : IR::Type, name : String, arity : Int32) : IR::Type?
-          return union_return(type, name, arity) if type.is_a?(IR::Type::Union)
+        private def resolve_return(type : IR::Type, name : String, arity : Int32, record : Bool = false) : IR::Type?
+          return union_return(type, name, arity, record) if type.is_a?(IR::Type::Union)
           if receiver = receiver_name(type)
             entry = @contracts.lookup(receiver, name, arity)
-            return resolve_self(entry.return_type) if entry
+            if entry
+              record_assumption("contract", "#{receiver}##{name}/#{arity}") if record
+              return resolve_self(entry.return_type)
+            end
           end
           container_return(type, name, arity)
         end
@@ -1417,8 +1442,8 @@ module Tartan
         end
 
         # A union resolves only when every member has the same contract.
-        private def union_return(type : IR::Type::Union, name : String, arity : Int32) : IR::Type?
-          results = type.members.compact_map { |member| resolve_return(member, name, arity) }
+        private def union_return(type : IR::Type::Union, name : String, arity : Int32, record : Bool = false) : IR::Type?
+          results = type.members.compact_map { |member| resolve_return(member, name, arity, record) }
           return if results.size != type.members.size
           rendered = results.map(&.to_lean)
           rendered.uniq!

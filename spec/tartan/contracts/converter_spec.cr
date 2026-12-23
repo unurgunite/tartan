@@ -113,6 +113,29 @@ describe Tartan::Contracts::Converter do
     result.document.should contain("\"methods\":[]")
   end
 
+  it "keeps keyword parameters, skips interfaces and diagnoses repeated names" do
+    source = <<-RBS
+      class Calc
+        def open: (String name, mode: String) -> Integer
+        def bad: (Integer mode, mode: String) -> Integer
+        interface _Hidden
+          def ignored: () -> String
+        end
+      end
+      RBS
+    result = Tartan::Contracts::Converter.convert_source(source, "shapes.rbs")
+    open = converter_signature(result, "Calc#open")
+    open.params.map(&.kind).should eq([
+      Tartan::Contracts::Declarations::Kind::Required,
+      Tartan::Contracts::Declarations::Kind::Keyword,
+    ])
+    result.signatures.any?(&.method.==("ignored")).should be_false
+    result.diagnostics.size.should eq(1)
+    result.diagnostics.first.message.should contain("parameter mode is repeated")
+    loaded = Tartan::Contracts::Declarations.from_json(result.document)
+    loaded.lookup("Calc", "open", false).should_not be_nil
+  end
+
   it "renders the supported fragment back into text the loader accepts" do
     types = [
       Tartan::IR::Type::Bot.new,
