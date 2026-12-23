@@ -155,7 +155,7 @@ module Tartan
     ) : Outcome
       usage = result.declaration_usage
       entries = result.methods.map do |method|
-        report = method_report(method, lake, workspace)
+        report = method_report(method, lake, workspace).with_assumptions(Diagnostics::Verifier.assumptions_for(method))
         Entry.new(method.symbol, usage ? report.with_declarations(usage) : report, method)
       end
       add_declaration_entry(entries, result.missing_declarations, usage, file)

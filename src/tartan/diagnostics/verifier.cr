@@ -6,6 +6,7 @@ require "./reporter"
 require "./witness"
 require "../backends/lean4/emitter"
 require "./report"
+require "./assumption"
 require "../cache"
 require "../limits"
 
@@ -35,7 +36,26 @@ module Tartan
         lean : String? = nil,
         timeout : Time::Span? = nil,
       ) : Report
-        verify_detailed(method, lake, workspace, lean, timeout: timeout).report
+        verify_detailed(method, lake, workspace, lean, timeout: timeout).report.with_assumptions(assumptions_for(method))
+      end
+
+      # Premises a verdict rests on, as recorded while translating the method.
+      # Methods built by hand carry no record, so their typed parameters are
+      # still listed as annotations.
+      def assumptions_for(method : IR::Method) : Array(Assumption)
+        list = method.assumptions.dup
+        if list.empty?
+          method.params.each do |param|
+            next if param.type.normalize.is_a?(IR::Type::Top)
+            list << Assumption.new("annotation", "#{method.symbol} param #{param.name}")
+          end
+        end
+        method.hypotheses.each do |hypothesis|
+          reference = "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})"
+          next if list.any? { |assumption| assumption.source == "hypothesis" && assumption.reference == reference }
+          list << Assumption.new("hypothesis", reference)
+        end
+        list
       end
 
       # A goal of `Top` is satisfied by every type, so a proof of it says
