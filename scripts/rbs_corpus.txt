@@ -1,0 +1,8 @@
+# RBS/RBI corpus agreement baseline: pinned gem signatures converted by scripts/check_rbs_corpus.rb.
+# The gems are fetched into ~/.cache/tartan/gems and never committed.
+# converted may not fall; diagnosed, failed and files may not rise or change.
+gems	5
+files	9
+converted	381
+diagnosed	61
+failed	0
