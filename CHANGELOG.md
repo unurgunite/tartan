@@ -8,6 +8,12 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- Every workflow action is pinned by commit SHA, the Lean setup action installs the toolchain pinned in `lean/lean-toolchain` with a sha256 check from `.lean-toolchain.sha256`, caches `.lake` on the toolchain and manifest, and `scripts/check_workflows.rb` (run in CI and listed in the README gates) rejects unpinned actions, unparsable YAML and a missing checksum or version check. The CI C-tooling job restores `.cache/c-tools` keyed on `.c-tooling-versions` and the runner OS and runs `./scripts/install_c_tools.sh --check` before installing, so a restored tool with the wrong version fails with the expected and actual versions.
+
 ## [0.2.12] — 2026-12-22
 
 This release removes Python from the repository's helper scripts and the C tool installer while keeping every gate and pinned tool the same.
