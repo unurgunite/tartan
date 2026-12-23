@@ -94,7 +94,7 @@ def generate(language)
     'contract_set_version' => existing['contract_set_version'],
     'target_runtime' => existing['target_runtime'], 'entries' => entries
   }
-  json = JSON.pretty_generate(document).gsub(/\[\n\n(\s*)\]/) { "[\n#{Regexp.last_match(1)}]" } + "\n"
+  json = JSON.pretty_generate(document).gsub(/\[\s*\]/, "[]") + "\n"
   provenance = {
     'schema_version' => 1, 'language' => language,
     'source' => 'contracts/' + language + '/core.rbs',
