@@ -58,6 +58,9 @@ fi
 if [[ -f "$root/scripts/check_cruby_corpus.rb" ]]; then
   require_both "CRuby corpus" "ruby scripts/check_cruby_corpus.rb"
 fi
+if [[ -f "$root/scripts/check_corpus_fixtures.rb" ]]; then
+  require_both "corpus fixtures" "ruby scripts/check_corpus_fixtures.rb"
+fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean setup" ".github/actions/lean-setup"

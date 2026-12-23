@@ -1,0 +1,9 @@
+# Fixture manifest for scripts/check_corpus_fixtures.rb.
+# Columns: tool, path, symbol, expectation.
+# verify: proven:<return kind> or cutoff.<reason>
+# audit: clean, finding:<operation> or cutoff.<reason>
+verify	spec/fixtures/cruby_corpus/verified_literal.rb	Counter#answer	proven:int
+verify	spec/fixtures/cruby_corpus/cutoff_untyped_parameter.rb	Echo#echo	cutoff.missing_contract
+audit	spec/fixtures/cruby_c/safe.c	safe_array	clean
+audit	spec/fixtures/cruby_c/unsafe.c	unsafe_array	finding:RARRAY_LEN
+audit	spec/fixtures/cruby_c/cruby_subset.c	rb_num2long	cutoff.unsupported_syntax

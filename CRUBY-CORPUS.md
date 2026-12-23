@@ -96,3 +96,16 @@ Without that control an empty disagreement list could mean agreement or a harnes
   has been found on this one, and the run is a regression guard rather than evidence that the frontend is sound.
 - The observation is a returned class, not the full type: a proven `Integer` accepts any integer, so a proof that is
   too wide cannot be caught here.
+
+## Recorded fixtures
+
+`scripts/corpus_fixtures.txt` pins a small fixture per visible outcome so a regression shows up next to the corpus
+counters. Each row names the tool (`verify` or `audit`), the fixture, the method or C function and the expected result:
+`proven:<kind>` for a verified return type, `cutoff.<reason>` for a known cutoff, `clean` for a C function with no
+finding, or `finding:<operation>` for an expected C audit finding. `scripts/check_corpus_fixtures.rb` classifies every
+row as verified, cutoff or mismatch and exits 1 on any mismatch. The current manifest covers a proven Ruby literal, an
+untyped-parameter cutoff, a guarded C function, an unguarded `RARRAY_LEN` finding and a `GotoStmt` cutoff.
+
+No unresolved CRuby corpus disagreement exists at the pinned tag, so the mismatch path is exercised by `--self-test`
+and by `spec/fixtures/cruby_corpus/mismatch_expectation.txt`, a deliberately wrong expectation that the harness
+reports as a mismatch. The script runs in the CRuby corpus CI job after the corpus comparison.
