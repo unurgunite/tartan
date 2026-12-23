@@ -8,6 +8,7 @@ require 'English'
 require 'fileutils'
 require 'json'
 require 'net/http'
+require 'pathname'
 require 'rbconfig'
 require 'uri'
 
