@@ -52,30 +52,26 @@ REQUIRED_ROOT_DOCS = [
 
 class CheckFailed < StandardError; end
 
-def resolve_revision(rev)
+define_method(:resolve_revision, lambda do |rev|
   stdout, _stderr, status = Open3.capture3('git', 'rev-parse', '--verify', "#{rev}^{commit}", chdir: ROOT.to_s)
   raise CheckFailed, "unknown revision: #{rev}" unless status.success?
 
   stdout.strip
-end
+end)
 
-def merged_tree(base, head)
-  stdout, stderr, status = Open3.capture3('git', 'merge-tree', '--write-tree', base, head, chdir: ROOT.to_s)
-  unless status.success?
-    raise CheckFailed, 'the pull request does not merge cleanly; resolve the conflict first'
-  end
+define_method(:merged_tree, lambda do |base, head|
+  stdout, _, status = Open3.capture3('git', 'merge-tree', '--write-tree', base, head, chdir: ROOT.to_s)
+  raise CheckFailed, 'the pull request does not merge cleanly; resolve the conflict first' unless status.success?
 
   stdout.lines.first.to_s.strip
-end
+end)
 
-def extract(tree, destination)
+define_method(:extract, lambda do |tree, destination|
   Tempfile.create(['tartan-guard', '.tar']) do |handle|
     handle.binmode
     pid = Process.spawn('git', 'archive', '--format=tar', tree, chdir: ROOT.to_s, out: handle)
     _pid, status = Process.wait2(pid)
-    unless status.success?
-      raise CheckFailed, "git archive #{tree} failed: exit #{status.exitstatus}"
-    end
+    raise CheckFailed, "git archive #{tree} failed: exit #{status.exitstatus}" unless status.success?
 
     handle.rewind
     Gem::Package::TarReader.new(handle) do |tar|
@@ -89,21 +85,21 @@ def extract(tree, destination)
           FileUtils.mkdir_p(target)
         elsif entry.file?
           FileUtils.mkdir_p(File.dirname(target))
-          File.open(target, 'wb') { |file| file.write(entry.read.to_s) }
+          File.binwrite(target, entry.read.to_s)
         end
       end
     end
   end
-end
+end)
 
-def read_text(root, relative)
+define_method(:read_text, lambda do |root, relative|
   path = File.join(root.to_s, relative.to_s)
   return nil unless File.file?(path)
 
   File.read(path, encoding: 'UTF-8', invalid: :replace, undef: :replace)
-end
+end)
 
-def walk_files(root)
+define_method(:walk_files, lambda do |root|
   root_path = Pathname.new(root.to_s)
   files = []
   Find.find(root_path.to_s) do |path|
@@ -117,9 +113,9 @@ def walk_files(root)
     files << Pathname.new(path).relative_path_from(root_path).to_s
   end
   files
-end
+end)
 
-def count_pattern(root, pattern, suffixes)
+define_method(:count_pattern, lambda do |root, pattern, suffixes|
   expression = Regexp.new(pattern, Regexp::MULTILINE)
   walk_files(root).sum do |relative|
     next 0 unless suffixes.include?(File.extname(relative))
@@ -127,9 +123,9 @@ def count_pattern(root, pattern, suffixes)
     text = read_text(root, relative) || ''
     text.scan(expression).length
   end
-end
+end)
 
-def strip_lean_comments(text)
+define_method(:strip_lean_comments, lambda do |text|
   kept = +''
   depth = 0
   index = 0
@@ -151,9 +147,9 @@ def strip_lean_comments(text)
     end
   end
   kept
-end
+end)
 
-def lean_axioms(root)
+define_method(:lean_axioms, lambda do |root|
   total = 0
   walk_files(root).each do |relative|
     next unless File.extname(relative) == '.lean'
@@ -164,9 +160,9 @@ def lean_axioms(root)
     total += text.scan(/\b(?:sorry|admit)\b/).length
   end
   total
-end
+end)
 
-def registry_rows(root, relative)
+define_method(:registry_rows, lambda do |root, relative|
   text = read_text(root, relative)
   raise CheckFailed, "#{relative} is missing" if text.nil?
 
@@ -179,9 +175,9 @@ def registry_rows(root, relative)
     rows[[cells[0], cells[1]]] = cells[2] if cells.length >= 3
   end
   rows
-end
+end)
 
-def known_holes(root)
+define_method(:known_holes, lambda do |root|
   text = read_text(root, HOLES_FILE)
   raise CheckFailed, "#{HOLES_FILE} is missing" if text.nil?
 
@@ -201,24 +197,24 @@ def known_holes(root)
   raise CheckFailed, "#{HOLES_FILE} says #{count} holes but lists #{rows.length}" if count != rows.length
 
   rows
-end
+end)
 
-def coverage_summary(root)
+define_method(:coverage_summary, lambda do |root|
   text = read_text(root, COVERAGE_FILE)
   raise CheckFailed, "#{COVERAGE_FILE} is missing" if text.nil?
 
   begin
     document = JSON.parse(text)
-  rescue JSON::ParserError => error
-    raise CheckFailed, "#{COVERAGE_FILE} is not valid JSON: #{error.message}"
+  rescue JSON::ParserError => e
+    raise CheckFailed, "#{COVERAGE_FILE} is not valid JSON: #{e.message}"
   end
   summary = document['summary']
   raise CheckFailed, "#{COVERAGE_FILE} has no summary" unless summary.is_a?(Hash)
 
   summary
-end
+end)
 
-def benchmark_budgets(root)
+define_method(:benchmark_budgets, lambda do |root|
   text = read_text(root, BENCH_FILE)
   raise CheckFailed, "#{BENCH_FILE} is missing" if text.nil?
 
@@ -237,9 +233,9 @@ def benchmark_budgets(root)
     end
   end
   budgets
-end
+end)
 
-def ci_jobs(root)
+define_method(:ci_jobs, lambda do |root|
   text = read_text(root, CI_FILE)
   raise CheckFailed, "#{CI_FILE} is missing" if text.nil?
 
@@ -259,9 +255,9 @@ def ci_jobs(root)
   raise CheckFailed, "#{CI_FILE} has no jobs" if jobs.empty?
 
   jobs.uniq
-end
+end)
 
-def audited_theorems(root)
+define_method(:audited_theorems, lambda do |root|
   text = read_text(root, AUDIT_FILE)
   raise CheckFailed, "#{AUDIT_FILE} is missing" if text.nil?
 
@@ -269,14 +265,14 @@ def audited_theorems(root)
   raise CheckFailed, "#{AUDIT_FILE} is empty" if names.empty?
 
   lean_text = walk_files(root).select { |relative| File.extname(relative) == '.lean' }
-                             .map { |relative| read_text(root, relative) || '' }.join("\n")
+                              .map { |relative| read_text(root, relative) || '' }.join("\n")
   missing = names.reject { |name| lean_text =~ /\btheorem\s+#{Regexp.escape(name)}\b/ }
   raise CheckFailed, "audited theorems are missing: #{missing.sort.join(', ')}" unless missing.empty?
 
   names
-end
+end)
 
-def required_files(base, merged, failures)
+define_method(:required_files, lambda do |base, merged, failures|
   base_files = walk_files(base)
   merged_files = walk_files(merged)
   missing = base_files.select do |relative|
@@ -287,9 +283,9 @@ def required_files(base, merged, failures)
   return if missing.empty?
 
   failures << "removed guarded files: #{missing.sort.join(', ')}"
-end
+end)
 
-def compare(base, merged, failures)
+define_method(:compare, lambda do |base, merged, failures|
   base_specs = count_pattern(base, '^\\s*(?:it|example)\\s+[\'\"]', ['.cr'])
   merged_specs = count_pattern(merged, '^\\s*(?:it|example)\\s+[\'\"]', ['.cr'])
   failures << "fewer Crystal examples: #{base_specs} -> #{merged_specs}" if merged_specs < base_specs
@@ -358,9 +354,9 @@ def compare(base, merged, failures)
   end
 
   required_files(base, merged, failures)
-end
+end)
 
-def write_fixture(root, overrides = {})
+define_method(:write_fixture, lambda do |root, overrides = {}|
   files = {
     'spec/sample_spec.cr' => "it \"works\" do\nend\nit \"also\" do\nend\n",
     'lean/Tartan.lean' => "theorem audited_ok : True := trivial\ntheorem second_ok : True := trivial\n",
@@ -379,9 +375,9 @@ def write_fixture(root, overrides = {})
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, content)
   end
-end
+end)
 
-def self_test
+define_method(:self_test, lambda do
   failures = []
   Dir.mktmpdir('tartan-guard-self-test') do |work|
     base = File.join(work, 'base')
@@ -397,8 +393,8 @@ def self_test
       problems = []
       begin
         compare(base, target, problems)
-      rescue CheckFailed => error
-        problems << error.message
+      rescue CheckFailed => e
+        problems << e.message
       end
       if expected.nil?
         failures << "#{label}: expected clean, got #{problems.join('; ')}" unless problems.empty?
@@ -411,7 +407,8 @@ def self_test
     check.call('specs', { 'spec/sample_spec.cr' => "it \"works\" do\nend\n" }, 'fewer Crystal examples')
     check.call('axiom', { 'lean/Extra.lean' => "sorry\n" }, 'new sorry, admit or custom axiom')
     check.call('suppression', { 'lib/a.rb' => "#{SUPPRESSION_PATTERNS.first}\n" }, 'new lint suppression')
-    check.call('coverage', { '.tartan/coverage-baseline.json' => '{"summary":{"proven":9,"effective_proven_ratio":0.5}}' },
+    check.call('coverage',
+               { '.tartan/coverage-baseline.json' => '{"summary":{"proven":9,"effective_proven_ratio":0.5}}' },
                'coverage baseline proved fell')
     check.call('benchmark', { 'scripts/benchmarks.txt' => "lean_cold_ms\t200\n" }, 'benchmark budget raised')
     check.call('job', { '.github/workflows/ci.yml' => "jobs:\n  other:\n    runs-on: ubuntu-latest\n" },
@@ -431,9 +428,9 @@ def self_test
 
   failures.each { |failure| warn "not-weakened self-test: #{failure}" }
   1
-end
+end)
 
-def main
+define_method(:main, lambda do
   base = nil
   head = nil
   quick = false
@@ -478,8 +475,8 @@ def main
       extract(tree, merged_dir)
       compare(base_dir, merged_dir, failures)
     end
-  rescue CheckFailed => error
-    warn "not-weakened: #{error.message}"
+  rescue CheckFailed => e
+    warn "not-weakened: #{e.message}"
     return 1
   end
 
@@ -489,6 +486,6 @@ def main
   end
   puts 'not-weakened: no recorded result, check or theorem was weakened'
   0
-end
+end)
 
 exit main if $PROGRAM_NAME == __FILE__

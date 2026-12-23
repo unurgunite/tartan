@@ -123,9 +123,9 @@ ruby_candidates() {
   # A rbenv checkout ships headers under its own prefix, which parse without the
   # platform quirks of the system Ruby's framework headers, so it comes first.
   if [ -n "${HOME:-}" ] && [ -d "$HOME/.rbenv/versions" ]; then
-    for candidate in $(ls -1d "$HOME"/.rbenv/versions/*/bin/ruby 2>/dev/null | sort -V -r); do
+    while IFS= read -r candidate; do
       [ -x "$candidate" ] && echo "$candidate"
-    done
+    done < <(find "$HOME/.rbenv/versions" -maxdepth 3 -path '*/bin/ruby' \( -type f -o -type l \) 2>/dev/null | sort -V -r)
   fi
   if candidate="$(command -v ruby 2>/dev/null)"; then
     echo "$candidate"
@@ -139,7 +139,7 @@ sysroot_flags() {
   if command -v xcrun >/dev/null 2>&1; then
     sysroot="$(xcrun --show-sdk-path 2>/dev/null || true)"
     if [ -n "$sysroot" ] && [ -d "$sysroot" ]; then
-      echo "-isysroot $sysroot"
+      printf '%s\n%s\n' "-isysroot" "$sysroot"
     fi
   fi
 }
@@ -148,7 +148,7 @@ sysroot_flags() {
 # C version they were written for; a runtime we cannot parse is skipped rather
 # than reported as a finding.
 usable_ruby() {
-  local args=() candidate dirs hdrdir archdir includes
+  local candidate dirs hdrdir archdir includes flag
   if ! command -v "$clang_bin" >/dev/null 2>&1; then
     return 1
   fi
@@ -163,7 +163,7 @@ usable_ruby() {
     if [ -n "$archdir" ] && [ -d "$archdir" ]; then
       includes+=(-isystem "$archdir")
     fi
-    includes+=($(sysroot_flags))
+    while IFS= read -r flag; do includes+=("$flag"); done < <(sysroot_flags)
     if "$clang_bin" -fsyntax-only -std=c99 "${includes[@]}" "$probe" >/dev/null 2>&1; then
       echo "$candidate"
       rm -rf "$(dirname "$probe")"
@@ -175,7 +175,7 @@ usable_ruby() {
 }
 
 run_real_headers() {
-  local ruby_bin dirs hdrdir archdir includes
+  local ruby_bin dirs hdrdir archdir includes flag
   if ! ruby_bin="$(usable_ruby)"; then
     skip "a Ruby with parseable CRuby headers" "the real CRuby headers"
     return
@@ -187,7 +187,7 @@ run_real_headers() {
   if [ -n "$archdir" ] && [ -d "$archdir" ]; then
     includes+=(-isystem "$archdir")
   fi
-  includes+=($(sysroot_flags))
+  while IFS= read -r flag; do includes+=("$flag"); done < <(sysroot_flags)
   echo "c_tooling.sh: real CRuby headers from $ruby_bin ($hdrdir)"
 
   if command -v "$tidy_bin" >/dev/null 2>&1; then

@@ -8,6 +8,12 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- `./scripts/lint_helpers.sh` runs shellcheck, actionlint and RuboCop over the helper shell scripts, GitHub workflows and helper Ruby scripts with versions pinned in `.helper-tool-versions` and `Gemfile`; `./scripts/install_helper_tools.sh` installs those tools and runs Bundler, `--self-test` proves each linter catches a bad file, and the Helper lint CI job runs both. The repository also pins Ruby 4.0.10 in `.ruby-version` and lists `rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions` in `Gemfile`. The shell and Ruby helpers were cleaned up for shellcheck and RuboCop, including quoting fixes in `benchmark.sh`, `c_tooling.sh` and the round-trip driver.
+
 ## [0.2.13] — 2026-12-23
 
 This release makes the assumptions behind a verdict visible, pins the CI toolchain and the bundled contracts to their sources, and checks the declaration converter against real gem signatures.

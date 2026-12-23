@@ -44,7 +44,7 @@ RUBY_VALUES = {
 }.freeze
 
 CRYSTAL_CLASS_PREFIXES = {
-  'Int' => ['Int32', 'Int64'],
+  'Int' => %w[Int32 Int64],
   'Float' => ['Float64'],
   'String' => ['String'],
   'Bool' => ['Bool'],
@@ -56,7 +56,7 @@ CRYSTAL_VALUES = {
   'Int' => ['0', '1', '2', '-1'],
   'Float' => ['0.0', '1.0', '2.5', '-1.0'],
   'String' => ['""', '"a"', '"abc"'],
-  'Bool' => ['true', 'false'],
+  'Bool' => %w[true false],
   'Array' => ['[1, 2, 3]', '([] of Int32)'],
   'Hash' => ['{"a" => 1}'],
   'Object' => ['"a"', '"z"']
@@ -64,46 +64,51 @@ CRYSTAL_VALUES = {
 
 OPERATORS = %w[+ - * / // % ** < <= == != > >= & | ^].freeze
 
-def type_names(type)
+define_method(:type_names, lambda do |type|
   type.to_s.split('|').map(&:strip).reject(&:empty?)
-end
+end)
 
-def expected_ruby_classes(type)
+define_method(:expected_ruby_classes, lambda do |type|
   classes = type_names(type).flat_map { |name| RUBY_CLASSES.fetch(name) { raise "unknown Ruby type #{name}" } }
   classes.uniq
-end
+end)
 
-def expected_crystal_prefixes(type)
-  prefixes = type_names(type).flat_map { |name| CRYSTAL_CLASS_PREFIXES.fetch(name) { raise "unknown Crystal type #{name}" } }
+define_method(:expected_crystal_prefixes, lambda do |type|
+  prefixes = type_names(type).flat_map do |name|
+    CRYSTAL_CLASS_PREFIXES.fetch(name) do
+      raise "unknown Crystal type #{name}"
+    end
+  end
   prefixes.uniq
-end
+end)
 
-def load_entries(path)
+define_method(:load_entries, lambda do |path|
   document = JSON.parse(File.read(path))
   entries = document['entries']
   raise "#{path}: entries is not an array" unless entries.is_a?(Array)
+
   entries
-end
+end)
 
-def key_for(entry)
+define_method(:key_for, lambda do |entry|
   "#{entry['receiver']}##{entry['method']}/#{entry['arity']}"
-end
+end)
 
-def values_for(type, table)
+define_method(:values_for, lambda do |type, table|
   type_names(type).flat_map { |name| table.fetch(name) { raise "unknown type #{name}" } }
-end
+end)
 
-def ruby_call(entry, receiver, arguments)
+define_method(:ruby_call, lambda do |entry, receiver, arguments|
   receiver.__send__(entry['method'], *arguments)
-end
+end)
 
-def ruby_snapshot(value)
+define_method(:ruby_snapshot, lambda do |value|
   Marshal.dump(value)
 rescue TypeError
   value.inspect
-end
+end)
 
-def check_ruby_entry(entry, counters, failures)
+define_method(:check_ruby_entry, lambda do |entry, counters, failures|
   method_name = entry['method']
   receiver_values = RUBY_VALUES.fetch(entry['receiver']) { raise "unknown receiver #{entry['receiver']}" }
   params = entry['params'] || []
@@ -139,7 +144,8 @@ def check_ruby_entry(entry, counters, failures)
       expected = expected_ruby_classes(entry['return_type'])
       unless expected.any? { |klass| result.is_a?(klass) }
         counters[:mismatches] += 1
-        failures << "#{key_for(entry)}: #{receiver.inspect} #{method_name} #{arguments.inspect} returned #{result.class}, expected #{expected.join(' or ')}"
+        failures << "#{key_for(entry)}: #{receiver.inspect} #{method_name} #{arguments.inspect} " \
+                    "returned #{result.class}, expected #{expected.join(' or ')}"
       end
       begin
         again = ruby_call(entry, Marshal.load(Marshal.dump(receiver)), Marshal.load(Marshal.dump(arguments)))
@@ -153,20 +159,27 @@ def check_ruby_entry(entry, counters, failures)
     end
   end
   failures << "#{key_for(entry)}: every call raised or was skipped" if entry_successes.zero?
-end
+end)
 
-def check_ruby(entries, label = 'ruby')
+define_method(:summary_line, lambda do |label, entries, counters, failures|
+  format(
+    'contracts: %s entries=%d calls=%d successes=%d raises=%d mismatches=%d mutations=%d ' \
+    'nondeterministic=%d failures=%d',
+    label, entries.size, counters[:calls], counters[:successes], counters[:raises],
+    counters[:mismatches], counters[:mutations], counters[:nondeterministic], failures.size
+  )
+end)
+
+define_method(:check_ruby, lambda do |entries, label = 'ruby'|
   counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
   failures = []
   entries.each { |entry| check_ruby_entry(entry, counters, failures) }
-  puts format('contracts: %s entries=%d calls=%d successes=%d raises=%d mismatches=%d mutations=%d nondeterministic=%d failures=%d',
-              label, entries.size, counters[:calls], counters[:successes], counters[:raises],
-              counters[:mismatches], counters[:mutations], counters[:nondeterministic], failures.size)
+  puts summary_line(label, entries, counters, failures)
   failures.each { |failure| warn "contracts: #{failure}" }
   failures.empty?
-end
+end)
 
-def crystal_expression(entry, receiver = 'rv', argument = 'a0')
+define_method(:crystal_expression, lambda do |entry, receiver = 'rv', argument = 'a0'|
   method_name = entry['method']
   arity = entry['arity']
   if method_name == '!'
@@ -178,13 +191,13 @@ def crystal_expression(entry, receiver = 'rv', argument = 'a0')
   else
     "#{receiver}.#{method_name}(#{argument})"
   end
-end
+end)
 
-def crystal_literal_list(type)
+define_method(:crystal_literal_list, lambda do |type|
   values_for(type, CRYSTAL_VALUES)
-end
+end)
 
-def crystal_program(entries)
+define_method(:crystal_program, lambda do |entries|
   lines = ['results = [] of String']
   entries.each_with_index do |entry, index|
     receiver_values = crystal_literal_list(entry['receiver'])
@@ -216,10 +229,10 @@ def crystal_program(entries)
     end
   end
   lines << 'results.each { |row| puts row }'
-  lines.join("\n") + "\n"
-end
+  "#{lines.join("\n")}\n"
+end)
 
-def run_crystal_program(program)
+define_method(:run_crystal_program, lambda do |program|
   crystal = ENV['CRYSTAL'] || 'crystal'
   Dir.mktmpdir('tartan-contracts') do |dir|
     path = File.join(dir, 'probe.cr')
@@ -232,10 +245,10 @@ def run_crystal_program(program)
     stdout
   end
 rescue Errno::ENOENT
-  raise "crystal binary not found (set CRYSTAL)"
-end
+  raise 'crystal binary not found (set CRYSTAL)'
+end)
 
-def check_crystal(entries, label = 'crystal', report = true)
+define_method(:check_crystal, lambda do |entries, label = 'crystal', report = true|
   failures = []
   counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
   output = run_crystal_program(crystal_program(entries))
@@ -244,6 +257,7 @@ def check_crystal(entries, label = 'crystal', report = true)
   rows.each do |row|
     index, status, class_name, mutated, same = row.split("\t", 5)
     raise "unexpected crystal row #{row.inspect}" unless index && status && class_name && mutated && same
+
     by_entry[index.to_i] << [status, class_name, mutated == 'true', same == 'true']
   end
   entries.each_with_index do |entry, index|
@@ -273,27 +287,23 @@ def check_crystal(entries, label = 'crystal', report = true)
         failures << "#{key_for(entry)}: returned #{class_name}, expected #{expected.join(' or ')}"
       end
     end
-    if observations.all? { |status, _, _, _| status == 'ERR' }
-      failures << "#{key_for(entry)}: every call raised"
-    end
+    failures << "#{key_for(entry)}: every call raised" if observations.all? { |status, _, _, _| status == 'ERR' }
   end
   if report
-    puts format('contracts: %s entries=%d calls=%d successes=%d raises=%d mismatches=%d mutations=%d nondeterministic=%d failures=%d',
-                label, entries.size, counters[:calls], counters[:successes], counters[:raises],
-                counters[:mismatches], counters[:mutations], counters[:nondeterministic], failures.size)
+    puts summary_line(label, entries, counters, failures)
     failures.each { |failure| warn "contracts: #{failure}" }
   end
   failures.empty?
-end
+end)
 
-def bad_entry
+define_method(:bad_entry, lambda do
   {
     'receiver' => 'Int', 'method' => '+', 'arity' => 1, 'params' => ['Int'],
     'return_type' => 'String', 'purity' => 'pure', 'trust' => 'axiom_tcb'
   }
-end
+end)
 
-def self_test(entries_ruby, entries_crystal, languages)
+define_method(:self_test, lambda do |_entries_ruby, entries_crystal, languages|
   ok = true
   if languages.include?('ruby')
     failures = []
@@ -315,9 +325,9 @@ def self_test(entries_ruby, entries_crystal, languages)
     end
   end
   ok
-end
+end)
 
-def parse_options(argv)
+define_method(:parse_options, lambda do |argv|
   options = { languages: %w[ruby crystal], self_test: false }
   index = 0
   while index < argv.length
@@ -325,8 +335,10 @@ def parse_options(argv)
     when '--language'
       value = argv[index + 1]
       raise OptionError, '--language requires ruby, crystal or all' if value.nil?
+
       options[:languages] = value == 'all' ? %w[ruby crystal] : [value]
       raise OptionError, "unknown language #{value}" unless %w[ruby crystal].include?(value) || value == 'all'
+
       index += 2
     when '--self-test'
       options[:self_test] = true
@@ -339,7 +351,7 @@ def parse_options(argv)
     end
   end
   options
-end
+end)
 
 class OptionError < StandardError; end
 
@@ -348,17 +360,11 @@ begin
   entries_ruby = options[:languages].include?('ruby') ? load_entries(RUBY_CONTRACTS) : []
   entries_crystal = options[:languages].include?('crystal') ? load_entries(CRYSTAL_CONTRACTS) : []
   ok = true
-  if options[:self_test]
-    ok = self_test(entries_ruby, entries_crystal, options[:languages]) && ok
-  end
-  if options[:languages].include?('ruby') && !options[:self_test]
-    ok = check_ruby(entries_ruby) && ok
-  end
-  if options[:languages].include?('crystal') && !options[:self_test]
-    ok = check_crystal(entries_crystal) && ok
-  end
+  ok = self_test(entries_ruby, entries_crystal, options[:languages]) && ok if options[:self_test]
+  ok = check_ruby(entries_ruby) && ok if options[:languages].include?('ruby') && !options[:self_test]
+  ok = check_crystal(entries_crystal) && ok if options[:languages].include?('crystal') && !options[:self_test]
   exit(ok ? 0 : 1)
-rescue OptionError, RuntimeError, JSON::ParserError => error
-  warn "contracts: #{error.message}"
+rescue OptionError, RuntimeError, JSON::ParserError => e
+  warn "contracts: #{e.message}"
   exit 2
 end

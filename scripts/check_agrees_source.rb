@@ -84,7 +84,7 @@ CLASS_BY_KIND = {
   'bool' => %w[TrueClass FalseClass]
 }.freeze
 
-RUBY_DRIVER = <<~'DRIVER'
+RUBY_DRIVER = <<~DRIVER
   require "json"
 
   target, meta_json, args_json = ARGV
@@ -111,15 +111,15 @@ RUBY_DRIVER = <<~'DRIVER'
   puts JSON.generate(result)
 DRIVER
 
-def symbol_for(method)
+define_method(:symbol_for, lambda do |method|
   owner = method['owner']
   name = method['name']
   return name if owner.nil? || owner.empty?
 
   method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
-end
+end)
 
-def allowed_classes(type)
+define_method(:allowed_classes, lambda do |type|
   case type['kind']
   when 'int', 'float', 'string', 'symbol', 'nil', 'bool'
     CLASS_BY_KIND[type['kind']]
@@ -128,18 +128,18 @@ def allowed_classes(type)
   when 'top'
     :any
   end
-end
+end)
 
-def translate(path)
+define_method(:translate, lambda do |path|
   out, err, = Open3.capture3(BINARY, 'ir', path, '--format', 'json', chdir: ROOT)
   return [nil, "could not translate #{path}: #{err.strip}"] if out.strip.empty?
 
   [JSON.parse(out), nil]
-rescue JSON::ParserError => error
-  [nil, "invalid IR JSON for #{path}: #{error.message}"]
-end
+rescue JSON::ParserError => e
+  [nil, "invalid IR JSON for #{path}: #{e.message}"]
+end)
 
-def normalize_class(observed)
+define_method(:normalize_class, lambda do |observed|
   case observed['class']
   when 'Int32', 'Int64', 'UInt32', 'UInt64' then 'Integer'
   when 'Float32', 'Float64' then 'Float'
@@ -147,9 +147,9 @@ def normalize_class(observed)
   when 'Bool' then observed['inspect'] == 'true' ? 'TrueClass' : 'FalseClass'
   else observed['class']
   end
-end
+end)
 
-def observation_for(path, method, args, driver, crystal_binary)
+define_method(:observation_for, lambda do |path, method, args, driver, crystal_binary|
   meta = { 'name' => method.fetch('name'), 'owner' => method['owner'], 'class_method' => method['class_method'] }
   output, error, status =
     if crystal_binary
@@ -165,9 +165,9 @@ def observation_for(path, method, args, driver, crystal_binary)
   observed = JSON.parse(line)
   observed['class'] = normalize_class(observed)
   observed
-end
+end)
 
-def crystal_cast(type, argument)
+define_method(:crystal_cast, lambda do |type, argument|
   case type.fetch('kind')
   when 'int' then "#{argument}.as_i.to_i32"
   when 'float' then "#{argument}.as_f"
@@ -176,9 +176,9 @@ def crystal_cast(type, argument)
   when 'nil' then 'nil'
   else raise "no Crystal cast for #{type.fetch('kind')}"
   end
-end
+end)
 
-def build_crystal(path, method, directory)
+define_method(:build_crystal, lambda do |path, method, directory|
   name = method.fetch('name')
   owner = method['owner'].to_s
   params = method.fetch('params', []).each_with_index.map do |param, index|
@@ -210,9 +210,9 @@ def build_crystal(path, method, directory)
   return [nil, "does not compile under Crystal: #{error.lines.first.to_s.strip}"] unless status.success?
 
   [binary, nil]
-end
+end)
 
-def check_certificate(method)
+define_method(:check_certificate, lambda do |method|
   Dir.mktmpdir('tartan-agrees-source-cert') do |dir|
     method_path = File.join(dir, 'method.json')
     File.write(method_path, JSON.generate(method))
@@ -238,9 +238,9 @@ def check_certificate(method)
 
     nil
   end
-end
+end)
 
-def check_fixture(fixture_dir, relative, driver, failures, counters)
+define_method(:check_fixture, lambda do |fixture_dir, relative, driver, failures, counters|
   path = File.join(fixture_dir, relative)
   unless File.file?(path)
     failures << "#{relative}: fixture is missing"
@@ -268,7 +268,7 @@ def check_fixture(fixture_dir, relative, driver, failures, counters)
       crystal_binary, build_error = build_crystal(path, crystal_method, dir)
       if build_error
         failures << "#{relative}#{symbol_for(crystal_method)}: #{build_error}"
-        return
+        next
       end
     end
 
@@ -286,13 +286,14 @@ def check_fixture(fixture_dir, relative, driver, failures, counters)
       cases.each do |args, expected_class, expected_inspect|
         counters[:cases] += 1
         if classes != :any && !classes.include?(expected_class)
-          failures << "#{relative}#{symbol} #{args.inspect}: expected class #{expected_class} is not below #{method['return_type']}"
+          failures << "#{relative}#{symbol} #{args.inspect}: expected class #{expected_class} " \
+                      "is not below #{method['return_type']}"
           next
         end
         begin
           observed = observation_for(path, method, args, driver, crystal_binary)
-        rescue StandardError => error
-          failures << "#{relative}#{symbol} #{args.inspect}: #{error.message}"
+        rescue StandardError => e
+          failures << "#{relative}#{symbol} #{args.inspect}: #{e.message}"
           next
         end
         next if observed['ok'] && observed['class'] == expected_class && observed['inspect'] == expected_inspect
@@ -302,9 +303,9 @@ def check_fixture(fixture_dir, relative, driver, failures, counters)
       end
     end
   end
-end
+end)
 
-def check_fixtures(fixture_dir)
+define_method(:check_fixtures, lambda do |fixture_dir|
   failures = []
   counters = Hash.new(0)
   Dir.mktmpdir('tartan-agrees-source-driver') do |dir|
@@ -315,9 +316,14 @@ def check_fixtures(fixture_dir)
     end
   end
   [failures, counters]
-end
+end)
 
-def run_self_test(fixture_dir)
+define_method(:summary_line, lambda do |counters, failures|
+  "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} " \
+    "cases=#{counters[:cases]} failures=#{failures.length}"
+end)
+
+define_method(:run_self_test, lambda do |fixture_dir|
   Dir.mktmpdir('tartan-agrees-source-self-test') do |dir|
     copy = File.join(dir, 'agrees')
     FileUtils.cp_r(fixture_dir, copy)
@@ -341,16 +347,16 @@ def run_self_test(fixture_dir)
     warn "agrees_source self-test: mutation was not caught (#{failures.length} failures)"
     return 1
   end
-end
+end)
 
 if ARGV.include?('--self-test')
   failures, counters = check_fixtures(FIXTURE_DIR)
   failures.each { |failure| warn "agrees_source: #{failure}" }
   unless failures.empty?
-    puts "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} cases=#{counters[:cases]} failures=#{failures.length}"
+    puts summary_line(counters, failures)
     exit 1
   end
-  puts "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} cases=#{counters[:cases]} failures=0"
+  puts summary_line(counters, failures)
   exit run_self_test(FIXTURE_DIR)
 end
 
@@ -366,5 +372,5 @@ end
 
 failures, counters = check_fixtures(FIXTURE_DIR)
 failures.each { |failure| warn "agrees_source: #{failure}" }
-puts "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} cases=#{counters[:cases]} failures=#{failures.length}"
+puts summary_line(counters, failures)
 exit(failures.empty? ? 0 : 1)

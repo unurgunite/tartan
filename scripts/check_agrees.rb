@@ -13,33 +13,31 @@ BINARY = File.expand_path(ENV.fetch('TARTAN_BIN', 'bin/tartan'), ROOT)
 
 # Leaf nodes the bridge can encode directly: literals and variables, plus the
 # opaque effect nodes whose subexpressions are themselves literals or variables.
-def bridge_leaf?(expr)
+define_method(:bridge_leaf?, lambda do |expr|
   return false unless expr.is_a?(Hash)
 
   case expr['kind']
-  when 'literal', 'var'
+  when 'literal', 'var', 'ivar_read', 'global_read', 'constant_read'
     true
   when 'call'
     Array(expr['args']).all? { |arg| atomic?(arg) }
   when 'eq_literal', 'responds_to'
     atomic?(expr['subject'])
-  when 'ivar_read', 'global_read', 'constant_read'
-    true
   when 'ivar_write', 'global_write'
     atomic?(expr['value'])
   else
     false
   end
-end
+end)
 
-def atomic?(expr)
+define_method(:atomic?, lambda do |expr|
   expr.is_a?(Hash) && %w[literal var].include?(expr['kind'])
-end
+end)
 
 # Value-producing nodes the bridge encodes as a whole: a phi needs every
 # incoming binding to be a plain variable read, and a raise, rescue or loop
 # encodes through its own term.
-def bridge_value?(expr)
+define_method(:bridge_value?, lambda do |expr|
   return false unless expr.is_a?(Hash)
 
   case expr['kind']
@@ -54,36 +52,33 @@ def bridge_value?(expr)
   else
     bridge_leaf?(expr)
   end
-end
+end)
 
-def pure_body?(expr)
+define_method(:pure_body?, lambda do |expr|
   pure_with?(expr, nil)
-end
+end)
 
-def pure_with?(expr, continuation)
+define_method(:pure_with?, lambda do |expr, continuation|
   return false unless expr.is_a?(Hash)
 
   case expr['kind']
   when 'literal', 'var'
     continuation ? pure_with?(continuation, nil) : true
-  when 'assign'
-    bridge_value?(expr['value']) && (continuation.nil? || pure_with?(continuation, nil))
-  when 'return'
-    pure_with?(expr['value'], nil)
-  when 'raise'
+  when 'return', 'raise'
     pure_with?(expr['value'], nil)
   when 'seq'
     pure_sequence?(expr['exprs'], continuation)
   when 'branch'
     pure_branch?(expr, continuation)
   else
-    bridge_value?(expr) && (continuation.nil? || pure_with?(continuation, nil))
+    value = expr['kind'] == 'assign' ? expr['value'] : expr
+    bridge_value?(value) && (continuation.nil? || pure_with?(continuation, nil))
   end
-end
+end)
 
-def pure_sequence?(exprs, continuation)
+define_method(:pure_sequence?, lambda do |exprs, continuation|
   return false unless exprs.is_a?(Array)
-  return(!continuation.nil? && pure_with?(continuation, nil)) if exprs.empty?
+  return !continuation.nil? && pure_with?(continuation, nil) if exprs.empty?
 
   rest = exprs.drop(1)
   combined =
@@ -95,9 +90,9 @@ def pure_sequence?(exprs, continuation)
       { 'kind' => 'seq', 'exprs' => rest + [continuation] }
     end
   pure_with?(exprs.first, combined)
-end
+end)
 
-def pure_branch?(expr, continuation)
+define_method(:pure_branch?, lambda do |expr, continuation|
   subject = expr['subject']
   pure_with?(subject, nil) &&
     case expr['predicate']
@@ -110,17 +105,17 @@ def pure_branch?(expr, continuation)
     end &&
     pure_with?(expr['then'], continuation) &&
     pure_with?(expr['else'], continuation)
-end
+end)
 
-def symbol_for(method)
+define_method(:symbol_for, lambda do |method|
   owner = method['owner']
   name = method['name']
   return name if owner.nil? || owner.empty?
 
   method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
-end
+end)
 
-def expand_paths(args)
+define_method(:expand_paths, lambda do |args|
   paths = []
   args.each do |arg|
     full = File.expand_path(arg, ROOT)
@@ -135,13 +130,13 @@ def expand_paths(args)
     end
   end
   paths.uniq
-end
+end)
 
-def run_tartan(*args)
+define_method(:run_tartan, lambda do |*args|
   Open3.capture3(BINARY, *args, chdir: ROOT)
-end
+end)
 
-def check_method(method, counters)
+define_method(:check_method, lambda do |method, counters|
   Dir.mktmpdir('tartan-agrees') do |dir|
     method_path = File.join(dir, 'method.json')
     File.write(method_path, JSON.generate(method))
@@ -154,28 +149,28 @@ def check_method(method, counters)
         counters[:failures] += 1
         warn "check_agrees: cert failed for #{symbol_for(method)}: #{(err.empty? ? out : err).strip}"
       end
-      return
+      next
     end
 
     bundles = Dir.glob(File.join(dir, '*')).select { |path| File.directory?(path) }
     if bundles.size != 1
       counters[:failures] += 1
       warn "check_agrees: expected one certificate bundle for #{symbol_for(method)}, found #{bundles.size}"
-      return
+      next
     end
 
     bundle = bundles.first
     manifest = JSON.parse(File.read(File.join(bundle, 'manifest.json')))
     if manifest['verdict'] != 'proven'
       counters[:skipped] += 1
-      return
+      next
     end
 
     counters[:proven] += 1
     unless File.binread(File.join(bundle, 'Module.lean')).include?('_agrees')
       counters[:failures] += 1
       warn "check_agrees: proven pure method #{symbol_for(method)} has no _agrees theorem"
-      return
+      next
     end
 
     counters[:agrees] += 1
@@ -189,12 +184,13 @@ def check_method(method, counters)
       counters[:checked] += 1
     else
       counters[:failures] += 1
-      warn "check_agrees: cert --check failed for #{symbol_for(method)}: #{(check_err.empty? ? check_out : check_err).strip}"
+      detail = (check_err.empty? ? check_out : check_err).strip
+      warn "check_agrees: cert --check failed for #{symbol_for(method)}: #{detail}"
     end
   end
-end
+end)
 
-def audit_file(path, counters)
+define_method(:audit_file, lambda do |path, counters|
   out, err, = run_tartan('ir', path, '--format', 'json')
   if out.strip.empty?
     counters[:failures] += 1
@@ -212,7 +208,7 @@ def audit_file(path, counters)
 rescue JSON::ParserError => e
   counters[:failures] += 1
   warn "check_agrees: invalid IR JSON for #{path}: #{e.message}"
-end
+end)
 
 unless File.executable?(BINARY)
   warn "check_agrees: tartan binary not found: #{BINARY}"

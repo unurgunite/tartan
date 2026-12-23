@@ -525,6 +525,27 @@ jobs:
           fi
           echo "Version $shard_version"
 
+  lint-helpers:
+    name: Helper lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Install the pinned helper linters
+        run: ./scripts/install_helper_tools.sh
+
+      - name: Self-test the helper linters
+        run: ./scripts/lint_helpers.sh --self-test
+
+      - name: Lint the helper scripts and workflows
+        run: ./scripts/lint_helpers.sh
+
   ci:
     name: ci
     if: always()
@@ -538,6 +559,7 @@ jobs:
       - cruby-corpus
       - rbs-corpus
       - c-tooling
+      - lint-helpers
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -552,4 +574,5 @@ jobs:
           test "${{ needs.cruby-corpus.result }}" = "success"
           test "${{ needs.rbs-corpus.result }}" = "success"
           test "${{ needs.c-tooling.result }}" = "success"
+          test "${{ needs.lint-helpers.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"

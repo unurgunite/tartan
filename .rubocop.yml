@@ -1,0 +1,38 @@
+AllCops:
+  TargetRubyVersion: 2.6
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - 'vendor/**/*'
+    - 'lib/**/*'
+    - 'bin/**/*'
+    - 'spec/**/*'
+    # Corpus files are verification inputs, not code under style rules.
+    - 'corpus/**/*'
+
+Style/StringLiterals:
+  EnforcedStyle: single_quotes
+
+Style/FormatStringToken:
+  EnforcedStyle: unannotated
+
+Metrics/MethodLength:
+  Max: 10
+
+Metrics/AbcSize:
+  Max: 1
+
+Metrics/BlockLength:
+  Enabled: false
+
+Metrics/CyclomaticComplexity:
+  Max: 1
+
+Metrics/PerceivedComplexity:
+  Max: 1
+
+# The JIT comparison pilots keep one comparison per file: each owns its own
+# process lifecycle, so splitting them would scatter a single comparison.
+Metrics/ClassLength:
+  Exclude:
+    - 'scripts/jit_diff_pilot.rb'

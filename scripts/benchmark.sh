@@ -23,19 +23,19 @@ fi
 
 repeats="${BENCHMARK_REPEATS:-5}"
 
-# Median of the cold wall-clock seconds of $@ after one warm-up run.
+# Median of the cold wall-clock milliseconds of "$@" after one warm-up run.
 timed() {
   "$@" >/dev/null 2>&1 || true   # warm-up: page cache, executable, oleans
-  samples=""
-  i=0
+  local -a samples=()
+  local i=0 start end
   while [ "$i" -lt "$repeats" ]; do
     start="$(date +%s%N)"
     "$@" >/dev/null 2>&1 || true
     end="$(date +%s%N)"
-    samples="$samples $(( (end - start) / 1000000 ))"
+    samples+=("$(( (end - start) / 1000000 ))")
     i=$(( i + 1 ))
   done
-  printf '%s\n' $samples | sort -n | awk -v r="$repeats" 'NR == int((r + 1) / 2) { print }'
+  printf '%s\n' "${samples[@]}" | sort -n | awk -v r="$repeats" 'NR == int((r + 1) / 2) { print }'
 }
 
 metrics="$(
@@ -61,11 +61,11 @@ if [ "${1:-}" = "--check" ]; then
       failed=1
       continue
     fi
-    if [ "$(echo "$actual > $budget" | bc)" = "1" ]; then
+    if [ "$actual" -gt "$budget" ]; then
       echo "benchmark.sh: $name is ${actual}ms, the budget is ${budget}ms; tune, or raise it in $expected with a reason" >&2
       failed=1
     fi
-  done < <(grep -E '^[a-z_]+\t' "$expected")
+  done < <(grep -E '^[a-z_]+[[:blank:]]' "$expected")
   if [ "$failed" -ne 0 ]; then exit 1; fi
   echo "benchmark.sh: every metric is within its budget"
   exit 0

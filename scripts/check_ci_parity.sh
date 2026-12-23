@@ -76,6 +76,8 @@ require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"
 require_both "claim statements" "./scripts/check_claims.sh"
 require_both "Lean test integrity" "./scripts/check_lean_tests.sh"
+require_both "helper tools" "./scripts/install_helper_tools.sh"
+require_both "helper lint" "./scripts/lint_helpers.sh"
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1
