@@ -6,63 +6,18 @@
   "entries": [
     {
       "receiver": "Array",
-      "method": "empty?",
-      "arity": 0,
-      "params": [
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "String",
-      "method": "end_with?",
-      "arity": 1,
-      "params": [
-        "String"
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "String",
-      "method": "include?",
-      "arity": 1,
-      "params": [
-        "String"
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "String",
-      "method": "start_with?",
-      "arity": 1,
-      "params": [
-        "String | Regexp"
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "Array",
-      "method": "size",
-      "arity": 0,
-      "params": [
-      ],
-      "return_type": "Int",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "Array",
       "method": "any?",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "Array",
+      "method": "empty?",
+      "arity": 0,
+      "params": [],
       "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -79,11 +34,19 @@
       "trust": "axiom_tcb"
     },
     {
+      "receiver": "Array",
+      "method": "size",
+      "arity": 0,
+      "params": [],
+      "return_type": "Int",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
       "receiver": "Bool",
       "method": "!",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -257,8 +220,7 @@
       "receiver": "Float",
       "method": "abs",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Float",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -267,8 +229,7 @@
       "receiver": "Float",
       "method": "ceil",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -277,8 +238,7 @@
       "receiver": "Float",
       "method": "floor",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -287,8 +247,7 @@
       "receiver": "Float",
       "method": "to_i",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -297,8 +256,7 @@
       "receiver": "Float",
       "method": "to_s",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "String",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -307,8 +265,7 @@
       "receiver": "Hash",
       "method": "empty?",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -328,8 +285,7 @@
       "receiver": "Hash",
       "method": "size",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -470,8 +426,7 @@
       "receiver": "Int",
       "method": "abs",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -480,8 +435,7 @@
       "receiver": "Int",
       "method": "even?",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -490,8 +444,7 @@
       "receiver": "Int",
       "method": "odd?",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -500,8 +453,7 @@
       "receiver": "Int",
       "method": "pred",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -510,8 +462,7 @@
       "receiver": "Int",
       "method": "succ",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -520,8 +471,7 @@
       "receiver": "Int",
       "method": "to_f",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Float",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -530,8 +480,7 @@
       "receiver": "Int",
       "method": "to_s",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "String",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -540,8 +489,7 @@
       "receiver": "Int",
       "method": "zero?",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -627,8 +575,7 @@
       "receiver": "String",
       "method": "bytesize",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -648,8 +595,7 @@
       "receiver": "String",
       "method": "downcase",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "String",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -658,7 +604,28 @@
       "receiver": "String",
       "method": "empty?",
       "arity": 0,
+      "params": [],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
+      "method": "end_with?",
+      "arity": 1,
       "params": [
+        "String"
+      ],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
+      "method": "include?",
+      "arity": 1,
+      "params": [
+        "String"
       ],
       "return_type": "Bool",
       "purity": "pure",
@@ -679,8 +646,7 @@
       "receiver": "String",
       "method": "reverse",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "String",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -689,9 +655,19 @@
       "receiver": "String",
       "method": "size",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "Int",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
+      "method": "start_with?",
+      "arity": 1,
+      "params": [
+        "String | Regexp"
+      ],
+      "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
     },
@@ -699,8 +675,7 @@
       "receiver": "String",
       "method": "strip",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "String",
       "purity": "pure",
       "trust": "axiom_tcb"
@@ -709,8 +684,7 @@
       "receiver": "String",
       "method": "upcase",
       "arity": 0,
-      "params": [
-      ],
+      "params": [],
       "return_type": "String",
       "purity": "pure",
       "trust": "axiom_tcb"
