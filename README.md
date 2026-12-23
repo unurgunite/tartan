@@ -973,6 +973,7 @@ ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
 ruby scripts/check_workflows.rb
 ./scripts/install_lean.sh
+./scripts/check_lean_tests.sh --self-test
 cd lean && lake build && lake lint
 ```
 
