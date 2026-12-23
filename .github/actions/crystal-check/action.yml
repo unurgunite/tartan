@@ -108,6 +108,7 @@ runs:
       shell: bash
       run: ruby scripts/check_contracts.rb
     - name: Check contract sources
+      shell: bash
       run: ./scripts/check_contracts_source.sh
 
     - name: Check CI parity
