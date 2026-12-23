@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "overrides": [
+    {
+      "receiver": "Float",
+      "method": "**",
+      "arity": 1,
+      "return_type": "Float | Complex",
+      "reason": "runtime audit: -1.0 ** 0.5 returns Complex, not Float",
+      "base_return_type": "Float"
+    },
+    {
+      "receiver": "Int",
+      "method": "**",
+      "arity": 1,
+      "return_type": "Int | Rational | Float",
+      "reason": "runtime audit: 2 ** -3 returns Rational and 2 ** 4611686018427387904 returns Float::INFINITY",
+      "base_return_type": "Int"
+    },
+    {
+      "receiver": "String",
+      "method": "include?",
+      "arity": 1,
+      "return_type": "Bool",
+      "params": [
+        "String"
+      ],
+      "reason": "runtime audit: the implementation accepts a String argument, not arbitrary Object",
+      "base_params": [
+        "Object"
+      ]
+    },
+    {
+      "receiver": "String",
+      "method": "match?",
+      "arity": 1,
+      "return_type": "Bool",
+      "params": [
+        "String | Regexp"
+      ],
+      "reason": "runtime audit: match? accepts a Regexp as well as a String",
+      "base_params": [
+        "String"
+      ]
+    },
+    {
+      "receiver": "String",
+      "method": "start_with?",
+      "arity": 1,
+      "return_type": "Bool",
+      "params": [
+        "String | Regexp"
+      ],
+      "reason": "runtime audit: start_with? accepts a Regexp as well as a String",
+      "base_params": [
+        "String"
+      ]
+    }
+  ]
+}

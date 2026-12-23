@@ -962,6 +962,7 @@ CI compares YARV against YJIT and ZJIT stays a local run.
 ./scripts/install_c_tools.sh
 ./scripts/c_sanitizers.sh
 ruby scripts/check_contracts.rb
+./scripts/check_contracts_source.sh
 ./scripts/check_docs.sh
 ./bin/tartan corpus corpus/crystal
 ./bin/tartan corpus corpus/ruby

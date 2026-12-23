@@ -6,60 +6,17 @@
   "entries": [
     {
       "receiver": "Array",
-      "method": "empty?",
-      "arity": 0,
-      "params": [
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "String",
-      "method": "end_with?",
-      "arity": 1,
-      "params": [
-        "String"
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "String",
-      "method": "include?",
-      "arity": 1,
-      "params": [
-        "String"
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "String",
-      "method": "start_with?",
-      "arity": 1,
-      "params": [
-        "String | Regexp"
-      ],
-      "return_type": "Bool",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "Array",
-      "method": "size",
-      "arity": 0,
-      "params": [
-      ],
-      "return_type": "Int",
-      "purity": "pure",
-      "trust": "axiom_tcb"
-    },
-    {
-      "receiver": "Array",
       "method": "any?",
+      "arity": 0,
+      "params": [
+      ],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "Array",
+      "method": "empty?",
       "arity": 0,
       "params": [
       ],
@@ -75,6 +32,16 @@
         "Object"
       ],
       "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "Array",
+      "method": "size",
+      "arity": 0,
+      "params": [
+      ],
+      "return_type": "Int",
       "purity": "pure",
       "trust": "axiom_tcb"
     },
@@ -666,6 +633,28 @@
     },
     {
       "receiver": "String",
+      "method": "end_with?",
+      "arity": 1,
+      "params": [
+        "String"
+      ],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
+      "method": "include?",
+      "arity": 1,
+      "params": [
+        "String"
+      ],
+      "return_type": "Bool",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
       "method": "match?",
       "arity": 1,
       "params": [
@@ -692,6 +681,17 @@
       "params": [
       ],
       "return_type": "Int",
+      "purity": "pure",
+      "trust": "axiom_tcb"
+    },
+    {
+      "receiver": "String",
+      "method": "start_with?",
+      "arity": 1,
+      "params": [
+        "String | Regexp"
+      ],
+      "return_type": "Bool",
       "purity": "pure",
       "trust": "axiom_tcb"
     },

@@ -1,0 +1,89 @@
+# TARTAN pinned core contract source
+# source: rbs
+# source_version: 4.3.0
+# runtime_tag: v4.0.3
+
+class Array
+  def any?: () -> Bool
+  def empty?: () -> Bool
+  def include?: (Object arg0) -> Bool
+  def size: () -> Int
+end
+
+class Bool
+  def !: () -> Bool
+  def &: (Bool arg0) -> Bool
+  def ^: (Bool arg0) -> Bool
+  def |: (Bool arg0) -> Bool
+end
+
+class Float
+  def !=: (Float arg0) -> Bool
+  def %: (Float arg0) -> Float
+  def *: (Float arg0) -> Float
+  def **: (Float arg0) -> Float
+  def +: (Float arg0) -> Float
+  def -: (Float arg0) -> Float
+  def /: (Float arg0) -> Float
+  def <: (Float arg0) -> Bool
+  def <=: (Float arg0) -> Bool
+  def ==: (Float arg0) -> Bool
+  def >: (Float arg0) -> Bool
+  def >=: (Float arg0) -> Bool
+  def abs: () -> Float
+  def ceil: () -> Int
+  def floor: () -> Int
+  def to_i: () -> Int
+  def to_s: () -> String
+end
+
+class Hash
+  def empty?: () -> Bool
+  def key?: (Object arg0) -> Bool
+  def size: () -> Int
+end
+
+class Int
+  def !=: (Int arg0) -> Bool
+  def %: (Int arg0) -> Int
+  def *: (Int arg0) -> Int
+  def **: (Int arg0) -> Int
+  def +: (Int arg0) -> Int
+  def -: (Int arg0) -> Int
+  def /: (Int arg0) -> Int
+  def <: (Int arg0) -> Bool
+  def <=: (Int arg0) -> Bool
+  def ==: (Int arg0) -> Bool
+  def >: (Int arg0) -> Bool
+  def >=: (Int arg0) -> Bool
+  def abs: () -> Int
+  def even?: () -> Bool
+  def odd?: () -> Bool
+  def pred: () -> Int
+  def succ: () -> Int
+  def to_f: () -> Float
+  def to_s: () -> String
+  def zero?: () -> Bool
+end
+
+class String
+  def !=: (String arg0) -> Bool
+  def +: (String arg0) -> String
+  def <: (String arg0) -> Bool
+  def <=: (String arg0) -> Bool
+  def ==: (String arg0) -> Bool
+  def >: (String arg0) -> Bool
+  def >=: (String arg0) -> Bool
+  def bytesize: () -> Int
+  def count: (String arg0) -> Int
+  def downcase: () -> String
+  def empty?: () -> Bool
+  def end_with?: (String arg0) -> Bool
+  def include?: (Object arg0) -> Bool
+  def match?: (String arg0) -> Bool
+  def reverse: () -> String
+  def size: () -> Int
+  def start_with?: (String arg0) -> Bool
+  def strip: () -> String
+  def upcase: () -> String
+end

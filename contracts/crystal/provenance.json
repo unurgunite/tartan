@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "language": "crystal",
+  "source": "contracts/crystal/core.rbs",
+  "source_version": "4.3.0",
+  "runtime_tag": "v4.0.3",
+  "source_sha256": "31dd5b6b7548af301ab3835e0683c8331455dffad025b0d5cd77ea19d8c5da89",
+  "overrides_sha256": "4f7b51be508b6e44ca9c48db4383279f41eb0c81472846fbb6c30d04347bc170",
+  "override_count": 0,
+  "contract_set_version": "0.1.1",
+  "generated_sha256": "a84099ac37d6f1f959994f52af63ebe318516b5dc886832263360c138e50df92"
+}

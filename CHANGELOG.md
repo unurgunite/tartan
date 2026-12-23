@@ -12,6 +12,7 @@ with a `Top` goal as a cutoff rather than a proof.
 
 ### Added
 
+- `contracts/*/core.rbs` is now the pinned source for the bundled core contracts, with explicit overrides recorded in `contracts/*/overrides.json` together with their reasons and provenance digests in `contracts/*/provenance.json`. `ruby scripts/generate_contracts.rb --check` (also `./scripts/check_contracts_source.sh`) regenerates the manifests and fails on drift; the runtime-audit corrections for `Int#**`, `Float#**`, `String#include?`, `String#match?` and `String#start_with?` are now visible overrides.
 - Every workflow action is pinned by commit SHA, the Lean setup action installs the toolchain pinned in `lean/lean-toolchain` with a sha256 check from `.lean-toolchain.sha256`, caches `.lake` on the toolchain and manifest, and `scripts/check_workflows.rb` (run in CI and listed in the README gates) rejects unpinned actions, unparsable YAML and a missing checksum or version check. The CI C-tooling job restores `.cache/c-tools` keyed on `.c-tooling-versions` and the runner OS and runs `./scripts/install_c_tools.sh --check` before installing, so a restored tool with the wrong version fails with the expected and actual versions.
 - `scripts/check_lean_tests.sh` verifies that every module under `lean/Tartan/Tests/` is imported from `lean/Tartan/Tests.lean`, rebuilds `TartanTests`, rechecks each test module with `-DwarningAsError=true`, and confirms every audited theorem name still exists. Its `--self-test` proves a missing import and a renamed theorem are rejected.
 

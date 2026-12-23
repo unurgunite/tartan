@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "language": "ruby",
+  "source": "contracts/ruby/core.rbs",
+  "source_version": "4.3.0",
+  "runtime_tag": "v4.0.3",
+  "source_sha256": "4d177d77f4a679b6878e88bdf69b4d45a5f2c918bffb15f6ab5efd91d5aa24a7",
+  "overrides_sha256": "79572626a1e419079a62b362e1c4307e5dedf75d580a7d476a27c75ff3a6a459",
+  "override_count": 5,
+  "contract_set_version": "0.1.2",
+  "generated_sha256": "fec181f584659c741bafa99ca022e49c47b09517b6114ded9bf74c76343f827c"
+}
