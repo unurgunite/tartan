@@ -58,6 +58,8 @@ Several checks keep the trusted base honest without making it verified:
   semantics and the bridge agreement theorem.
 - [THREAT-MODEL.md](THREAT-MODEL.md) lists assets, limits and untrusted inputs.
 - [TOOLCHAIN.md](TOOLCHAIN.md) records the pinned compilers and analysis tools.
+- [EXPERIMENTS.md](EXPERIMENTS.md) states the protocol a widening change follows: the observation, the proposition,
+  the equivalence argument, the axiom check and the smallest disagreeing example kept in the corpus.
 
 ## How to reduce what is assumed
 
