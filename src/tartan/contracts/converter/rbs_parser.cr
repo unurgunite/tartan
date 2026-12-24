@@ -43,12 +43,14 @@ module Tartan
         end
 
         private def container_name(text : String) : String?
-          match = /\A(?:class|module)\s+([A-Za-z_][A-Za-z0-9_:]*)/.match(text)
-          match.try &.[1]
+          match = /\A(?:class|module)\s+(::)?([A-Za-z_][A-Za-z0-9_:]*)/.match(text)
+          return unless match
+          match[1]? ? "::#{match[2]}" : match[2]
         end
 
         private def qualify(parent : String?, name : String) : String
-          return name if parent.nil? || name.includes?("::")
+          return name.lstrip(':') if name.starts_with?("::")
+          return name if parent.nil? || name.empty?
           "#{parent}::#{name}"
         end
 
@@ -64,13 +66,21 @@ module Tartan
             @context.add_diagnostic(number, "unsupported RBS method declaration")
             return index + 1
           end
-          begin
-            params, return_type = read_signature(match[3], number)
-            add_signatures(owner, match[2], match[1]?, params, return_type)
-          rescue ex : Unsupported | Contracts::Error
-            @context.add_diagnostic(number, ex.message || "unsupported RBS signature")
-          end
+          return diagnose_top_level(number, index) if owner.nil?
+          read_def_signature(owner, match, number)
           index + 1
+        end
+
+        private def diagnose_top_level(number : Int32, index : Int32) : Int32
+          @context.add_diagnostic(number, "top-level def is not valid RBS; declare it under class Object")
+          index + 1
+        end
+
+        private def read_def_signature(owner : String, match : Regex::MatchData, number : Int32) : Nil
+          params, return_type = read_signature(match[3], number)
+          add_signatures(owner, match[2], match[1]?, params, return_type, number)
+        rescue ex : Unsupported | Contracts::Error
+          @context.add_diagnostic(number, ex.message || "unsupported RBS signature")
         end
 
         private def read_signature(text : String, line : Int32) : Tuple(Array(Declarations::Parameter), IR::Type)
@@ -157,20 +167,21 @@ module Tartan
         end
 
         private def add_signatures(
-          owner : String?,
+          owner : String,
           name : String,
           scope : String?,
           params : Array(Declarations::Parameter),
           return_type : IR::Type,
+          line : Int32,
         ) : Nil
           case scope
           when "self."
-            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type))
+            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type), line)
           when "self?."
-            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type))
-            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type))
+            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type), line)
+            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type), line)
           else
-            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type))
+            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type), line)
           end
         end
 

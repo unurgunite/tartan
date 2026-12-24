@@ -196,12 +196,26 @@ tartan declarations lib/ | tartan verify lib/foo.rb --declarations -
 `tartan declarations PATH...` converts `.rbs` and `.rbi` files into a schema_version 1 document. Paths may be files or
 directories, and directories are walked recursively; a mixed tree produces one document with `source` set to `rbs`,
 `sorbet` or `rbs+sorbet`, and `source_version` naming the converter version. `--output PATH` writes the document to a
-file instead of stdout.
+file instead of stdout. `--manifest PATH` writes a provenance sidecar naming every input file with its raw SHA-256,
+the converter version, and the canonical digest of the produced document; the sidecar is independent of the
+declarations document, so a reviewer can compare both.
 
 ```bash
-tartan declarations lib/ sig/ --output declarations.json
+tartan declarations lib/ sig/ --output declarations.json --manifest declarations.manifest.json
 tartan verify lib/foo.rb --declarations declarations.json
 ```
+
+Owners are canonicalized before signatures are written. Nested blocks combine (`module A; class B` is `A::B`), compact
+paths keep their prefix (`module A; class B::C` is `A::B::C`), and an absolute path ignores the enclosing block
+(`class ::A::B` is `A::B`). Reopened classes in one file or across files merge: identical signatures are
+deduplicated, while conflicting signatures for one symbol are reported as diagnostics and omitted instead of picking
+one arbitrarily. Top-level RBS `def` declarations are diagnosed rather than assigned a guessed owner; Ruby top-level
+methods match declarations under `class Object`.
+
+When a receiver has a known nominal type, its call return type is looked up in the loaded declarations after bundled
+contracts and before container-specific inference. The lookup is by owner, method name and instance-method flag; it
+does not follow inheritance, `include`, or `extend`, and a missing signature leaves the previous cutoff or hypothesis
+behavior unchanged.
 
 The converter maps primitives, unions, optionals, generics and tuples into the type language below. RBS method types
 use the same parameter kinds as the document, and `def self?.foo` emits both the singleton and instance signatures.
@@ -211,7 +225,8 @@ kinds; `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and `T
 Unsupported constructs are reported as `file:line: message` on stderr and the command exits `1`, while supported
 methods still produce a usable document. Overloaded methods, block and procedure types, intersections (`A & B`,
 `T.all`) and types outside the mapping are omitted rather than widened to `untyped`, so a diagnostic always names what
-was left out.
+was left out. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
+own, and declarations loaded from RBS remain assumptions rather than proved facts.
 
 ## Deriving the bundled contracts
 

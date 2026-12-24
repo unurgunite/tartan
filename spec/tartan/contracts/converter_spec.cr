@@ -184,6 +184,80 @@ describe Tartan::Contracts::Converter do
     File.delete(path) if path && File.exists?(path)
   end
 
+  it "resolves nested, compact and absolute owners to canonical names" do
+    source = <<-RBS
+      module Outer
+        class Inner
+          def answer: () -> Integer
+        end
+      end
+      module Outer
+        class Compact::Leaf
+          def value: () -> String
+        end
+      end
+      class ::Absolute::Thing
+        def flag: () -> bool
+      end
+      RBS
+    result = Tartan::Contracts::Converter.convert_source(source, "owners.rbs")
+    result.success?.should be_true
+    result.signatures.map(&.symbol).sort!.should eq([
+      "Absolute::Thing#flag",
+      "Outer::Compact::Leaf#value",
+      "Outer::Inner#answer",
+    ])
+  end
+
+  it "merges reopened owners and diagnoses conflicting signatures" do
+    with_converter_dir do |dir|
+      File.write(File.join(dir, "a.rbs"), "class Calc\n  def answer: () -> Integer\nend\n")
+      File.write(File.join(dir, "b.rbs"), "class Calc\n  def answer: () -> Integer\n  def label: () -> String\nend\n")
+      result = Tartan::Contracts::Converter.convert_paths([dir])
+      result.success?.should be_true
+      result.signatures.map(&.symbol).sort!.should eq(["Calc#answer", "Calc#label"])
+
+      File.write(File.join(dir, "c.rbs"), "class Calc\n  def answer: () -> String\nend\n")
+      conflict = Tartan::Contracts::Converter.convert_paths([dir])
+      conflict.success?.should be_false
+      conflict.diagnostics.map(&.message).should contain("conflicting declaration for Calc#answer")
+    end
+  end
+
+  it "diagnoses a top-level RBS def instead of guessing an owner" do
+    result = Tartan::Contracts::Converter.convert_source("def answer: () -> Integer\n", "top.rbs")
+    result.success?.should be_false
+    result.signatures.should be_empty
+    result.diagnostics.first.message.should contain("top-level def")
+  end
+
+  it "writes a provenance manifest alongside the document" do
+    with_converter_dir do |dir|
+      path = File.join(dir, "calc.rbs")
+      File.write(path, "class Calc\n  def answer: () -> Integer\nend\n")
+      output = IO::Memory.new
+      error = IO::Memory.new
+      document_path = File.join(dir, "calc.json")
+      manifest_path = File.join(dir, "calc.manifest.json")
+      code = Tartan::CLI.run(
+        ["declarations", path, "-o", document_path, "--manifest", manifest_path],
+        output,
+        error,
+      )
+      code.should eq(0)
+      manifest = JSON.parse(File.read(manifest_path))
+      manifest["schema_version"].should eq(1)
+      manifest["converter_version"].to_s.should start_with("tartan ")
+      manifest["canonical_digest"].as_s.size.should eq(64)
+      manifest["sources"].as_a.size.should eq(1)
+      manifest["sources"][0]["path"].should eq(path)
+      manifest["sources"][0]["kind"].should eq("rbs")
+      manifest["sources"][0]["sha256"].as_s.size.should eq(64)
+      loaded = Tartan::Contracts::Declarations.from_json(File.read(document_path))
+      loaded.size.should eq(1)
+    end
+  end
+
   it "rejects a missing path and an unknown option" do
     output = IO::Memory.new
     error = IO::Memory.new

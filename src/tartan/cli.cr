@@ -372,12 +372,14 @@ module Tartan
       reads.  Directories are walked recursively.
 
       Options:
-        -o, --output PATH   Write the document to PATH (default: stdout)
-        -h, --help          Show this help
+        -o, --output PATH     Write the document to PATH (default: stdout)
+        --manifest PATH       Write the provenance sidecar to PATH
+        -h, --help            Show this help
 
       Unsupported constructs are printed as `file:line: message` on stderr and
       omitted rather than widened to untyped, so the rest of the document stays
-      usable.
+      usable.  The manifest records each input file with its raw SHA-256, the
+      converter version, and the canonical digest of the produced document.
 
       Exit codes: 0 every signature was converted, 1 an unsupported construct
       was found, 2 execution or option error.
@@ -2214,6 +2216,7 @@ module Tartan
     # Parsed options for the `declarations` command.
     class DeclarationsOptions
       property output_path : String?
+      property manifest_path : String?
       getter paths = [] of String
     end
 
@@ -2230,6 +2233,9 @@ module Tartan
       result = Contracts::Converter.convert_paths(options.paths)
       result.diagnostics.each { |diagnostic| error.puts diagnostic.to_s }
       return EXIT_ERROR unless write_declarations(result.document, options.output_path, output, error)
+      if path = options.manifest_path
+        return EXIT_ERROR unless write_declarations(result.manifest, path, output, error)
+      end
       result.success? ? EXIT_OK : EXIT_REFUTED
     rescue ex : Contracts::Error | File::Error
       error.puts "tartan declarations: #{ex.message}"
@@ -2258,6 +2264,10 @@ module Tartan
       if arg.starts_with?("--output=")
         return declaration_output(arg["--output=".size..], arg, options, error, 1)
       end
+      return declaration_manifest(args[index + 1]?, arg, options, error, 2) if arg == "--manifest"
+      if arg.starts_with?("--manifest=")
+        return declaration_manifest(arg["--manifest=".size..], arg, options, error, 1)
+      end
       return unknown_declaration_option(arg, error) if arg.starts_with?("-")
       options.paths << arg
       1
@@ -2275,6 +2285,21 @@ module Tartan
         return
       end
       options.output_path = value
+      step
+    end
+
+    private def self.declaration_manifest(
+      value : String?,
+      arg : String,
+      options : DeclarationsOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan declarations: #{arg} requires a value"
+        return
+      end
+      options.manifest_path = value
       step
     end
 

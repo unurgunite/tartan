@@ -1363,6 +1363,12 @@ module Tartan
               record_assumption("contract", "#{receiver}##{name}/#{arity}") if record
               return resolve_self(entry.return_type)
             end
+            if type.is_a?(IR::Type::Nominal)
+              if signature = @declarations.try(&.lookup(receiver, name, false))
+                record_assumption("declaration", "#{signature.symbol}/#{arity}") if record
+                return resolve_self(signature.return_type)
+              end
+            end
           end
           container_return(type, name, arity)
         end
