@@ -17,6 +17,8 @@ This release puts the helper scripts, workflows and their pinned linters under t
 - `./scripts/lint_helpers.sh` runs shellcheck, actionlint and RuboCop over the helper shell scripts, GitHub workflows and helper Ruby scripts with versions pinned in `.helper-tool-versions` and `Gemfile`; `./scripts/install_helper_tools.sh` installs those tools and runs Bundler, `--self-test` proves each linter catches a bad file, and the Helper lint CI job runs both.
 - The repository pins Ruby 4.0.10 in `.ruby-version` and lists `rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions` in `Gemfile`.
 
+- Premises are bound to the source body they came from: `tartan premise-digests` prints active Ruby definitions with a Prism tree digest that ignores comments, whitespace and locations, and `scripts/check_premise_digests.rb` keeps `scripts/premise_digests.json` for every contract entry plus external declarations with conformance evidence, invalidating a premise when its body or signature changes.
+
 ### Changed
 
 - The shell and Ruby helpers were cleaned up for shellcheck and RuboCop, including quoting fixes in `benchmark.sh`, `c_tooling.sh` and the round-trip driver.

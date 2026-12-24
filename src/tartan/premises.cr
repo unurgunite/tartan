@@ -1,6 +1,7 @@
 require "json"
 
 require "./ir"
+require "./premise_digest"
 
 module Tartan
   # Open premises checked against the values a program actually has.
@@ -86,8 +87,15 @@ module Tartan
       getter outcome : Outcome
       # The class the value actually had, or the error it raised.
       getter actual : String
+      # The active Ruby definition behind the premise, when it has one.
+      getter provenance : PremiseDigest::Definition?
 
-      def initialize(@premise : Premise, @outcome : Outcome, @actual : String = "")
+      def initialize(
+        @premise : Premise,
+        @outcome : Outcome,
+        @actual : String = "",
+        @provenance : PremiseDigest::Definition? = nil,
+      )
       end
 
       def to_json(json : JSON::Builder) : Nil
@@ -97,6 +105,9 @@ module Tartan
           json.field "type", premise.type_name
           json.field "state", outcome.to_token
           json.field "actual", actual
+          if definition = provenance
+            json.field "provenance", definition
+          end
         end
       end
     end
@@ -258,21 +269,35 @@ module Tartan
         File.tempfile("tartan-premises", ".rb") do |file|
           file.print(script)
           file.flush
-          return run(file.path, premises, ruby, timeout)
+          return run(file.path, source, premises, ruby, timeout)
         end
         raise IO::Error.new("could not write a temporary Ruby program")
       end
 
-      private def run(script : String, premises : Array(Premise), ruby : String, timeout : Time::Span?) : Report
+      private def premise_digest(source : String) : Array(PremiseDigest::Definition)
+        return [] of PremiseDigest::Definition unless File.file?(source)
+
+        PremiseDigest.definitions(File.read(source), source)
+      rescue
+        [] of PremiseDigest::Definition
+      end
+
+      private def run(script : String, source : String, premises : Array(Premise), ruby : String, timeout : Time::Span?) : Report
         stdout_path = File.tempname("tartan-premises-out")
         stderr_path = File.tempname("tartan-premises-err")
         status = capture(ruby, script, stdout_path, stderr_path, timeout)
         output = take(stdout_path)
         error = take(stderr_path)
         found = parse(output)
+        definitions = premise_digest(source)
         checks = premises.map do |premise|
           result = found[premise.qualified]?
-          result ? Check.new(premise, result[0], result[1]) : Check.new(premise, Outcome::Untyped)
+          provenance = definitions.find { |definition| definition.symbol == premise.symbol }
+          if result
+            Check.new(premise, result[0], result[1], provenance)
+          else
+            Check.new(premise, Outcome::Untyped, provenance: provenance)
+          end
         end
         Report.new(checks, output, error, exit_code(status))
       end

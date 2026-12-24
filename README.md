@@ -969,6 +969,7 @@ ruby scripts/check_contracts.rb
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
 ruby scripts/check_self_coverage.rb
+ruby scripts/check_premise_digests.rb --check
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
@@ -1000,6 +1001,14 @@ harness catches a deliberately wrong contract.
 proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
 source is the largest Crystal program the frontend meets, and every release that reads more of it raises the floor with
 `--write-baseline`. It is a floor rather than a target: a release does not have to move it.
+
+`ruby scripts/check_premise_digests.rb --check` verifies that every contract premise in `scripts/premise_digests.json`
+still points at an unchanged source definition. `tartan premise-digests PATH...` prints the active Ruby definition
+(last definition in load order) and a Prism tree digest that ignores comments, whitespace and locations; a body change
+invalidates the premise while formatting does not. The ledger also records conformance evidence per premise, and a gem
+version without matching evidence is not treated as proof. `--declarations PATH` binds external declarations
+signatures to their Ruby bodies, `--save` refreshes the ledger and prints the commit command, and `--self-test` covers
+reopened definitions, formatting-only edits, body edits and signature changes.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict

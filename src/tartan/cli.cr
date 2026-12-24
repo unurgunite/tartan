@@ -1,6 +1,7 @@
 require "./ir"
 require "./contracts"
 require "./premises"
+require "./premise_digest"
 require "./diagnostics"
 require "./coverage"
 require "./corpus"
@@ -32,6 +33,7 @@ module Tartan
         corpus   Prove the soundness corpus and compare with expectations
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
+        premise-digests List active Ruby definitions and their Prism digests
         lean     Emit a Lean module from method JSON
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
@@ -279,6 +281,28 @@ module Tartan
       2 execution limit.
       TEXT
 
+    # Parsed options for the `premise-digests` command.
+    class PremiseDigestsOptions
+      property format : String = "text"
+      property inputs = [] of String
+    end
+
+    PREMISE_DIGESTS_USAGE = <<-TEXT
+      Usage: tartan premise-digests PATH... [options]
+
+      Print the active Ruby method definitions found in PATH and a digest of
+      each definition's Prism tree.  Locations, comments, whitespace and node
+      ids do not contribute to the digest, so only a body change invalidates a
+      premise bound to it.  When a method is defined more than once, the last
+      definition in load order is active.
+
+      Options:
+        --format FORMAT  text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 every file parsed, 2 parse or option error.
+      TEXT
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -399,7 +423,7 @@ module Tartan
       when "verify"       then verify(argv[1..], output, error, input)
       when "ir"           then ir(argv[1..], output, error, input)
       when "coverage"     then coverage(argv[1..], output, error, input)
-      when "corpus", "cert", "premises"
+      when "corpus", "cert", "premises", "premise-digests"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
       when "cache"  then cache(argv[1..], output, error)
@@ -415,9 +439,10 @@ module Tartan
       input : IO,
     ) : Int32
       case command
-      when "corpus" then corpus(args, output, error)
-      when "cert"   then cert(args, output, error, input)
-      else               premises(args, output, error)
+      when "corpus"          then corpus(args, output, error)
+      when "cert"            then cert(args, output, error, input)
+      when "premise-digests" then premise_digests(args, output, error)
+      else                        premises(args, output, error)
       end
     end
 
@@ -842,6 +867,96 @@ module Tartan
       EXIT_ERROR
     end
 
+    private def self.premise_digests(args : Array(String), output : IO, error : IO) : Int32
+      options = PremiseDigestsOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        case arg
+        when "--help", "-h"
+          output.print PREMISE_DIGESTS_USAGE
+          return EXIT_OK
+        when "--format"
+          index += 1
+          return premise_digests_error(error, "--format requires a value") if index >= args.size
+          options.format = args[index]
+        else
+          return premise_digests_error(error, "unknown option #{arg}") if arg.starts_with?('-')
+          options.inputs << arg
+        end
+        index += 1
+      end
+      run_premise_digests(options, output, error)
+    end
+
+    private def self.run_premise_digests(options : PremiseDigestsOptions, output : IO, error : IO) : Int32
+      return premise_digests_error(error, "missing input path") if options.inputs.empty?
+      format = options.format
+      return premise_digests_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+
+      files = premise_digest_files(options.inputs)
+      return premise_digests_error(error, "no Ruby files found") if files.empty?
+
+      definitions = premise_digest_definitions(files, error)
+      return EXIT_ERROR unless definitions
+      print_premise_digests(definitions, format, output)
+      EXIT_OK
+    rescue ex
+      premise_digests_error(error, frontend_failure(ex))
+    end
+
+    private def self.premise_digest_definitions(files : Array(String), error : IO) : Array(PremiseDigest::Definition)?
+      sources = files.map { |file| {file, File.read(file)} }
+      sources.each do |file, source|
+        message = PremiseDigest.parse_error(source)
+        next unless message
+
+        premise_digests_error(error, "#{file}: #{message}")
+        return
+      end
+      PremiseDigest.active_for_sources(sources)
+    end
+
+    private def self.print_premise_digests(definitions : Array(PremiseDigest::Definition), format : String, output : IO) : Nil
+      if format == "json"
+        output.puts premise_digests_json(definitions)
+      else
+        definitions.each do |definition|
+          output.puts "#{definition.symbol}\t#{definition.file}:#{definition.line}\t#{definition.digest}"
+        end
+      end
+    end
+
+    private def self.premise_digest_files(inputs : Array(String)) : Array(String)
+      files = [] of String
+      inputs.each do |input|
+        if Dir.exists?(input)
+          Dir.glob(File.join(input, "**", "*.rb")).sort.each { |file| files << file }
+        elsif File.file?(input)
+          files << input
+        else
+          raise "no such file or directory: #{input}"
+        end
+      end
+      files.uniq
+    end
+
+    private def self.premise_digests_json(definitions : Array(PremiseDigest::Definition)) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "definitions" do
+            json.array { definitions.each(&.to_json(json)) }
+          end
+        end
+      end
+    end
+
+    private def self.premise_digests_error(error : IO, message : String) : Int32
+      error.puts "tartan premise-digests: #{message}"
+      EXIT_ERROR
+    end
+
     private def self.premises(args : Array(String), output : IO, error : IO) : Int32
       options = PremisesOptions.new
       index = 0
@@ -968,6 +1083,9 @@ module Tartan
           io << check.premise.type_name.ljust(26) << ' '
           io << check.outcome.to_token
           io << " (#{check.actual})" unless check.actual.empty?
+          if provenance = check.provenance
+            io << " [#{provenance.file}:#{provenance.line} digest=#{provenance.digest}]"
+          end
           io << '\n'
         end
         counts = report.checks.map(&.outcome.to_token).tally
