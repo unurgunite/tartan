@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "cruby": {
+      "files": 120,
+      "agreement": 15,
+      "disagreement": 0,
+      "unsupported": 188
+    },
+    "rbs": {
+      "gems": 5,
+      "files": 9,
+      "converted": 381,
+      "diagnosed": 61,
+      "failed": 0
+    }
+  }
+}
