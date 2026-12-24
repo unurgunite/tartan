@@ -971,6 +971,7 @@ ruby scripts/check_contracts.rb
 ./scripts/check_generated.sh
 ruby scripts/check_self_coverage.rb
 ruby scripts/check_premise_digests.rb --check
+ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
@@ -1010,6 +1011,10 @@ invalidates the premise while formatting does not. The ledger also records confo
 version without matching evidence is not treated as proof. `--declarations PATH` binds external declarations
 signatures to their Ruby bodies, `--save` refreshes the ledger and prints the commit command, and `--self-test` covers
 reopened definitions, formatting-only edits, body edits and signature changes.
+
+`ruby scripts/check_script_coverage.rb` runs each helper Ruby script's `--self-test` under the built-in `Coverage`
+module and ratchets line and branch counts against `scripts/script_coverage.json`; a new script without a self-test must
+be added to the exclusion map with a reason, and `--save` refreshes the baseline after the numbers rise.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict
