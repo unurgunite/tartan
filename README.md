@@ -977,6 +977,8 @@ ruby scripts/check_agrees_source.rb --self-test
 ruby scripts/check_workflows.rb
 ./scripts/install_lean.sh
 ./scripts/check_lean_tests.sh --self-test
+./scripts/install_helper_tools.sh
+./scripts/lint_helpers.sh --self-test
 cd lean && lake build && lake lint
 ```
 
@@ -987,6 +989,8 @@ signature files into declarations documents and fails when conversion drops or a
 refreshes `scripts/rbs_corpus.txt`.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
+
+The repository pins Ruby in `.ruby-version` and its development gems in `Gemfile` (`rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions`). `./scripts/install_helper_tools.sh` installs the shellcheck and actionlint versions pinned in `.helper-tool-versions` and runs Bundler for the Gemfile gems, and `./scripts/lint_helpers.sh` runs shellcheck, actionlint and `bundle exec rubocop` over `scripts/`, `.github/workflows/` and the helper Ruby scripts; `--self-test` confirms each linter catches a deliberately bad file.
 
 `ruby scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
 input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the

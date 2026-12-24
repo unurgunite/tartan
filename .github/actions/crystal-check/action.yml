@@ -61,7 +61,7 @@ runs:
     - name: Set up Ruby with the pinned prism
       uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
       with:
-        ruby-version: '3.4'
+        ruby-version: '4.0'
 
     - name: Install the pinned prism gem
       shell: bash
