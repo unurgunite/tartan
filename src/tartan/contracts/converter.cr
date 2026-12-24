@@ -29,6 +29,7 @@ module Tartan
         getter signatures : Array(Declarations::Signature)
         getter diagnostics : Array(Diagnostic)
         getter sources : Array(SourceFile)
+        getter external : Declarations::External?
 
         def initialize(
           @source : String,
@@ -36,6 +37,7 @@ module Tartan
           @signatures : Array(Declarations::Signature),
           @diagnostics : Array(Diagnostic),
           @sources : Array(SourceFile) = [] of SourceFile,
+          @external : Declarations::External? = nil,
         )
         end
 
@@ -79,6 +81,11 @@ module Tartan
               json.field "schema_version", Declarations::SCHEMA_VERSION
               json.field "source", @source
               json.field "source_version", @source_version
+              if external = @external
+                json.field "external" do
+                  external.to_json(json)
+                end
+              end
               json.field "methods" do
                 json.array do
                   @signatures.each { |signature| write_signature(json, signature) }
@@ -119,7 +126,10 @@ module Tartan
         end
       end
 
-      def convert_paths(paths : Array(String)) : Result
+      def convert_paths(paths : Array(String), gem : String? = nil, gem_version : String? = nil) : Result
+        if gem.nil? != gem_version.nil?
+          raise Contracts::Error.new("--gem and --gem-version must be supplied together")
+        end
         files = collect_files(paths)
         merged = Merged.new
         files.each do |path|
@@ -127,7 +137,20 @@ module Tartan
           result = convert_source(source, path)
           merged.add(path, result)
         end
-        Result.new(source_name(merged.kinds), source_version, merged.signatures, merged.diagnostics, merged.sources)
+        external = gem && gem_version ? external_provenance(gem, gem_version, merged.sources, merged.signatures) : nil
+        Result.new(source_name(merged.kinds), source_version, merged.signatures, merged.diagnostics, merged.sources, external)
+      end
+
+      private def external_provenance(
+        gem : String,
+        version : String,
+        sources : Array(SourceFile),
+        signatures : Array(Declarations::Signature),
+      ) : Declarations::External
+        raise Contracts::Error.new("--gem must not be empty") if gem.empty?
+        raise Contracts::Error.new("--gem-version must not be empty") if version.empty?
+        files = sources.map { |source| Declarations::SourceFile.new(source.path, source.sha256) }
+        Declarations::External.new(gem, version, files, Declarations.digest_for(signatures))
       end
 
       # Cross-file merge state: reopened owners contribute once, identical

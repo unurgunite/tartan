@@ -214,7 +214,12 @@ module Tartan
     end
 
     private def assumption(item : JSON::Any) : Diagnostics::Assumption
-      Diagnostics::Assumption.new(item["source"].as_s, item["reference"].as_s)
+      Diagnostics::Assumption.new(
+        item["source"].as_s, item["reference"].as_s,
+        item["gem"]?.try(&.as_s?), item["version"]?.try(&.as_s?),
+        item["file"]?.try(&.as_s?), item["digest"]?.try(&.as_s?),
+        item["status"]?.try(&.as_s?),
+      )
     end
 
     private def diagnostic(item : JSON::Any) : Diagnostics::Diagnostic

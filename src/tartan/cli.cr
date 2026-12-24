@@ -66,6 +66,7 @@ module Tartan
         --format FORMAT        text, json or sarif (default: text)
         --strict               Exit 3 when premises are left undischarged
         --deny-assumptions     Same as --strict
+        --trust-gem-rbs        Mark external gem RBS signatures as verified
         --max-hypotheses N     Exit 3 when more than N premises stay open
         --declarations PATH    Read declared signatures from PATH, `-` for stdin
         -h, --help             Show this help
@@ -101,6 +102,7 @@ module Tartan
       property input : String?
       property format : String = "text"
       property? strict = false
+      property? trust_gem_rbs = false
       property max_hypotheses : Int32?
       property declarations : String?
     end
@@ -376,9 +378,11 @@ module Tartan
       reads.  Directories are walked recursively.
 
       Options:
-        -o, --output PATH     Write the document to PATH (default: stdout)
-        --manifest PATH       Write the provenance sidecar to PATH
-        -h, --help            Show this help
+        -o, --output PATH        Write the document to PATH (default: stdout)
+        --manifest PATH          Write the provenance sidecar to PATH
+        --gem NAME               Mark the document as a gem's external signatures
+        --gem-version VERSION    Gem version paired with --gem
+        -h, --help               Show this help
 
       Unsupported constructs are printed as `file:line: message` on stderr and
       omitted rather than widened to untyped, so the rest of the document stays
@@ -623,11 +627,15 @@ module Tartan
     # Declared signatures are optional: without them a language with no
     # annotations has nothing to prove against and every goal is inferred from
     # the body.
-    private def self.declarations(path : String?, input : IO = STDIN) : Contracts::Declarations::Set?
+    private def self.declarations(
+      path : String?,
+      input : IO = STDIN,
+      trust_gem_rbs : Bool = false,
+    ) : Contracts::Declarations::Set?
       return unless path
       # `-` reads the document from stdin, so a producer can pipe it in.
-      return Contracts::Declarations.from_json(input.gets_to_end) if path == "-"
-      Contracts::Declarations.load(path)
+      set = path == "-" ? Contracts::Declarations.from_json(input.gets_to_end) : Contracts::Declarations.load(path)
+      Contracts::GemRbs.apply(set, trust_gem_rbs)
     end
 
     # `-` is stdin, so a document can be piped instead of written to a file.
@@ -1398,6 +1406,8 @@ module Tartan
         return EXIT_OK
       when "--strict", "--deny-assumptions"
         options.strict = true
+      when "--trust-gem-rbs"
+        options.trust_gem_rbs = true
       when "--format", "--max-hypotheses", "--declarations"
         return parse_verify_value_option(arg, value, options, error)
       else
@@ -1467,7 +1477,11 @@ module Tartan
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
-      outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
+      outcome = Verify.file(
+        path,
+        declarations(options.declarations, input_io, options.trust_gem_rbs?),
+        lake: Process.find_executable("lake"),
+      )
       report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, path, error)
       report_warnings(outcome.warnings, error)
       # A source run answers to the same strict policy as an IR payload, which
@@ -2278,6 +2292,8 @@ module Tartan
     class DeclarationsOptions
       property output_path : String?
       property manifest_path : String?
+      property gem : String?
+      property gem_version : String?
       getter paths = [] of String
     end
 
@@ -2291,16 +2307,25 @@ module Tartan
         error.puts "tartan declarations: expected at least one .rbs, .rbi or directory path"
         return EXIT_ERROR
       end
-      result = Contracts::Converter.convert_paths(options.paths)
+      result = Contracts::Converter.convert_paths(options.paths, options.gem, options.gem_version)
       result.diagnostics.each { |diagnostic| error.puts diagnostic.to_s }
-      return EXIT_ERROR unless write_declarations(result.document, options.output_path, output, error)
-      if path = options.manifest_path
-        return EXIT_ERROR unless write_declarations(result.manifest, path, output, error)
-      end
+      return EXIT_ERROR unless write_declarations_outputs(result, options, output, error)
       result.success? ? EXIT_OK : EXIT_REFUTED
     rescue ex : Contracts::Error | File::Error
       error.puts "tartan declarations: #{ex.message}"
       EXIT_ERROR
+    end
+
+    private def self.write_declarations_outputs(
+      result : Contracts::Converter::Result,
+      options : DeclarationsOptions,
+      output : IO,
+      error : IO,
+    ) : Bool
+      return false unless write_declarations(result.document, options.output_path, output, error)
+      path = options.manifest_path
+      return true unless path
+      write_declarations(result.manifest, path, output, error)
     end
 
     private def self.parse_declarations_args(args : Array(String), error : IO) : DeclarationsOptions?
@@ -2321,17 +2346,32 @@ module Tartan
       error : IO,
     ) : Int32?
       arg = args[index]
-      return declaration_output(args[index + 1]?, arg, options, error, 2) if arg == "-o" || arg == "--output"
-      if arg.starts_with?("--output=")
-        return declaration_output(arg["--output=".size..], arg, options, error, 1)
-      end
-      return declaration_manifest(args[index + 1]?, arg, options, error, 2) if arg == "--manifest"
-      if arg.starts_with?("--manifest=")
-        return declaration_manifest(arg["--manifest=".size..], arg, options, error, 1)
+      if step = declaration_option(arg, args[index + 1]?, options, error)
+        return step
       end
       return unknown_declaration_option(arg, error) if arg.starts_with?("-")
       options.paths << arg
       1
+    end
+
+    private def self.declaration_option(
+      arg : String,
+      next_arg : String?,
+      options : DeclarationsOptions,
+      error : IO,
+    ) : Int32?
+      return declaration_output(next_arg, arg, options, error, 2) if arg == "-o" || arg == "--output"
+      return declaration_output(arg["--output=".size..], arg, options, error, 1) if arg.starts_with?("--output=")
+      return declaration_manifest(next_arg, arg, options, error, 2) if arg == "--manifest"
+      return declaration_manifest(arg["--manifest=".size..], arg, options, error, 1) if arg.starts_with?("--manifest=")
+      if arg == "--gem" || arg == "--gem-version"
+        return declaration_gem(next_arg, arg, options, error, 2)
+      end
+      return declaration_gem(arg["--gem=".size..], "--gem", options, error, 1) if arg.starts_with?("--gem=")
+      if arg.starts_with?("--gem-version=")
+        return declaration_gem(arg["--gem-version=".size..], "--gem-version", options, error, 1)
+      end
+      nil
     end
 
     private def self.declaration_output(
@@ -2361,6 +2401,25 @@ module Tartan
         return
       end
       options.manifest_path = value
+      step
+    end
+
+    private def self.declaration_gem(
+      value : String?,
+      arg : String,
+      options : DeclarationsOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan declarations: #{arg} requires a value"
+        return
+      end
+      if arg == "--gem"
+        options.gem = value
+      else
+        options.gem_version = value
+      end
       step
     end
 

@@ -70,6 +70,10 @@ boundary for a reader of a verdict.
 - A declaration document is untrusted input, but its semantic accuracy is the caller's responsibility: TARTAN validates
   its shape and prunes signatures that do not match the source, not whether the declared types are the ones the
   program should have.
+- Gem RBS signatures are external assumptions, not axioms. Their provenance (gem, version, file, SHA-256 and canonical
+  digest) travels into reports, and trust is `assumed` until the gem/version/digest is allowlisted or `--trust-gem-rbs`
+  is passed. `scripts/check_gem_rbs.rb` checks them against a real Ruby run; rejected symbols are skipped with a warning
+  and fall back to inference, but a signature that passes a finite conformance run is still not a proof of every input.
 - `proven` describes the canonical IR under the recorded premises, not the runtime behaviour of the source file or the
   absence of bugs in it. The fidelity harness is a testing strategy rather than a verified translator, so a translation
   defect outside its expectations can still reach Lean.

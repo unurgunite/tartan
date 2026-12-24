@@ -141,6 +141,8 @@ is true by construction.
 | `return_type`    | Declared result type. This becomes the theorem goal.                                |
 | `source`         | Where the claims came from, such as `rbs` or `sorbet`.                              |
 | `source_version` | Version of the producer, so a reader can tell which claim it was.                   |
+| `external`       | Optional gem provenance: `gem`, `version`, source `files` with `sha256`, and canonical `digest`. |
+| `rejected`       | Optional list of symbols rejected by conformance; they are skipped with a warning.  |
 
 A signature is matched by owner, name and the class-method flag, so `Calc#bump` and `Calc.bump` are different
 declarations. An annotation in the source wins over an imported signature, because the source is closer to the code.
@@ -294,6 +296,35 @@ the artifact worth reading when a verdict surprises you.
 reviewed data, not a theorem. `hypothesis` marks a contract that must become a theorem premise, and `verified` marks one
 backed by a certificate. Today every entry is `axiom_tcb`, and the manifest digest is what makes that assumption
 explicit and auditable.
+
+### Gem RBS signatures and trust
+
+Signatures converted from a gem's RBS collection are external claims. Pass `--gem NAME --gem-version VERSION` to
+`tartan declarations` (for example over an unpacked gem's `sig/` directory) to record the gem name, version, each raw
+source file's SHA-256 and the canonical declarations digest in an `external` object:
+
+```bash
+tartan declarations --gem example --gem-version 1.2.3 sig/ --output example.json
+```
+
+When that document is loaded, TARTAN records every used signature as an `external_signature` assumption carrying the
+gem name, version, source file, canonical digest and trust status. Reports print `Verdict: proven assuming external
+signature.` and list the assumption with its provenance; JSON reports add `verdict_text` and the assumption fields. The
+signature is never presented as an unconditional proof.
+
+Trust is explicit. An external document is `assumed` by default. Passing `--trust-gem-rbs` to `tartan verify` marks it
+`verified`, and a document whose gem, version and digest match an entry in `contracts/gem_rbs_allowlist.json` (or the
+file named by `TARTAN_GEM_RBS_ALLOWLIST`) is also `verified`. `--strict` and `--deny-assumptions` list these assumptions
+and exit 3 while any remain open.
+
+`ruby scripts/check_gem_rbs.rb --declarations PATH -- COMMAND...` runs a Ruby command under TracePoint and compares the
+actual argument and return classes of declared gem methods with their declared types. A violation prints the concrete
+counterexample (`Integer is not String`) and exits 1; `--update-declarations` adds the failing symbols to the document's
+`rejected` list. The loader skips rejected signatures and warns that inference is being used instead, so a wrong gem
+signature falls back to the previous `Top`/hypothesis behavior without crashing. `--self-test` creates a deliberately
+wrong gem signature, catches it with the harness, rejects it, and confirms the second run is clean. Unsupported RBS
+constructs (overloads, blocks, intersections and procedures) stay diagnostics from the converter and are omitted rather
+than counted as errors. A missing signature is likewise not an error.
 
 ## Determinism
 
