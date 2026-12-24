@@ -1,0 +1,3883 @@
+{
+  "schema_version": 1,
+  "verified": 133,
+  "entries": [
+    {
+      "name": "contract:crystal:Array#empty?/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Array#empty?",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Array#empty?",
+        "owner": "Array",
+        "method": "empty?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 7,
+        "digest": "160dee2c5bd58768e6ee766f0a8da46059cda3af8b049f78bb497abaded146a2"
+      },
+      "override": null,
+      "digest": "7e05c5a1866936b8b021002668149f8767fa787d88da3aad8a825cbe2c2977b6",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "7e05c5a1866936b8b021002668149f8767fa787d88da3aad8a825cbe2c2977b6"
+      }
+    },
+    {
+      "name": "contract:crystal:Array#size/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Array#size",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Array#size",
+        "owner": "Array",
+        "method": "size",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 8,
+        "digest": "37e5457e497c262789b39f6dfe6febd0a29bcf7f9328e29fdec432d5fe05034d"
+      },
+      "override": null,
+      "digest": "9c17f7586fa5a5d6f64ca3a721a1a759e81118e6abefe96e6ffb0930708775a7",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "9c17f7586fa5a5d6f64ca3a721a1a759e81118e6abefe96e6ffb0930708775a7"
+      }
+    },
+    {
+      "name": "contract:crystal:Bool#!/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Bool#!",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Bool#!",
+        "owner": "Bool",
+        "method": "!",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 12,
+        "digest": "709d5b9a41bd19eb591cd56cde5019a201d299dec3e88f9c659b756cf8f8f39b"
+      },
+      "override": null,
+      "digest": "108f650269bec62b8085537dfbe0adc346c18469c7cef5af5ce007d86750e981",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "108f650269bec62b8085537dfbe0adc346c18469c7cef5af5ce007d86750e981"
+      }
+    },
+    {
+      "name": "contract:crystal:Bool#&/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Bool#&",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Bool#&",
+        "owner": "Bool",
+        "method": "&",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 13,
+        "digest": "730c332937b8c83dcdc6d3089d93a0403c260433183346f2b43eb7e106c5823d"
+      },
+      "override": null,
+      "digest": "b0b9dede78c941e2dd7b0240975b1c511c083004822cc663200b842502cd4210",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b0b9dede78c941e2dd7b0240975b1c511c083004822cc663200b842502cd4210"
+      }
+    },
+    {
+      "name": "contract:crystal:Bool#^/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Bool#^",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Bool#^",
+        "owner": "Bool",
+        "method": "^",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 14,
+        "digest": "99534a56e932f7626ac9dac239556201c8f1a68b1be177685172cbd03dded128"
+      },
+      "override": null,
+      "digest": "695b2a8e32e0fdf5f45d31984bbcd6782614ba2463446cbf31dd2a78ba1806be",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "695b2a8e32e0fdf5f45d31984bbcd6782614ba2463446cbf31dd2a78ba1806be"
+      }
+    },
+    {
+      "name": "contract:crystal:Bool#|/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Bool#|",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Bool#|",
+        "owner": "Bool",
+        "method": "|",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 15,
+        "digest": "5fb15c9549cfb613e1a159f7c31e2370db3c1a622c61f0abb14c8ba75c367ef4"
+      },
+      "override": null,
+      "digest": "35537b14ae3c166c69c9acc47b451ee00890b35ad95966ac37170345bc341ba2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "35537b14ae3c166c69c9acc47b451ee00890b35ad95966ac37170345bc341ba2"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#!=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#!=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#!=",
+        "owner": "Float",
+        "method": "!=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 19,
+        "digest": "22b3bd604b32a1c0c12ad9a2d4abce5bdfb93e800d08b1a875e0ab1ab20c4805"
+      },
+      "override": null,
+      "digest": "b4aa9881420082730767d0a75cf5ea83f2c4cd2afee53ee6b190ecebaaf70376",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b4aa9881420082730767d0a75cf5ea83f2c4cd2afee53ee6b190ecebaaf70376"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#%/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#%",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#%",
+        "owner": "Float",
+        "method": "%",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 20,
+        "digest": "22251d14a022bd1bdb2e752d840992744228f48b6b506914cef6f650eefb2152"
+      },
+      "override": null,
+      "digest": "6dad4c6566f41a5ca71d6fac32b655501d05221a9f361fcaa1434e7d9e4114c4",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6dad4c6566f41a5ca71d6fac32b655501d05221a9f361fcaa1434e7d9e4114c4"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#**/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#**",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#**",
+        "owner": "Float",
+        "method": "**",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 22,
+        "digest": "d6285a4ebff407ec6f38fadbf20a7b43353dd0fca6192cbc2cbf5cbe82d214c0"
+      },
+      "override": null,
+      "digest": "c3691d79c6f72638bf4620a4779a01d05ccaa63a814d7e257ef62be669896750",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "c3691d79c6f72638bf4620a4779a01d05ccaa63a814d7e257ef62be669896750"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#*/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#*",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#*",
+        "owner": "Float",
+        "method": "*",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 21,
+        "digest": "08f1718343e37c2452ec0115582c92722c731300c014873ec55506261c2abc13"
+      },
+      "override": null,
+      "digest": "7467c03649c40bc39e0bcb34d469a28c9f0926ceb9be20cfc02c0a14cad86800",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "7467c03649c40bc39e0bcb34d469a28c9f0926ceb9be20cfc02c0a14cad86800"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#+/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#+",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#+",
+        "owner": "Float",
+        "method": "+",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 23,
+        "digest": "d3a33423e26d465d72f4536298f0ddac2802f529129adfbea8ad6a94001d6f2e"
+      },
+      "override": null,
+      "digest": "2e0919ea1c846def488ab5ed80383f4771c8ddb51cef1a55dfa415e9d16d8ba4",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "2e0919ea1c846def488ab5ed80383f4771c8ddb51cef1a55dfa415e9d16d8ba4"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#-/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#-",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#-",
+        "owner": "Float",
+        "method": "-",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 24,
+        "digest": "5ae55477004e50c2509dd93d390d731a014aee407f9a6369a03bef9548089114"
+      },
+      "override": null,
+      "digest": "1f17845787c9dc67f459d827fc99c2e37995f38abb7b803b47f32192a924dd18",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "1f17845787c9dc67f459d827fc99c2e37995f38abb7b803b47f32192a924dd18"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#///1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#//",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#//",
+        "owner": "Float",
+        "method": "//",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 26,
+        "digest": "cde8235fd5d5f8ab6a4cee0d2d3d42d3b97d8a96cc4914cfd9b3c0cc45721f54"
+      },
+      "override": null,
+      "digest": "8f3f5955d5bf962ed381146d0e3e649ecd5b1a2ab51f3a90ff56e175b76620fd",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "8f3f5955d5bf962ed381146d0e3e649ecd5b1a2ab51f3a90ff56e175b76620fd"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#//1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#/",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#/",
+        "owner": "Float",
+        "method": "/",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 25,
+        "digest": "da213f780f37cd329217f3d9282cc8f27d8929014fc294fa6e7f8c97d4a10824"
+      },
+      "override": null,
+      "digest": "02134a43b85e648c316dc32f7583d735c84943b5329d33927d1824d43b9fe62c",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "02134a43b85e648c316dc32f7583d735c84943b5329d33927d1824d43b9fe62c"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#</1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#<",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#<",
+        "owner": "Float",
+        "method": "<",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 27,
+        "digest": "d40f90ca894424ff95c55cb96c3eac6a3c77e84eb89776643a30d54cb5df274f"
+      },
+      "override": null,
+      "digest": "be05d6f1a68fabd79c9864d9456a5fd441ffab806049d725d0d2bbb702d0188b",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "be05d6f1a68fabd79c9864d9456a5fd441ffab806049d725d0d2bbb702d0188b"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#<=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#<=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#<=",
+        "owner": "Float",
+        "method": "<=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 28,
+        "digest": "237fb23c38eb8fdbeef6907a8a5f8f68aa32befd5505f5c6d6892480ef0b4d01"
+      },
+      "override": null,
+      "digest": "fcc9ce496779f33866a3546a7578f7db9a1dca4902ee4f942b4c8649f687da7a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "fcc9ce496779f33866a3546a7578f7db9a1dca4902ee4f942b4c8649f687da7a"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#==/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#==",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#==",
+        "owner": "Float",
+        "method": "==",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 29,
+        "digest": "8c90dca433bc7ca46076d00f9a1535353409f916942acc296fa1ca27adc71426"
+      },
+      "override": null,
+      "digest": "f7d34641e5c373805bb3d8fa7e8926acf7f71f5e6183670df299a3fbec78a520",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f7d34641e5c373805bb3d8fa7e8926acf7f71f5e6183670df299a3fbec78a520"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#>/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#>",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#>",
+        "owner": "Float",
+        "method": ">",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 30,
+        "digest": "2e063f4f1be6673b482fea5845adc452b96d6c07a31f6d7811a6b72d5f821f3a"
+      },
+      "override": null,
+      "digest": "6b63e51696d90de337fb0363e11fcfb6fb077f3f251ccccfadb66adf52d0f460",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6b63e51696d90de337fb0363e11fcfb6fb077f3f251ccccfadb66adf52d0f460"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#>=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#>=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#>=",
+        "owner": "Float",
+        "method": ">=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 31,
+        "digest": "77954ba2e0391b96438841d41873ebfc17c45941dbaa90ec2004ca1285d9d684"
+      },
+      "override": null,
+      "digest": "b56e95f1d1dc103d81e5139e34d1f2c137409f1c2cc0d829fc0270481f0ed1b5",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b56e95f1d1dc103d81e5139e34d1f2c137409f1c2cc0d829fc0270481f0ed1b5"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#abs/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#abs",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#abs",
+        "owner": "Float",
+        "method": "abs",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 32,
+        "digest": "e92490e847f7652394f15c1f9c98a0de5f7d9c3ae59599d0eee5b666c1d04c3b"
+      },
+      "override": null,
+      "digest": "e2a87cbedabbc71fe490da4ea7132c5ac5d6ee4135a74831316eaed75370b30b",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e2a87cbedabbc71fe490da4ea7132c5ac5d6ee4135a74831316eaed75370b30b"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#ceil/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#ceil",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#ceil",
+        "owner": "Float",
+        "method": "ceil",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 33,
+        "digest": "b2785524d7533a92ee9323d913bfa7b7b8653c79ca1dcddd85ad34f453ad3da3"
+      },
+      "override": null,
+      "digest": "a2b623f91dccb22bfbe283bddfc15321e8b24cecc61991995f2c8fe048d46be5",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "a2b623f91dccb22bfbe283bddfc15321e8b24cecc61991995f2c8fe048d46be5"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#floor/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#floor",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#floor",
+        "owner": "Float",
+        "method": "floor",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 34,
+        "digest": "2280c306537cddeccf397bbd668ea0bcaf665ab20f20234d7e1bce66ead42b5a"
+      },
+      "override": null,
+      "digest": "10ab217156be085cf564bb2a98006f3b7a3355fb9183eb2c2a166a9f48b0829f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "10ab217156be085cf564bb2a98006f3b7a3355fb9183eb2c2a166a9f48b0829f"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#to_i/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#to_i",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#to_i",
+        "owner": "Float",
+        "method": "to_i",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 35,
+        "digest": "e308507c3d3a227837f332a84a2386e6471b59a8298bd554783c2e9f2d07dd52"
+      },
+      "override": null,
+      "digest": "a3dec70058f6645e8b66e113028d41476faf9c67ffeefe61d9d451e2648c0401",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "a3dec70058f6645e8b66e113028d41476faf9c67ffeefe61d9d451e2648c0401"
+      }
+    },
+    {
+      "name": "contract:crystal:Float#to_s/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Float#to_s",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Float#to_s",
+        "owner": "Float",
+        "method": "to_s",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 36,
+        "digest": "b498f9d0e9d4611b19485be9b49f9dbe1f0e628689d0520e1486ad63c3434927"
+      },
+      "override": null,
+      "digest": "e829c3e01b6085e6c4be67f32418666cc01b6358618f75fb95039a277ba2afc9",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e829c3e01b6085e6c4be67f32418666cc01b6358618f75fb95039a277ba2afc9"
+      }
+    },
+    {
+      "name": "contract:crystal:Hash#empty?/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Hash#empty?",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Hash#empty?",
+        "owner": "Hash",
+        "method": "empty?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 40,
+        "digest": "160dee2c5bd58768e6ee766f0a8da46059cda3af8b049f78bb497abaded146a2"
+      },
+      "override": null,
+      "digest": "f870c46ce81166a10bffc001aedcd60a3982722c120fc27885e1ce5d9c5add34",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f870c46ce81166a10bffc001aedcd60a3982722c120fc27885e1ce5d9c5add34"
+      }
+    },
+    {
+      "name": "contract:crystal:Hash#has_key?/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Hash#has_key?",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Hash#has_key?",
+        "owner": "Hash",
+        "method": "has_key?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 41,
+        "digest": "3836c420f7285b207c09d2d8d9720796aacd6983d7a882fd02da6aeb2db4336f"
+      },
+      "override": null,
+      "digest": "89b53c5f8745469fb1f6f1bff22f2ad41b71a3dd6bb8e3b2d999df66494f44d0",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "89b53c5f8745469fb1f6f1bff22f2ad41b71a3dd6bb8e3b2d999df66494f44d0"
+      }
+    },
+    {
+      "name": "contract:crystal:Hash#size/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Hash#size",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Hash#size",
+        "owner": "Hash",
+        "method": "size",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 42,
+        "digest": "37e5457e497c262789b39f6dfe6febd0a29bcf7f9328e29fdec432d5fe05034d"
+      },
+      "override": null,
+      "digest": "844fbe98ba1c158aad873c97e38012f9366fc538af530c0c1a3972f5facab335",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "844fbe98ba1c158aad873c97e38012f9366fc538af530c0c1a3972f5facab335"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#!=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#!=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#!=",
+        "owner": "Int",
+        "method": "!=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 46,
+        "digest": "8f9c12c097c2528c4ec6005cb32051d30b425f772ee73718e787341a3df0ad39"
+      },
+      "override": null,
+      "digest": "6329a8825da13c1495b9ab1229c025dadbc67dd2a8b4dba2ec52db7133cbf5c2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6329a8825da13c1495b9ab1229c025dadbc67dd2a8b4dba2ec52db7133cbf5c2"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#%/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#%",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#%",
+        "owner": "Int",
+        "method": "%",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 47,
+        "digest": "aeb7aa79c16970a6e9b32edb3685809ea47143a5e6662c3dc0e2fbfa7be12467"
+      },
+      "override": null,
+      "digest": "0ab3c3cf1e80df8a2967398114cbed98d6b78f6530ef342e7233ccf578d2917a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "0ab3c3cf1e80df8a2967398114cbed98d6b78f6530ef342e7233ccf578d2917a"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#**/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#**",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#**",
+        "owner": "Int",
+        "method": "**",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 49,
+        "digest": "62aea758b6bc5b5e4ba614ebf12318e7381b3e15cdbc9c51839ca851daebb283"
+      },
+      "override": null,
+      "digest": "8f0dbdb82d00b39500fbf6106c19ab04f3829aa4f88c280a2b8f091532aaa7c7",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "8f0dbdb82d00b39500fbf6106c19ab04f3829aa4f88c280a2b8f091532aaa7c7"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#*/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#*",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#*",
+        "owner": "Int",
+        "method": "*",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 48,
+        "digest": "7ecc070c6e6c3831ab00ca92a869247492943cb19a1b9f5dfa65823ddd5aedc4"
+      },
+      "override": null,
+      "digest": "b567bb2b1d6a3ee56eda7b80444092ddd1fef786a624a5e279779927405e5348",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b567bb2b1d6a3ee56eda7b80444092ddd1fef786a624a5e279779927405e5348"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#+/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#+",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#+",
+        "owner": "Int",
+        "method": "+",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 50,
+        "digest": "eddf5e7d0c45a6c4077f736f2f0fb2a14290f0ec9e8f3b5e8574205b6e5dd179"
+      },
+      "override": null,
+      "digest": "3a8051033bcb3922bdfa2eea3218eb73abeb504cf8d793fc65aa88e9b65cad9c",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3a8051033bcb3922bdfa2eea3218eb73abeb504cf8d793fc65aa88e9b65cad9c"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#-/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#-",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#-",
+        "owner": "Int",
+        "method": "-",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 51,
+        "digest": "039dc56b280a08ac654fb771c26e2ffac4918e36c4dd43b9d0fc446dfd2b3bf5"
+      },
+      "override": null,
+      "digest": "3e6fa9988ff345ff53d140f1f6766817ebfc7817b8fa8e2997f6a9930d983a8f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3e6fa9988ff345ff53d140f1f6766817ebfc7817b8fa8e2997f6a9930d983a8f"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#///1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#//",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#//",
+        "owner": "Int",
+        "method": "//",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 53,
+        "digest": "183da648368ed253f0827dc8883ef90a554c09701d96bb6751f3b8b36ff8a38f"
+      },
+      "override": null,
+      "digest": "98520e0efa45995e08e0e72cea031e43c91b78f46fbd8d21ef7ce53db4951fd2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "98520e0efa45995e08e0e72cea031e43c91b78f46fbd8d21ef7ce53db4951fd2"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#//1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#/",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#/",
+        "owner": "Int",
+        "method": "/",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 52,
+        "digest": "780495939d6acd8b0772b213d0d5103f5a389cd721045354b18f1945dc489564"
+      },
+      "override": null,
+      "digest": "57e20730c98ca7851a7cf80fceffa18fa955d7518f928213a5d216f5e0a586f5",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "57e20730c98ca7851a7cf80fceffa18fa955d7518f928213a5d216f5e0a586f5"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#</1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#<",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#<",
+        "owner": "Int",
+        "method": "<",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 54,
+        "digest": "3f17069fda906d0beeaca6bbad1901935fd58dfa30a66704d8c564b6bc4723e7"
+      },
+      "override": null,
+      "digest": "f394ae158b81ad51617b5c699bc2692f5667a39405bfdbc137a9913693b1ba68",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f394ae158b81ad51617b5c699bc2692f5667a39405bfdbc137a9913693b1ba68"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#<=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#<=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#<=",
+        "owner": "Int",
+        "method": "<=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 55,
+        "digest": "229da452716776ff3b5b2eb9f7a0f19bfc591b885f0d66ec13ff6f3fd0a22107"
+      },
+      "override": null,
+      "digest": "85f4a44c354bd9e575ab5adefdfa4f32ba5dfbdb1e4238a85da5d83602716257",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "85f4a44c354bd9e575ab5adefdfa4f32ba5dfbdb1e4238a85da5d83602716257"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#==/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#==",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#==",
+        "owner": "Int",
+        "method": "==",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 56,
+        "digest": "0f1514953129275aae6aecdf6228d6b4596c2cae933b7ec92e31ca1129fe36bf"
+      },
+      "override": null,
+      "digest": "41182aaf7d2884aa8a7c2028f7c160b888975a5eb20c0abaae8109b0b0321464",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "41182aaf7d2884aa8a7c2028f7c160b888975a5eb20c0abaae8109b0b0321464"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#>/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#>",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#>",
+        "owner": "Int",
+        "method": ">",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 57,
+        "digest": "35c06a6e213f8ba48fe9078e26b315d124b8261e6bd35180da6ec4b895eec37e"
+      },
+      "override": null,
+      "digest": "b2309048b3f8d61568f831077d458b5995e17cf8cc36d1cade89c95676b0f128",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b2309048b3f8d61568f831077d458b5995e17cf8cc36d1cade89c95676b0f128"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#>=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#>=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#>=",
+        "owner": "Int",
+        "method": ">=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 58,
+        "digest": "17e5c51ca47dbdf0e5a1132a549c52f05d764b16705989fa559ab70380c2a675"
+      },
+      "override": null,
+      "digest": "220e812e6341afe2fd25ae262a39b0be492f249365124b05e0a8ed16fd79f659",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "220e812e6341afe2fd25ae262a39b0be492f249365124b05e0a8ed16fd79f659"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#abs/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#abs",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#abs",
+        "owner": "Int",
+        "method": "abs",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 59,
+        "digest": "5c2bf56ea355cf5cfe14c3b54b99e18870a2ecc68d56d6e1d2b336af8ef8a964"
+      },
+      "override": null,
+      "digest": "475b7ff1a4e1408ef73d58b905dfc1862e9a064a538ab478dc55d826bbdeae71",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "475b7ff1a4e1408ef73d58b905dfc1862e9a064a538ab478dc55d826bbdeae71"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#even?/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#even?",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#even?",
+        "owner": "Int",
+        "method": "even?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 60,
+        "digest": "2fe2cffd37aa798901ec32a81ddf6847729964373860b25fa2489eeb239b952e"
+      },
+      "override": null,
+      "digest": "6a0823e4e870b8f4cb14c464c0be1d93bcc411027b1c05d96ea77ab65488f464",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6a0823e4e870b8f4cb14c464c0be1d93bcc411027b1c05d96ea77ab65488f464"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#odd?/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#odd?",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#odd?",
+        "owner": "Int",
+        "method": "odd?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 61,
+        "digest": "d9d654620a2088fc480b35678df5d4d6f35c840739f1112eba3ad416d1bdc95b"
+      },
+      "override": null,
+      "digest": "62f974b0588de3a9a83fbec41a0ac480ea6eca516508b018daec3657f3a5e070",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "62f974b0588de3a9a83fbec41a0ac480ea6eca516508b018daec3657f3a5e070"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#pred/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#pred",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#pred",
+        "owner": "Int",
+        "method": "pred",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 62,
+        "digest": "f770bd28c636ddf7da7410ea019af6127438221877f56763afd716e75c7d8e6c"
+      },
+      "override": null,
+      "digest": "6c8bf37a0e3763124b22511f01ac39b3b2c2f3fb0df4a04f83c622dae2948de8",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6c8bf37a0e3763124b22511f01ac39b3b2c2f3fb0df4a04f83c622dae2948de8"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#succ/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#succ",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#succ",
+        "owner": "Int",
+        "method": "succ",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 63,
+        "digest": "9e112b4836839381620417a9f22eff02e723f969567f59c4b6467fafad0da7c3"
+      },
+      "override": null,
+      "digest": "e5b70b9ed6916135d17d19226c9e8642301b097a8265232fdb63f32b4c837ccd",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e5b70b9ed6916135d17d19226c9e8642301b097a8265232fdb63f32b4c837ccd"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#to_f/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#to_f",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#to_f",
+        "owner": "Int",
+        "method": "to_f",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 64,
+        "digest": "5b366f27754ac5fa60ccfeb0598ffdcb5fc34a2ea6bbcd4120d92fa3805b93f4"
+      },
+      "override": null,
+      "digest": "06cc26baebfea4da59680f8cfc0ed2e6d5d8d2c27a5d6dc08fbb93c182ac0a2b",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "06cc26baebfea4da59680f8cfc0ed2e6d5d8d2c27a5d6dc08fbb93c182ac0a2b"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#to_s/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#to_s",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#to_s",
+        "owner": "Int",
+        "method": "to_s",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 65,
+        "digest": "b498f9d0e9d4611b19485be9b49f9dbe1f0e628689d0520e1486ad63c3434927"
+      },
+      "override": null,
+      "digest": "d90ac285ef830aa727267d11f9cefc2d909b4dd4dee469099287b59067cc736a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "d90ac285ef830aa727267d11f9cefc2d909b4dd4dee469099287b59067cc736a"
+      }
+    },
+    {
+      "name": "contract:crystal:Int#zero?/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "Int#zero?",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "Int#zero?",
+        "owner": "Int",
+        "method": "zero?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 66,
+        "digest": "21b6595b5d4d1e6dae26ca4044e9595484e14a651fe6662c82ce304611055ea9"
+      },
+      "override": null,
+      "digest": "70200fc5ccdbe4b87c88c1b1c336f3f652e5f027611a7844d9e56e9fa51b0f3f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "70200fc5ccdbe4b87c88c1b1c336f3f652e5f027611a7844d9e56e9fa51b0f3f"
+      }
+    },
+    {
+      "name": "contract:crystal:String#!=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#!=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#!=",
+        "owner": "String",
+        "method": "!=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 70,
+        "digest": "b96dcce32f1497c348b0bfea5d1b0cda7ec24aa08eefddf79c2856370b13e3ca"
+      },
+      "override": null,
+      "digest": "e3d57efde598153d1954109e771b9b5fc696810906096e7a10b64155e05d1bd3",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e3d57efde598153d1954109e771b9b5fc696810906096e7a10b64155e05d1bd3"
+      }
+    },
+    {
+      "name": "contract:crystal:String#+/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#+",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#+",
+        "owner": "String",
+        "method": "+",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 71,
+        "digest": "650d5ceb2a60e88b9c68e53453c1bf59859bed4331ebb8f39af562783fd88699"
+      },
+      "override": null,
+      "digest": "76687129b53303d6b594b3bdea3198bb74240173a6acd2a55e2e020ac5147f58",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "76687129b53303d6b594b3bdea3198bb74240173a6acd2a55e2e020ac5147f58"
+      }
+    },
+    {
+      "name": "contract:crystal:String#</1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#<",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#<",
+        "owner": "String",
+        "method": "<",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 72,
+        "digest": "9e5fc5fe344e08b9084f7d1f37af6d8e524ea7e41173c4df3149d28f5e2d80cc"
+      },
+      "override": null,
+      "digest": "240b13b142b59d2763eaa00c8c9fdfac9af1b14b6b004eb2887c22304f061b91",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "240b13b142b59d2763eaa00c8c9fdfac9af1b14b6b004eb2887c22304f061b91"
+      }
+    },
+    {
+      "name": "contract:crystal:String#<=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#<=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#<=",
+        "owner": "String",
+        "method": "<=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 73,
+        "digest": "e8c4f99b92292a63c8d63c5566db8d76453a1bafaf0e9773c41373bf62095bf3"
+      },
+      "override": null,
+      "digest": "9abe0b383deb515b31dd698e9e304dd9a910d70889b1165db7a4ee5992883586",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "9abe0b383deb515b31dd698e9e304dd9a910d70889b1165db7a4ee5992883586"
+      }
+    },
+    {
+      "name": "contract:crystal:String#==/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#==",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#==",
+        "owner": "String",
+        "method": "==",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 74,
+        "digest": "f59ffafef1fe96e6ba83eac1adbe1880a7d696119182f7cfd659285ac318c49f"
+      },
+      "override": null,
+      "digest": "6e1c90ac6dcf642826ba14d25fe042a2382a0f5e636c8fd9e75500b344285c94",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6e1c90ac6dcf642826ba14d25fe042a2382a0f5e636c8fd9e75500b344285c94"
+      }
+    },
+    {
+      "name": "contract:crystal:String#>/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#>",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#>",
+        "owner": "String",
+        "method": ">",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 75,
+        "digest": "3bf64bfa706060500cd049f1ca61b071f19d8e11cc0d6b15496c53189556e658"
+      },
+      "override": null,
+      "digest": "15703a706fbc2dd3226ea0b63c2ecbedc2479c2356e2e9d5f26c0764343bc633",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "15703a706fbc2dd3226ea0b63c2ecbedc2479c2356e2e9d5f26c0764343bc633"
+      }
+    },
+    {
+      "name": "contract:crystal:String#>=/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#>=",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#>=",
+        "owner": "String",
+        "method": ">=",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 76,
+        "digest": "6cf397c35e9be65531d7dbe99e6a8359d8d4eedf8d08dce930fe87d1380a9424"
+      },
+      "override": null,
+      "digest": "611bf99ba0984085308228933c60bd83d7219c3cad65b9a5ddbe48c188fc812a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "611bf99ba0984085308228933c60bd83d7219c3cad65b9a5ddbe48c188fc812a"
+      }
+    },
+    {
+      "name": "contract:crystal:String#bytesize/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#bytesize",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#bytesize",
+        "owner": "String",
+        "method": "bytesize",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 77,
+        "digest": "abb782c476c3299bcc6a2b52136251d333681478fc44ff3265a4cd1b88bd89af"
+      },
+      "override": null,
+      "digest": "335e7f82cbb5fa8606c12d4057139459f506a26203c1d811950ddcfd6a4a73a2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "335e7f82cbb5fa8606c12d4057139459f506a26203c1d811950ddcfd6a4a73a2"
+      }
+    },
+    {
+      "name": "contract:crystal:String#count/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#count",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#count",
+        "owner": "String",
+        "method": "count",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 78,
+        "digest": "b10efaed050561d23c007459f058d35581b74340b2d92f27cae073e6d72da6b9"
+      },
+      "override": null,
+      "digest": "0053821e462cb8807ada4415273639386bdab31bf0b5fd92b0b4b02b69e6130d",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "0053821e462cb8807ada4415273639386bdab31bf0b5fd92b0b4b02b69e6130d"
+      }
+    },
+    {
+      "name": "contract:crystal:String#downcase/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#downcase",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#downcase",
+        "owner": "String",
+        "method": "downcase",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 79,
+        "digest": "096cb63ada6dae2bdd487c3fb20bb80807914ba41fe79a48830809bc3e78b7ae"
+      },
+      "override": null,
+      "digest": "b2bde613f581ffb817bebcf3d8437a7336d2d3b6ffe1956bcad7cc8f89dc5d12",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b2bde613f581ffb817bebcf3d8437a7336d2d3b6ffe1956bcad7cc8f89dc5d12"
+      }
+    },
+    {
+      "name": "contract:crystal:String#empty?/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#empty?",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#empty?",
+        "owner": "String",
+        "method": "empty?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 80,
+        "digest": "160dee2c5bd58768e6ee766f0a8da46059cda3af8b049f78bb497abaded146a2"
+      },
+      "override": null,
+      "digest": "5133e32f193245eb2d7932f09df74d4211f3700a9350f5ce8196fe3ffee749c8",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "5133e32f193245eb2d7932f09df74d4211f3700a9350f5ce8196fe3ffee749c8"
+      }
+    },
+    {
+      "name": "contract:crystal:String#ends_with?/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#ends_with?",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#ends_with?",
+        "owner": "String",
+        "method": "ends_with?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 81,
+        "digest": "30538eed217df4f5236653b9def613bb230ccbf4b12a77db126c5e2580022c5e"
+      },
+      "override": null,
+      "digest": "3aab1e6288fc6bdbba5809aac000036a8e1195ea68793a6ccbf9b5e9e16fe942",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3aab1e6288fc6bdbba5809aac000036a8e1195ea68793a6ccbf9b5e9e16fe942"
+      }
+    },
+    {
+      "name": "contract:crystal:String#includes?/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#includes?",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#includes?",
+        "owner": "String",
+        "method": "includes?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 82,
+        "digest": "5938ce617bc5236ae8bf746c4afd28be25e8d64a82183997314e8300b4e4a61b"
+      },
+      "override": null,
+      "digest": "f0fe0552b7307981ee6f25e5ada63144166827d0d9ec15b4d289df90cf87ba0f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f0fe0552b7307981ee6f25e5ada63144166827d0d9ec15b4d289df90cf87ba0f"
+      }
+    },
+    {
+      "name": "contract:crystal:String#reverse/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#reverse",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#reverse",
+        "owner": "String",
+        "method": "reverse",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 83,
+        "digest": "1798f6f13927865ca8cd39d784f8061694cef27bdc7666ddcd5be1cab3b6da6b"
+      },
+      "override": null,
+      "digest": "3ec21dbe434e4de7d5bdd9bef135f545735da0b4682addd3d0607d8f1d06d123",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3ec21dbe434e4de7d5bdd9bef135f545735da0b4682addd3d0607d8f1d06d123"
+      }
+    },
+    {
+      "name": "contract:crystal:String#size/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#size",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#size",
+        "owner": "String",
+        "method": "size",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 84,
+        "digest": "37e5457e497c262789b39f6dfe6febd0a29bcf7f9328e29fdec432d5fe05034d"
+      },
+      "override": null,
+      "digest": "d2cf002fcff4f5546b4dc507039a6f2c90759be645862cf0437d164fd8107caa",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "d2cf002fcff4f5546b4dc507039a6f2c90759be645862cf0437d164fd8107caa"
+      }
+    },
+    {
+      "name": "contract:crystal:String#starts_with?/1",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#starts_with?",
+      "arity": 1,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#starts_with?",
+        "owner": "String",
+        "method": "starts_with?",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 85,
+        "digest": "2d1c68de30549b5d4a40eea4fa6f4c210c06dc0dbd192fe734671835cf17303a"
+      },
+      "override": null,
+      "digest": "00f566cb91cbb0e78ecbdaa3419e5e8dcf34068238ba5d3e987276de8a813029",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "00f566cb91cbb0e78ecbdaa3419e5e8dcf34068238ba5d3e987276de8a813029"
+      }
+    },
+    {
+      "name": "contract:crystal:String#strip/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#strip",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#strip",
+        "owner": "String",
+        "method": "strip",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 86,
+        "digest": "d8d2d1234315114f0fea7861134efba468631d30b2f06c0c59b98d4fd22c7528"
+      },
+      "override": null,
+      "digest": "1289df59bba344ebab46104c01ec259f725a7e7e78c26c9d1307240962147b52",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "1289df59bba344ebab46104c01ec259f725a7e7e78c26c9d1307240962147b52"
+      }
+    },
+    {
+      "name": "contract:crystal:String#upcase/0",
+      "kind": "contract",
+      "language": "crystal",
+      "symbol": "String#upcase",
+      "arity": 0,
+      "source": "contracts/crystal/core.rbs",
+      "provenance": {
+        "symbol": "String#upcase",
+        "owner": "String",
+        "method": "upcase",
+        "class_method": false,
+        "file": "contracts/crystal/core.rbs",
+        "line": 87,
+        "digest": "eaee8b22b81314b992bd50586ec458be8e3428ce4155eebf1f7dcd377cd30079"
+      },
+      "override": null,
+      "digest": "7aa75b88049472cc48c75bbf72073b87cc745815f0871872da6ed3fac1455436",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 66,
+          "calls": 610,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "7aa75b88049472cc48c75bbf72073b87cc745815f0871872da6ed3fac1455436"
+      }
+    },
+    {
+      "name": "contract:ruby:Array#any?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Array#any?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Array#any?",
+        "owner": "Array",
+        "method": "any?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 7,
+        "digest": "ad26d5d333c17ec1b1a9d2ab2f4ea6caa68afe99567737329b2ad9a37d76815a"
+      },
+      "override": null,
+      "digest": "007f3ebdc067749d9098c121f4c345c61ac605b3f17a46fe0c8c0e1a688fd10f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "007f3ebdc067749d9098c121f4c345c61ac605b3f17a46fe0c8c0e1a688fd10f"
+      }
+    },
+    {
+      "name": "contract:ruby:Array#empty?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Array#empty?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Array#empty?",
+        "owner": "Array",
+        "method": "empty?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 8,
+        "digest": "160dee2c5bd58768e6ee766f0a8da46059cda3af8b049f78bb497abaded146a2"
+      },
+      "override": null,
+      "digest": "7e05c5a1866936b8b021002668149f8767fa787d88da3aad8a825cbe2c2977b6",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "7e05c5a1866936b8b021002668149f8767fa787d88da3aad8a825cbe2c2977b6"
+      }
+    },
+    {
+      "name": "contract:ruby:Array#include?/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Array#include?",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Array#include?",
+        "owner": "Array",
+        "method": "include?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 9,
+        "digest": "b64f48fa1fe45e7711ca7272834e0b76ed182e358aa80e5142b0fbd9a2d7a291"
+      },
+      "override": null,
+      "digest": "17694833727aacd5b6625b8ec370cdc651253e1be5c34a48bf931abf0ac7e0ac",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "17694833727aacd5b6625b8ec370cdc651253e1be5c34a48bf931abf0ac7e0ac"
+      }
+    },
+    {
+      "name": "contract:ruby:Array#size/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Array#size",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Array#size",
+        "owner": "Array",
+        "method": "size",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 10,
+        "digest": "37e5457e497c262789b39f6dfe6febd0a29bcf7f9328e29fdec432d5fe05034d"
+      },
+      "override": null,
+      "digest": "9c17f7586fa5a5d6f64ca3a721a1a759e81118e6abefe96e6ffb0930708775a7",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "9c17f7586fa5a5d6f64ca3a721a1a759e81118e6abefe96e6ffb0930708775a7"
+      }
+    },
+    {
+      "name": "contract:ruby:Bool#!/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Bool#!",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Bool#!",
+        "owner": "Bool",
+        "method": "!",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 14,
+        "digest": "709d5b9a41bd19eb591cd56cde5019a201d299dec3e88f9c659b756cf8f8f39b"
+      },
+      "override": null,
+      "digest": "108f650269bec62b8085537dfbe0adc346c18469c7cef5af5ce007d86750e981",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "108f650269bec62b8085537dfbe0adc346c18469c7cef5af5ce007d86750e981"
+      }
+    },
+    {
+      "name": "contract:ruby:Bool#&/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Bool#&",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Bool#&",
+        "owner": "Bool",
+        "method": "&",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 15,
+        "digest": "730c332937b8c83dcdc6d3089d93a0403c260433183346f2b43eb7e106c5823d"
+      },
+      "override": null,
+      "digest": "b0b9dede78c941e2dd7b0240975b1c511c083004822cc663200b842502cd4210",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b0b9dede78c941e2dd7b0240975b1c511c083004822cc663200b842502cd4210"
+      }
+    },
+    {
+      "name": "contract:ruby:Bool#^/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Bool#^",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Bool#^",
+        "owner": "Bool",
+        "method": "^",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 16,
+        "digest": "99534a56e932f7626ac9dac239556201c8f1a68b1be177685172cbd03dded128"
+      },
+      "override": null,
+      "digest": "695b2a8e32e0fdf5f45d31984bbcd6782614ba2463446cbf31dd2a78ba1806be",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "695b2a8e32e0fdf5f45d31984bbcd6782614ba2463446cbf31dd2a78ba1806be"
+      }
+    },
+    {
+      "name": "contract:ruby:Bool#|/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Bool#|",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Bool#|",
+        "owner": "Bool",
+        "method": "|",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 17,
+        "digest": "5fb15c9549cfb613e1a159f7c31e2370db3c1a622c61f0abb14c8ba75c367ef4"
+      },
+      "override": null,
+      "digest": "35537b14ae3c166c69c9acc47b451ee00890b35ad95966ac37170345bc341ba2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "35537b14ae3c166c69c9acc47b451ee00890b35ad95966ac37170345bc341ba2"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#!=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#!=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#!=",
+        "owner": "Float",
+        "method": "!=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 21,
+        "digest": "22b3bd604b32a1c0c12ad9a2d4abce5bdfb93e800d08b1a875e0ab1ab20c4805"
+      },
+      "override": null,
+      "digest": "b4aa9881420082730767d0a75cf5ea83f2c4cd2afee53ee6b190ecebaaf70376",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b4aa9881420082730767d0a75cf5ea83f2c4cd2afee53ee6b190ecebaaf70376"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#%/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#%",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#%",
+        "owner": "Float",
+        "method": "%",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 22,
+        "digest": "22251d14a022bd1bdb2e752d840992744228f48b6b506914cef6f650eefb2152"
+      },
+      "override": null,
+      "digest": "6dad4c6566f41a5ca71d6fac32b655501d05221a9f361fcaa1434e7d9e4114c4",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6dad4c6566f41a5ca71d6fac32b655501d05221a9f361fcaa1434e7d9e4114c4"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#**/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#**",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#**",
+        "owner": "Float",
+        "method": "**",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 24,
+        "digest": "d6285a4ebff407ec6f38fadbf20a7b43353dd0fca6192cbc2cbf5cbe82d214c0"
+      },
+      "override": {
+        "source": "contracts/ruby/overrides.json",
+        "digest": "df526af7396fa626007382ec63c46b0f1de5d604caedd3d11e4ec97e8e34b757",
+        "reason": "runtime audit: -1.0 ** 0.5 returns Complex, not Float"
+      },
+      "digest": "84abecb8cda726b595bea14f93fd4f79e7181a0eda5954977db28d009482d27e",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "84abecb8cda726b595bea14f93fd4f79e7181a0eda5954977db28d009482d27e"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#*/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#*",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#*",
+        "owner": "Float",
+        "method": "*",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 23,
+        "digest": "08f1718343e37c2452ec0115582c92722c731300c014873ec55506261c2abc13"
+      },
+      "override": null,
+      "digest": "7467c03649c40bc39e0bcb34d469a28c9f0926ceb9be20cfc02c0a14cad86800",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "7467c03649c40bc39e0bcb34d469a28c9f0926ceb9be20cfc02c0a14cad86800"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#+/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#+",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#+",
+        "owner": "Float",
+        "method": "+",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 25,
+        "digest": "d3a33423e26d465d72f4536298f0ddac2802f529129adfbea8ad6a94001d6f2e"
+      },
+      "override": null,
+      "digest": "2e0919ea1c846def488ab5ed80383f4771c8ddb51cef1a55dfa415e9d16d8ba4",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "2e0919ea1c846def488ab5ed80383f4771c8ddb51cef1a55dfa415e9d16d8ba4"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#-/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#-",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#-",
+        "owner": "Float",
+        "method": "-",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 26,
+        "digest": "5ae55477004e50c2509dd93d390d731a014aee407f9a6369a03bef9548089114"
+      },
+      "override": null,
+      "digest": "1f17845787c9dc67f459d827fc99c2e37995f38abb7b803b47f32192a924dd18",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "1f17845787c9dc67f459d827fc99c2e37995f38abb7b803b47f32192a924dd18"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#//1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#/",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#/",
+        "owner": "Float",
+        "method": "/",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 27,
+        "digest": "da213f780f37cd329217f3d9282cc8f27d8929014fc294fa6e7f8c97d4a10824"
+      },
+      "override": null,
+      "digest": "02134a43b85e648c316dc32f7583d735c84943b5329d33927d1824d43b9fe62c",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "02134a43b85e648c316dc32f7583d735c84943b5329d33927d1824d43b9fe62c"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#</1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#<",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#<",
+        "owner": "Float",
+        "method": "<",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 28,
+        "digest": "d40f90ca894424ff95c55cb96c3eac6a3c77e84eb89776643a30d54cb5df274f"
+      },
+      "override": null,
+      "digest": "be05d6f1a68fabd79c9864d9456a5fd441ffab806049d725d0d2bbb702d0188b",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "be05d6f1a68fabd79c9864d9456a5fd441ffab806049d725d0d2bbb702d0188b"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#<=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#<=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#<=",
+        "owner": "Float",
+        "method": "<=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 29,
+        "digest": "237fb23c38eb8fdbeef6907a8a5f8f68aa32befd5505f5c6d6892480ef0b4d01"
+      },
+      "override": null,
+      "digest": "fcc9ce496779f33866a3546a7578f7db9a1dca4902ee4f942b4c8649f687da7a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "fcc9ce496779f33866a3546a7578f7db9a1dca4902ee4f942b4c8649f687da7a"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#==/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#==",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#==",
+        "owner": "Float",
+        "method": "==",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 30,
+        "digest": "8c90dca433bc7ca46076d00f9a1535353409f916942acc296fa1ca27adc71426"
+      },
+      "override": null,
+      "digest": "f7d34641e5c373805bb3d8fa7e8926acf7f71f5e6183670df299a3fbec78a520",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f7d34641e5c373805bb3d8fa7e8926acf7f71f5e6183670df299a3fbec78a520"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#>/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#>",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#>",
+        "owner": "Float",
+        "method": ">",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 31,
+        "digest": "2e063f4f1be6673b482fea5845adc452b96d6c07a31f6d7811a6b72d5f821f3a"
+      },
+      "override": null,
+      "digest": "6b63e51696d90de337fb0363e11fcfb6fb077f3f251ccccfadb66adf52d0f460",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6b63e51696d90de337fb0363e11fcfb6fb077f3f251ccccfadb66adf52d0f460"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#>=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#>=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#>=",
+        "owner": "Float",
+        "method": ">=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 32,
+        "digest": "77954ba2e0391b96438841d41873ebfc17c45941dbaa90ec2004ca1285d9d684"
+      },
+      "override": null,
+      "digest": "b56e95f1d1dc103d81e5139e34d1f2c137409f1c2cc0d829fc0270481f0ed1b5",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b56e95f1d1dc103d81e5139e34d1f2c137409f1c2cc0d829fc0270481f0ed1b5"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#abs/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#abs",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#abs",
+        "owner": "Float",
+        "method": "abs",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 33,
+        "digest": "e92490e847f7652394f15c1f9c98a0de5f7d9c3ae59599d0eee5b666c1d04c3b"
+      },
+      "override": null,
+      "digest": "e2a87cbedabbc71fe490da4ea7132c5ac5d6ee4135a74831316eaed75370b30b",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e2a87cbedabbc71fe490da4ea7132c5ac5d6ee4135a74831316eaed75370b30b"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#ceil/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#ceil",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#ceil",
+        "owner": "Float",
+        "method": "ceil",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 34,
+        "digest": "c383c84f0c62836eddf9a381c764d924f6ab9109f49be85b9035c4f52e87c9bd"
+      },
+      "override": null,
+      "digest": "962ba6990e68c1ab0a407cd285c63446f7b084a24b5562269c7858e9c75bfb40",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "962ba6990e68c1ab0a407cd285c63446f7b084a24b5562269c7858e9c75bfb40"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#floor/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#floor",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#floor",
+        "owner": "Float",
+        "method": "floor",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 35,
+        "digest": "cc693c76c993e213bb0e4a1df56090671aa104bb5fe5f35ad0e8c9e059f5304c"
+      },
+      "override": null,
+      "digest": "ae6e284d34810b02f06307db564a763e23025a28a74f08ebc31b4c7e00b6d875",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "ae6e284d34810b02f06307db564a763e23025a28a74f08ebc31b4c7e00b6d875"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#to_i/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#to_i",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#to_i",
+        "owner": "Float",
+        "method": "to_i",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 36,
+        "digest": "e308507c3d3a227837f332a84a2386e6471b59a8298bd554783c2e9f2d07dd52"
+      },
+      "override": null,
+      "digest": "a3dec70058f6645e8b66e113028d41476faf9c67ffeefe61d9d451e2648c0401",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "a3dec70058f6645e8b66e113028d41476faf9c67ffeefe61d9d451e2648c0401"
+      }
+    },
+    {
+      "name": "contract:ruby:Float#to_s/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Float#to_s",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Float#to_s",
+        "owner": "Float",
+        "method": "to_s",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 37,
+        "digest": "b498f9d0e9d4611b19485be9b49f9dbe1f0e628689d0520e1486ad63c3434927"
+      },
+      "override": null,
+      "digest": "e829c3e01b6085e6c4be67f32418666cc01b6358618f75fb95039a277ba2afc9",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e829c3e01b6085e6c4be67f32418666cc01b6358618f75fb95039a277ba2afc9"
+      }
+    },
+    {
+      "name": "contract:ruby:Hash#empty?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Hash#empty?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Hash#empty?",
+        "owner": "Hash",
+        "method": "empty?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 41,
+        "digest": "160dee2c5bd58768e6ee766f0a8da46059cda3af8b049f78bb497abaded146a2"
+      },
+      "override": null,
+      "digest": "f870c46ce81166a10bffc001aedcd60a3982722c120fc27885e1ce5d9c5add34",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f870c46ce81166a10bffc001aedcd60a3982722c120fc27885e1ce5d9c5add34"
+      }
+    },
+    {
+      "name": "contract:ruby:Hash#key?/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Hash#key?",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Hash#key?",
+        "owner": "Hash",
+        "method": "key?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 42,
+        "digest": "136f9928850e957ddadce70c2102440ba22c7e1954f60c7939651520c7c3e03e"
+      },
+      "override": null,
+      "digest": "642393e6df5aaac1cf88b51969c9a0d27fda8930e844f47f2fe3681d6677676e",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "642393e6df5aaac1cf88b51969c9a0d27fda8930e844f47f2fe3681d6677676e"
+      }
+    },
+    {
+      "name": "contract:ruby:Hash#size/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Hash#size",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Hash#size",
+        "owner": "Hash",
+        "method": "size",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 43,
+        "digest": "37e5457e497c262789b39f6dfe6febd0a29bcf7f9328e29fdec432d5fe05034d"
+      },
+      "override": null,
+      "digest": "844fbe98ba1c158aad873c97e38012f9366fc538af530c0c1a3972f5facab335",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "844fbe98ba1c158aad873c97e38012f9366fc538af530c0c1a3972f5facab335"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#!=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#!=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#!=",
+        "owner": "Int",
+        "method": "!=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 47,
+        "digest": "8f9c12c097c2528c4ec6005cb32051d30b425f772ee73718e787341a3df0ad39"
+      },
+      "override": null,
+      "digest": "6329a8825da13c1495b9ab1229c025dadbc67dd2a8b4dba2ec52db7133cbf5c2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6329a8825da13c1495b9ab1229c025dadbc67dd2a8b4dba2ec52db7133cbf5c2"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#%/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#%",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#%",
+        "owner": "Int",
+        "method": "%",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 48,
+        "digest": "aeb7aa79c16970a6e9b32edb3685809ea47143a5e6662c3dc0e2fbfa7be12467"
+      },
+      "override": null,
+      "digest": "0ab3c3cf1e80df8a2967398114cbed98d6b78f6530ef342e7233ccf578d2917a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "0ab3c3cf1e80df8a2967398114cbed98d6b78f6530ef342e7233ccf578d2917a"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#**/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#**",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#**",
+        "owner": "Int",
+        "method": "**",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 50,
+        "digest": "62aea758b6bc5b5e4ba614ebf12318e7381b3e15cdbc9c51839ca851daebb283"
+      },
+      "override": {
+        "source": "contracts/ruby/overrides.json",
+        "digest": "e4936be934da98caa0cea1ce860fbbc398b2c3ceaa195b5d0288a91346b06c9b",
+        "reason": "runtime audit: 2 ** -3 returns Rational and 2 ** 4611686018427387904 returns Float::INFINITY"
+      },
+      "digest": "30cb688b34f2a2ddf0df392ee3c4d2a37064a7753a8e627133bb528652d08a4a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "30cb688b34f2a2ddf0df392ee3c4d2a37064a7753a8e627133bb528652d08a4a"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#*/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#*",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#*",
+        "owner": "Int",
+        "method": "*",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 49,
+        "digest": "7ecc070c6e6c3831ab00ca92a869247492943cb19a1b9f5dfa65823ddd5aedc4"
+      },
+      "override": null,
+      "digest": "b567bb2b1d6a3ee56eda7b80444092ddd1fef786a624a5e279779927405e5348",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b567bb2b1d6a3ee56eda7b80444092ddd1fef786a624a5e279779927405e5348"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#+/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#+",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#+",
+        "owner": "Int",
+        "method": "+",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 51,
+        "digest": "eddf5e7d0c45a6c4077f736f2f0fb2a14290f0ec9e8f3b5e8574205b6e5dd179"
+      },
+      "override": null,
+      "digest": "3a8051033bcb3922bdfa2eea3218eb73abeb504cf8d793fc65aa88e9b65cad9c",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3a8051033bcb3922bdfa2eea3218eb73abeb504cf8d793fc65aa88e9b65cad9c"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#-/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#-",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#-",
+        "owner": "Int",
+        "method": "-",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 52,
+        "digest": "039dc56b280a08ac654fb771c26e2ffac4918e36c4dd43b9d0fc446dfd2b3bf5"
+      },
+      "override": null,
+      "digest": "3e6fa9988ff345ff53d140f1f6766817ebfc7817b8fa8e2997f6a9930d983a8f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3e6fa9988ff345ff53d140f1f6766817ebfc7817b8fa8e2997f6a9930d983a8f"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#//1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#/",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#/",
+        "owner": "Int",
+        "method": "/",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 53,
+        "digest": "519576ddec614ac93019773bb5d59aa1291bf6145a21aa16e8e44ca141813cdc"
+      },
+      "override": null,
+      "digest": "e54de01a5d8b72bbc5d944ef30022e8828b5205a99afb22d62c8020761d1f878",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e54de01a5d8b72bbc5d944ef30022e8828b5205a99afb22d62c8020761d1f878"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#</1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#<",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#<",
+        "owner": "Int",
+        "method": "<",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 54,
+        "digest": "3f17069fda906d0beeaca6bbad1901935fd58dfa30a66704d8c564b6bc4723e7"
+      },
+      "override": null,
+      "digest": "f394ae158b81ad51617b5c699bc2692f5667a39405bfdbc137a9913693b1ba68",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "f394ae158b81ad51617b5c699bc2692f5667a39405bfdbc137a9913693b1ba68"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#<=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#<=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#<=",
+        "owner": "Int",
+        "method": "<=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 55,
+        "digest": "229da452716776ff3b5b2eb9f7a0f19bfc591b885f0d66ec13ff6f3fd0a22107"
+      },
+      "override": null,
+      "digest": "85f4a44c354bd9e575ab5adefdfa4f32ba5dfbdb1e4238a85da5d83602716257",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "85f4a44c354bd9e575ab5adefdfa4f32ba5dfbdb1e4238a85da5d83602716257"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#==/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#==",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#==",
+        "owner": "Int",
+        "method": "==",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 56,
+        "digest": "0f1514953129275aae6aecdf6228d6b4596c2cae933b7ec92e31ca1129fe36bf"
+      },
+      "override": null,
+      "digest": "41182aaf7d2884aa8a7c2028f7c160b888975a5eb20c0abaae8109b0b0321464",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "41182aaf7d2884aa8a7c2028f7c160b888975a5eb20c0abaae8109b0b0321464"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#>/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#>",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#>",
+        "owner": "Int",
+        "method": ">",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 57,
+        "digest": "35c06a6e213f8ba48fe9078e26b315d124b8261e6bd35180da6ec4b895eec37e"
+      },
+      "override": null,
+      "digest": "b2309048b3f8d61568f831077d458b5995e17cf8cc36d1cade89c95676b0f128",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b2309048b3f8d61568f831077d458b5995e17cf8cc36d1cade89c95676b0f128"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#>=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#>=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#>=",
+        "owner": "Int",
+        "method": ">=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 58,
+        "digest": "17e5c51ca47dbdf0e5a1132a549c52f05d764b16705989fa559ab70380c2a675"
+      },
+      "override": null,
+      "digest": "220e812e6341afe2fd25ae262a39b0be492f249365124b05e0a8ed16fd79f659",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "220e812e6341afe2fd25ae262a39b0be492f249365124b05e0a8ed16fd79f659"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#abs/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#abs",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#abs",
+        "owner": "Int",
+        "method": "abs",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 59,
+        "digest": "5c2bf56ea355cf5cfe14c3b54b99e18870a2ecc68d56d6e1d2b336af8ef8a964"
+      },
+      "override": null,
+      "digest": "475b7ff1a4e1408ef73d58b905dfc1862e9a064a538ab478dc55d826bbdeae71",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "475b7ff1a4e1408ef73d58b905dfc1862e9a064a538ab478dc55d826bbdeae71"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#even?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#even?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#even?",
+        "owner": "Int",
+        "method": "even?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 60,
+        "digest": "2fe2cffd37aa798901ec32a81ddf6847729964373860b25fa2489eeb239b952e"
+      },
+      "override": null,
+      "digest": "6a0823e4e870b8f4cb14c464c0be1d93bcc411027b1c05d96ea77ab65488f464",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6a0823e4e870b8f4cb14c464c0be1d93bcc411027b1c05d96ea77ab65488f464"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#odd?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#odd?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#odd?",
+        "owner": "Int",
+        "method": "odd?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 61,
+        "digest": "d9d654620a2088fc480b35678df5d4d6f35c840739f1112eba3ad416d1bdc95b"
+      },
+      "override": null,
+      "digest": "62f974b0588de3a9a83fbec41a0ac480ea6eca516508b018daec3657f3a5e070",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "62f974b0588de3a9a83fbec41a0ac480ea6eca516508b018daec3657f3a5e070"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#pred/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#pred",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#pred",
+        "owner": "Int",
+        "method": "pred",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 62,
+        "digest": "f770bd28c636ddf7da7410ea019af6127438221877f56763afd716e75c7d8e6c"
+      },
+      "override": null,
+      "digest": "6c8bf37a0e3763124b22511f01ac39b3b2c2f3fb0df4a04f83c622dae2948de8",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6c8bf37a0e3763124b22511f01ac39b3b2c2f3fb0df4a04f83c622dae2948de8"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#succ/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#succ",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#succ",
+        "owner": "Int",
+        "method": "succ",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 63,
+        "digest": "9e112b4836839381620417a9f22eff02e723f969567f59c4b6467fafad0da7c3"
+      },
+      "override": null,
+      "digest": "e5b70b9ed6916135d17d19226c9e8642301b097a8265232fdb63f32b4c837ccd",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e5b70b9ed6916135d17d19226c9e8642301b097a8265232fdb63f32b4c837ccd"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#to_f/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#to_f",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#to_f",
+        "owner": "Int",
+        "method": "to_f",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 64,
+        "digest": "5b366f27754ac5fa60ccfeb0598ffdcb5fc34a2ea6bbcd4120d92fa3805b93f4"
+      },
+      "override": null,
+      "digest": "06cc26baebfea4da59680f8cfc0ed2e6d5d8d2c27a5d6dc08fbb93c182ac0a2b",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "06cc26baebfea4da59680f8cfc0ed2e6d5d8d2c27a5d6dc08fbb93c182ac0a2b"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#to_s/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#to_s",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#to_s",
+        "owner": "Int",
+        "method": "to_s",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 65,
+        "digest": "b498f9d0e9d4611b19485be9b49f9dbe1f0e628689d0520e1486ad63c3434927"
+      },
+      "override": null,
+      "digest": "d90ac285ef830aa727267d11f9cefc2d909b4dd4dee469099287b59067cc736a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "d90ac285ef830aa727267d11f9cefc2d909b4dd4dee469099287b59067cc736a"
+      }
+    },
+    {
+      "name": "contract:ruby:Int#zero?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "Int#zero?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "Int#zero?",
+        "owner": "Int",
+        "method": "zero?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 66,
+        "digest": "21b6595b5d4d1e6dae26ca4044e9595484e14a651fe6662c82ce304611055ea9"
+      },
+      "override": null,
+      "digest": "70200fc5ccdbe4b87c88c1b1c336f3f652e5f027611a7844d9e56e9fa51b0f3f",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "70200fc5ccdbe4b87c88c1b1c336f3f652e5f027611a7844d9e56e9fa51b0f3f"
+      }
+    },
+    {
+      "name": "contract:ruby:String#!=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#!=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#!=",
+        "owner": "String",
+        "method": "!=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 70,
+        "digest": "b96dcce32f1497c348b0bfea5d1b0cda7ec24aa08eefddf79c2856370b13e3ca"
+      },
+      "override": null,
+      "digest": "e3d57efde598153d1954109e771b9b5fc696810906096e7a10b64155e05d1bd3",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "e3d57efde598153d1954109e771b9b5fc696810906096e7a10b64155e05d1bd3"
+      }
+    },
+    {
+      "name": "contract:ruby:String#+/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#+",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#+",
+        "owner": "String",
+        "method": "+",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 71,
+        "digest": "650d5ceb2a60e88b9c68e53453c1bf59859bed4331ebb8f39af562783fd88699"
+      },
+      "override": null,
+      "digest": "76687129b53303d6b594b3bdea3198bb74240173a6acd2a55e2e020ac5147f58",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "76687129b53303d6b594b3bdea3198bb74240173a6acd2a55e2e020ac5147f58"
+      }
+    },
+    {
+      "name": "contract:ruby:String#</1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#<",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#<",
+        "owner": "String",
+        "method": "<",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 72,
+        "digest": "9e5fc5fe344e08b9084f7d1f37af6d8e524ea7e41173c4df3149d28f5e2d80cc"
+      },
+      "override": null,
+      "digest": "240b13b142b59d2763eaa00c8c9fdfac9af1b14b6b004eb2887c22304f061b91",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "240b13b142b59d2763eaa00c8c9fdfac9af1b14b6b004eb2887c22304f061b91"
+      }
+    },
+    {
+      "name": "contract:ruby:String#<=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#<=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#<=",
+        "owner": "String",
+        "method": "<=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 73,
+        "digest": "e8c4f99b92292a63c8d63c5566db8d76453a1bafaf0e9773c41373bf62095bf3"
+      },
+      "override": null,
+      "digest": "9abe0b383deb515b31dd698e9e304dd9a910d70889b1165db7a4ee5992883586",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "9abe0b383deb515b31dd698e9e304dd9a910d70889b1165db7a4ee5992883586"
+      }
+    },
+    {
+      "name": "contract:ruby:String#==/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#==",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#==",
+        "owner": "String",
+        "method": "==",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 74,
+        "digest": "f59ffafef1fe96e6ba83eac1adbe1880a7d696119182f7cfd659285ac318c49f"
+      },
+      "override": null,
+      "digest": "6e1c90ac6dcf642826ba14d25fe042a2382a0f5e636c8fd9e75500b344285c94",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "6e1c90ac6dcf642826ba14d25fe042a2382a0f5e636c8fd9e75500b344285c94"
+      }
+    },
+    {
+      "name": "contract:ruby:String#>/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#>",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#>",
+        "owner": "String",
+        "method": ">",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 75,
+        "digest": "3bf64bfa706060500cd049f1ca61b071f19d8e11cc0d6b15496c53189556e658"
+      },
+      "override": null,
+      "digest": "15703a706fbc2dd3226ea0b63c2ecbedc2479c2356e2e9d5f26c0764343bc633",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "15703a706fbc2dd3226ea0b63c2ecbedc2479c2356e2e9d5f26c0764343bc633"
+      }
+    },
+    {
+      "name": "contract:ruby:String#>=/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#>=",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#>=",
+        "owner": "String",
+        "method": ">=",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 76,
+        "digest": "6cf397c35e9be65531d7dbe99e6a8359d8d4eedf8d08dce930fe87d1380a9424"
+      },
+      "override": null,
+      "digest": "611bf99ba0984085308228933c60bd83d7219c3cad65b9a5ddbe48c188fc812a",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "611bf99ba0984085308228933c60bd83d7219c3cad65b9a5ddbe48c188fc812a"
+      }
+    },
+    {
+      "name": "contract:ruby:String#bytesize/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#bytesize",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#bytesize",
+        "owner": "String",
+        "method": "bytesize",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 77,
+        "digest": "abb782c476c3299bcc6a2b52136251d333681478fc44ff3265a4cd1b88bd89af"
+      },
+      "override": null,
+      "digest": "335e7f82cbb5fa8606c12d4057139459f506a26203c1d811950ddcfd6a4a73a2",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "335e7f82cbb5fa8606c12d4057139459f506a26203c1d811950ddcfd6a4a73a2"
+      }
+    },
+    {
+      "name": "contract:ruby:String#count/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#count",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#count",
+        "owner": "String",
+        "method": "count",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 78,
+        "digest": "b10efaed050561d23c007459f058d35581b74340b2d92f27cae073e6d72da6b9"
+      },
+      "override": null,
+      "digest": "0053821e462cb8807ada4415273639386bdab31bf0b5fd92b0b4b02b69e6130d",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "0053821e462cb8807ada4415273639386bdab31bf0b5fd92b0b4b02b69e6130d"
+      }
+    },
+    {
+      "name": "contract:ruby:String#downcase/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#downcase",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#downcase",
+        "owner": "String",
+        "method": "downcase",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 79,
+        "digest": "096cb63ada6dae2bdd487c3fb20bb80807914ba41fe79a48830809bc3e78b7ae"
+      },
+      "override": null,
+      "digest": "b2bde613f581ffb817bebcf3d8437a7336d2d3b6ffe1956bcad7cc8f89dc5d12",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "b2bde613f581ffb817bebcf3d8437a7336d2d3b6ffe1956bcad7cc8f89dc5d12"
+      }
+    },
+    {
+      "name": "contract:ruby:String#empty?/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#empty?",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#empty?",
+        "owner": "String",
+        "method": "empty?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 80,
+        "digest": "160dee2c5bd58768e6ee766f0a8da46059cda3af8b049f78bb497abaded146a2"
+      },
+      "override": null,
+      "digest": "5133e32f193245eb2d7932f09df74d4211f3700a9350f5ce8196fe3ffee749c8",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "5133e32f193245eb2d7932f09df74d4211f3700a9350f5ce8196fe3ffee749c8"
+      }
+    },
+    {
+      "name": "contract:ruby:String#end_with?/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#end_with?",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#end_with?",
+        "owner": "String",
+        "method": "end_with?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 81,
+        "digest": "9af87acad7ab3c5286274c89bf05f926c9ca4d7576f90c6fc099871707a07707"
+      },
+      "override": null,
+      "digest": "73f45d0b2235a41d65aaed879518937ac0cec5f0f5ecfdae2ccb0f5f01fce58e",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "73f45d0b2235a41d65aaed879518937ac0cec5f0f5ecfdae2ccb0f5f01fce58e"
+      }
+    },
+    {
+      "name": "contract:ruby:String#include?/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#include?",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#include?",
+        "owner": "String",
+        "method": "include?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 82,
+        "digest": "b64f48fa1fe45e7711ca7272834e0b76ed182e358aa80e5142b0fbd9a2d7a291"
+      },
+      "override": {
+        "source": "contracts/ruby/overrides.json",
+        "digest": "3f85060f93370cd39393db00e4e0668fba25848b63d054870001f00a50560cd5",
+        "reason": "runtime audit: the implementation accepts a String argument, not arbitrary Object"
+      },
+      "digest": "0756156a0bd58532201341693d461960df1485ff899d408d72899f74c0faac88",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "0756156a0bd58532201341693d461960df1485ff899d408d72899f74c0faac88"
+      }
+    },
+    {
+      "name": "contract:ruby:String#match?/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#match?",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#match?",
+        "owner": "String",
+        "method": "match?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 83,
+        "digest": "75da1131bf1d87af7db173310f87a16718140b0546f6a413f487a527ff5cb868"
+      },
+      "override": {
+        "source": "contracts/ruby/overrides.json",
+        "digest": "46eb2bfad1dbf0c82ea91138137905374f5592519097b1f8a06740cdf40eb1c4",
+        "reason": "runtime audit: match? accepts a Regexp as well as a String"
+      },
+      "digest": "a65847670fecfef8f430b14135a611e50a679c21120572c713fda3038c0b9a46",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "a65847670fecfef8f430b14135a611e50a679c21120572c713fda3038c0b9a46"
+      }
+    },
+    {
+      "name": "contract:ruby:String#reverse/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#reverse",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#reverse",
+        "owner": "String",
+        "method": "reverse",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 84,
+        "digest": "1798f6f13927865ca8cd39d784f8061694cef27bdc7666ddcd5be1cab3b6da6b"
+      },
+      "override": null,
+      "digest": "3ec21dbe434e4de7d5bdd9bef135f545735da0b4682addd3d0607d8f1d06d123",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "3ec21dbe434e4de7d5bdd9bef135f545735da0b4682addd3d0607d8f1d06d123"
+      }
+    },
+    {
+      "name": "contract:ruby:String#size/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#size",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#size",
+        "owner": "String",
+        "method": "size",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 85,
+        "digest": "37e5457e497c262789b39f6dfe6febd0a29bcf7f9328e29fdec432d5fe05034d"
+      },
+      "override": null,
+      "digest": "d2cf002fcff4f5546b4dc507039a6f2c90759be645862cf0437d164fd8107caa",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "d2cf002fcff4f5546b4dc507039a6f2c90759be645862cf0437d164fd8107caa"
+      }
+    },
+    {
+      "name": "contract:ruby:String#start_with?/1",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#start_with?",
+      "arity": 1,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#start_with?",
+        "owner": "String",
+        "method": "start_with?",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 86,
+        "digest": "a82257486237678c422bdadb6d566b6d72d589146c6ba14553bfa801a3d19ad3"
+      },
+      "override": {
+        "source": "contracts/ruby/overrides.json",
+        "digest": "0c84b7c13c4fe1eca7b4b71fbeb8eb31ff488bb8767508a35cc13422b1a6ece3",
+        "reason": "runtime audit: start_with? accepts a Regexp as well as a String"
+      },
+      "digest": "4ac91f780137bf9f93f0d7caafc73d412ec5ce5269fbe6a80c52ebad9e038153",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "4ac91f780137bf9f93f0d7caafc73d412ec5ce5269fbe6a80c52ebad9e038153"
+      }
+    },
+    {
+      "name": "contract:ruby:String#strip/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#strip",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#strip",
+        "owner": "String",
+        "method": "strip",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 87,
+        "digest": "d8d2d1234315114f0fea7861134efba468631d30b2f06c0c59b98d4fd22c7528"
+      },
+      "override": null,
+      "digest": "1289df59bba344ebab46104c01ec259f725a7e7e78c26c9d1307240962147b52",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "1289df59bba344ebab46104c01ec259f725a7e7e78c26c9d1307240962147b52"
+      }
+    },
+    {
+      "name": "contract:ruby:String#upcase/0",
+      "kind": "contract",
+      "language": "ruby",
+      "symbol": "String#upcase",
+      "arity": 0,
+      "source": "contracts/ruby/core.rbs",
+      "provenance": {
+        "symbol": "String#upcase",
+        "owner": "String",
+        "method": "upcase",
+        "class_method": false,
+        "file": "contracts/ruby/core.rbs",
+        "line": 88,
+        "digest": "eaee8b22b81314b992bd50586ec458be8e3428ce4155eebf1f7dcd377cd30079"
+      },
+      "override": null,
+      "digest": "7aa75b88049472cc48c75bbf72073b87cc745815f0871872da6ed3fac1455436",
+      "evidence": {
+        "kind": "contract-conformance",
+        "observed": {
+          "entries": 67,
+          "calls": 1106,
+          "mismatches": 0,
+          "mutations": 0
+        },
+        "body_digest": "7aa75b88049472cc48c75bbf72073b87cc745815f0871872da6ed3fac1455436"
+      }
+    }
+  ]
+}

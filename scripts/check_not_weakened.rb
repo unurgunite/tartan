@@ -19,6 +19,7 @@ ROOT = File.expand_path(ENV['TARTAN_REPO_ROOT'] || File.expand_path('..', __dir_
 AUDIT_FILE = 'scripts/audited_theorems.txt'
 COVERAGE_FILE = '.tartan/coverage-baseline.json'
 BENCH_FILE = 'scripts/benchmarks.txt'
+PREMISE_FILE = 'scripts/premise_digests.json'
 CI_FILE = '.github/workflows/ci.yml'
 HELD_FILE = 'scripts/held_verdicts.txt'
 HOLES_FILE = 'scripts/known_holes.txt'
@@ -143,6 +144,8 @@ def self_test
     check.call('coverage',
                { '.tartan/coverage-baseline.json' => '{"summary":{"proven":9,"effective_proven_ratio":0.5}}' },
                'coverage baseline proved fell')
+    check.call('premises', { 'scripts/premise_digests.json' => '{"verified":0,"entries":[]}' },
+               'premise digest ledger verified count fell')
     check.call('benchmark', { 'scripts/benchmarks.txt' => "lean_cold_ms\t200\n" }, 'benchmark budget raised')
     check.call('job', { '.github/workflows/ci.yml' => "jobs:\n  other:\n    runs-on: ubuntu-latest\n" },
                'CI jobs removed')
@@ -232,6 +235,12 @@ def compare(base, merged, failures)
   if merged_coverage.fetch('effective_proven_ratio', 0) < base_coverage.fetch('effective_proven_ratio', 0)
     failures << 'coverage baseline effective ratio fell: ' \
                 "#{base_coverage['effective_proven_ratio']} -> #{merged_coverage['effective_proven_ratio']}"
+  end
+
+  base_premises = premise_verified(base)
+  merged_premises = premise_verified(merged)
+  if merged_premises < base_premises
+    failures << "premise digest ledger verified count fell: #{base_premises} -> #{merged_premises}"
   end
 
   base_budgets = benchmark_budgets(base)
@@ -373,6 +382,21 @@ def coverage_summary(root)
   summary
 end
 
+def premise_verified(root)
+  text = read_text(root, PREMISE_FILE)
+  raise CheckFailed, "#{PREMISE_FILE} is missing" if text.nil?
+
+  begin
+    document = JSON.parse(text)
+  rescue JSON::ParserError => error
+    raise CheckFailed, "#{PREMISE_FILE} is not valid JSON: #{error.message}"
+  end
+  verified = document['verified']
+  raise CheckFailed, "#{PREMISE_FILE} has no verified count" unless verified.is_a?(Integer)
+
+  verified
+end
+
 def benchmark_budgets(root)
   text = read_text(root, BENCH_FILE)
   raise CheckFailed, "#{BENCH_FILE} is missing" if text.nil?
@@ -474,6 +498,7 @@ def write_fixture(root, overrides = {})
     'scripts/audited_theorems.txt' => "audited_ok\nsecond_ok\n",
     '.tartan/coverage-baseline.json' => '{"summary":{"proven":10,"effective_proven_ratio":0.5}}',
     'scripts/benchmarks.txt' => "lean_cold_ms\t100\n",
+    'scripts/premise_digests.json' => '{"verified":1,"entries":[]}',
     '.github/workflows/ci.yml' => "jobs:\n  build:\n    runs-on: ubuntu-latest\n",
     'scripts/held_verdicts.txt' => "lib/a.rb\tA#x\tproven\n",
     'scripts/known_holes.txt' => "holes\t0\n",

@@ -247,6 +247,9 @@ jobs:
       - name: Keep TARTAN's own coverage above the recorded floor
         run: ruby scripts/check_self_coverage.rb
 
+      - name: Check premise digests and conformance evidence
+        run: ruby scripts/check_premise_digests.rb --self-test && ruby scripts/check_premise_digests.rb --check
+
       - name: Check emitter agreement on TARTAN and the source fixtures
         run: ruby scripts/check_agrees.rb src spec/fixtures/agrees
 
