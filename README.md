@@ -19,6 +19,7 @@ See GitHub Releases for the current scope and release notes.
     * [What a proof covers](#what-a-proof-covers)
     * [IR to EvalM](#ir-to-evalm)
 * [Trust and limits](TRUST.md)
+* [Experiment protocol](EXPERIMENTS.md)
 * [Requirements](#requirements)
 * [Changelog](#changelog)
 * [Build](#build)

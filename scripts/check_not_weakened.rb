@@ -46,7 +46,8 @@ REQUIRED_ROOT_DOCS = [
   'YJIT.md',
   'CRUBY-CORPUS.md',
   'TOOLCHAIN.md',
-  'TRUST.md'
+  'TRUST.md',
+  'EXPERIMENTS.md'
 ].freeze
 
 class CheckFailed < StandardError; end

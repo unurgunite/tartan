@@ -21,6 +21,8 @@ Describe the change and why it is needed.
 - [ ] The branch targets the active release branch.
 - [ ] No external tracker references in code, commits, or this description.
 - [ ] The change is limited to the stated scope.
+- [ ] A change that widens the frontend, converter, contracts or Lean model states the observation, the proposition
+      and the equivalence argument from `EXPERIMENTS.md`.
 
 ## Risks
 

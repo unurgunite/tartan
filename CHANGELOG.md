@@ -8,6 +8,12 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- [EXPERIMENTS.md](EXPERIMENTS.md) states the protocol every widening change follows: the observation with its excluded inputs, the proposition, the equivalence argument, the axiom and claim checks, the adapter tests and the comparison against the real runtime with the smallest disagreeing example kept in the corpus. The pull request template asks for it, and the file is part of the guarded root documents.
+
 ## [0.3.0] — 2026-12-24
 
 This release puts the helper scripts, workflows and their pinned linters under the same gate as the Crystal and Lean code.
