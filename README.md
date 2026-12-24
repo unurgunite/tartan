@@ -1015,6 +1015,10 @@ pinned library corpus, which is fetched into a cache and never committed. The ba
 file pins which methods must stay proven while a known-holes file may only shrink; [CRUBY-CORPUS.md](CRUBY-CORPUS.md)
 records the categories, the registries and what the check cannot see.
 
+`ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby and RBS corpus measurements together
+against `scripts/external_targets.json`, keeping agreement/conversion floors and disagreement/unsupported ceilings
+separate. The scheduled and manually dispatched External targets workflow uploads its JSON report as an artifact.
+
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
 
