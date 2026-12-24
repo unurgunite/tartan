@@ -8,11 +8,28 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
+## [0.3.0] — 2026-12-24
+
+This release puts the helper scripts, workflows and their pinned linters under the same gate as the Crystal and Lean code.
 
 ### Added
 
-- `./scripts/lint_helpers.sh` runs shellcheck, actionlint and RuboCop over the helper shell scripts, GitHub workflows and helper Ruby scripts with versions pinned in `.helper-tool-versions` and `Gemfile`; `./scripts/install_helper_tools.sh` installs those tools and runs Bundler, `--self-test` proves each linter catches a bad file, and the Helper lint CI job runs both. The repository also pins Ruby 4.0.10 in `.ruby-version` and lists `rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions` in `Gemfile`. The shell and Ruby helpers were cleaned up for shellcheck and RuboCop, including quoting fixes in `benchmark.sh`, `c_tooling.sh` and the round-trip driver.
+- `./scripts/lint_helpers.sh` runs shellcheck, actionlint and RuboCop over the helper shell scripts, GitHub workflows and helper Ruby scripts with versions pinned in `.helper-tool-versions` and `Gemfile`; `./scripts/install_helper_tools.sh` installs those tools and runs Bundler, `--self-test` proves each linter catches a bad file, and the Helper lint CI job runs both.
+- The repository pins Ruby 4.0.10 in `.ruby-version` and lists `rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions` in `Gemfile`.
+
+### Changed
+
+- The shell and Ruby helpers were cleaned up for shellcheck and RuboCop, including quoting fixes in `benchmark.sh`, `c_tooling.sh` and the round-trip driver.
+
+### Limitations
+
+- The helper linters cover `scripts/`, `.github/workflows/` and the helper Ruby scripts only; the Crystal sources remain with ameba and catalyst, and the Lean sources with `lake lint`.
+- `./scripts/install_helper_tools.sh` fetches shellcheck, actionlint and the Gemfile gems over the network, so a clean machine needs network access once before the helpers can be linted.
+- RuboCop parses the helpers with `TargetRubyVersion: 4.0` from `.rubocop.yml`, while the scripts stay 2.6-safe so the CI helper jobs keep working on an older system Ruby.
+
+### Measured
+
+`crystal spec` reports 726 examples with 0 failures, `./bin/ameba` 166 files with 0 failures, the self-coverage floor records 367 proven of 1394 methods with 0 refuted and 985 cutoffs, `lake build` completes 87 jobs, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.12]`.
 
 ## [0.2.13] — 2026-12-23
 
