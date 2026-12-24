@@ -1414,6 +1414,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.warnings.size.should eq(1)
     result.warnings.first.should contain("declaration for Calc#label")
     result.warnings.first.should contain("the body yields")
+    result.warnings.first.should contain("expected Tartan.Ty.stringTy, got Tartan.Ty.intTy")
   end
 
   it "translates while and until loops to the loop expression" do

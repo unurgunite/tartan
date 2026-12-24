@@ -3,6 +3,7 @@ require "./contracts/entry"
 require "./contracts/loader"
 require "./contracts/declarations"
 require "./contracts/converter"
+require "./contracts/decl_check"
 
 module Tartan
   # Declarative stdlib contracts (see `contracts/` and ADR 0001).

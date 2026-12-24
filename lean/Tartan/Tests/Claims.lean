@@ -95,6 +95,16 @@ def meaningSoundClaim : Prop :=
   ∀ {d : Tartan.Decl.DeclTy} {t : Tartan.Ty},
     Tartan.Decl.Meaning d t → Tartan.Subtype t (Tartan.Decl.toTy d)
 
+/-- The executable declaration checker accepts exactly the types `Meaning` accepts. -/
+def checkNoneIffClaim : Prop :=
+  ∀ (d : Tartan.Decl.DeclTy) (t : Tartan.Ty),
+    Tartan.Decl.check d t = none ↔ Tartan.Decl.Meaning d t
+
+/-- A rejection reason is sound against `Meaning`. -/
+def checkSomeNotMeaningClaim : Prop :=
+  ∀ {d : Tartan.Decl.DeclTy} {t : Tartan.Ty} {reason : Tartan.Decl.RejectReason},
+    Tartan.Decl.check d t = some reason → ¬ Tartan.Decl.Meaning d t
+
 /-- A CRuby type check succeeds exactly on the expected tag. -/
 def checkTypeSomeClaim : Prop :=
   ∀ {v : Tartan.CRuby.VALUE} {expected : Tartan.CRuby.RubyType},
@@ -156,6 +166,12 @@ theorem invalidateVersionClaim_holds : invalidateVersionClaim :=
 theorem meaningSoundClaim_holds : meaningSoundClaim :=
   Tartan.Decl.meaning_sound
 
+theorem checkNoneIffClaim_holds : checkNoneIffClaim :=
+  Tartan.Decl.check_none_iff
+
+theorem checkSomeNotMeaningClaim_holds : checkSomeNotMeaningClaim :=
+  Tartan.Decl.check_some_not_meaning
+
 theorem checkTypeSomeClaim_holds : checkTypeSomeClaim :=
   Tartan.CRuby.VALUE.checkType_some
 
@@ -195,6 +211,8 @@ elab "#audit_axioms" names:ident* : command => do
   Tartan.YJIT.step_preserves
   Tartan.YJIT.invalidate_version
   Tartan.Decl.meaning_sound
+  Tartan.Decl.check_none_iff
+  Tartan.Decl.check_some_not_meaning
   Tartan.CRuby.VALUE.checkType_some
   Tartan.CRuby.Heap.freeze_preserves_invariant
   Tartan.CRuby.Heap.liveSubset_preserves_invariant
