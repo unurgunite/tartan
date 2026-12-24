@@ -405,6 +405,9 @@ module Tartan
         # about its future elements, so it stays unparameterised rather than
         # claiming `bot`.
         private def construct_type(node : ConstructNode, args : Array(IR::Expr)) : IR::Type
+          # A tuple is positional: each element keeps its own type rather than
+          # collapsing into one union.
+          return IR::Type::Tuple.new(args.map(&.static_type)) if node.name == "Tuple"
           element = union_of(node.element_indexes, args)
           # `Top` says nothing about the elements, so it is not a parameter: an
           # `Array(Top)` and an `Array` would have to be checked the same way.

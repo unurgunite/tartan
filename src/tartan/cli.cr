@@ -12,6 +12,7 @@ require "./verify"
 require "./callers"
 require "./server"
 require "./sarif"
+require "./runtime"
 
 module Tartan
   module CLI
@@ -41,6 +42,7 @@ module Tartan
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         declarations Convert RBS and Sorbet RBI into a declarations document
         callers  Check call sites against a declarations document
+        runtime  Observe runtime argument and return classes and compare with types
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -407,6 +409,31 @@ module Tartan
       or option error.
       TEXT
 
+    RUNTIME_USAGE = <<-TEXT
+      Usage: tartan runtime [options] [--] COMMAND [ARGS...]
+
+      Run COMMAND (usually a Ruby test command) with a TracePoint collector,
+      compare observed argument and return classes with declared or inferred
+      types, and report the result.  Ruby classes are normalized to Tartan
+      types; Array and Hash elements are sampled to a bounded depth.
+
+      Options:
+        --paths PATH            Watch source paths (repeatable; default: .)
+        --declarations PATH     Declarations document with parameter/return types
+        --format FORMAT         text or json (default: text)
+        --enforce               Check calls against declarations in the child
+        --fail-fast             With --enforce, raise on the first violation
+        --baseline PATH         Compare observed coverage and violations to PATH
+        --write-baseline PATH   Write the observed baseline to PATH
+        --samples N             Sample at most N elements per Array/Hash (default: 5)
+        --depth N               Sample nested containers to depth N (default: 2)
+        --self-test             Prove a wrong declaration reports violated
+        -h, --help              Show this help
+
+      Exit codes: 0 every observed class matches, 1 a violation was found,
+      2 an option or execution error, 4 the observed-method baseline was not met.
+      TEXT
+
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
@@ -448,7 +475,7 @@ module Tartan
       when "verify"   then verify(argv[1..], output, error, input)
       when "ir"       then ir(argv[1..], output, error, input)
       when "coverage" then coverage(argv[1..], output, error, input)
-      when "corpus", "cert", "premises", "premise-digests"
+      when "corpus", "cert", "premises", "premise-digests", "runtime"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
       when "cache"  then cache(argv[1..], output, error)
@@ -477,6 +504,7 @@ module Tartan
       when "corpus"          then corpus(args, output, error)
       when "cert"            then cert(args, output, error, input)
       when "premise-digests" then premise_digests(args, output, error)
+      when "runtime"         then runtime_command(args, output, error, input)
       else                        premises(args, output, error)
       end
     end
@@ -2338,6 +2366,165 @@ module Tartan
 
     private def self.unknown_declaration_option(arg : String, error : IO) : Int32?
       error.puts "tartan declarations: unknown option #{arg}"
+    end
+
+    class RuntimeOptions
+      property paths = [] of String
+      property declarations_path : String?
+      property format = "text"
+      property? enforce = false
+      property? fail_fast = false
+      property baseline_path : String?
+      property write_baseline_path : String?
+      property samples = 5
+      property depth = 2
+      property? self_test = false
+      property command = [] of String
+    end
+
+    private def self.runtime_command(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print RUNTIME_USAGE
+        return EXIT_OK
+      end
+      options = parse_runtime_args(args, error) || return EXIT_ERROR
+      return Runtime.self_test(error) if options.self_test?
+      if options.command.empty?
+        error.puts "tartan runtime: expected a command after --"
+        return EXIT_ERROR
+      end
+      options.paths << "." if options.paths.empty?
+      request = Runtime::Request.new(
+        options.command, options.paths, options.declarations_path, options.format,
+        options.enforce?, options.fail_fast?, options.baseline_path, options.write_baseline_path,
+        options.samples, options.depth,
+      )
+      Runtime.observe(request, output, error, input)
+    end
+
+    private def self.parse_runtime_args(args : Array(String), error : IO) : RuntimeOptions?
+      options = RuntimeOptions.new
+      index = parse_runtime_options(args, options, error)
+      return unless index
+      options.command = args[index..]
+      options.command = options.command[1..] if options.command.first? == "--"
+      validate_runtime_format(options, error)
+    end
+
+    private def self.parse_runtime_options(args : Array(String), options : RuntimeOptions, error : IO) : Int32?
+      index = 0
+      while index < args.size
+        arg = args[index]
+        break unless arg.starts_with?("-")
+        break if arg == "--"
+        value = runtime_inline_value(arg)
+        name = value ? arg.split('=', 2)[0] : arg
+        step = runtime_flag(args, index, name, value, options, error)
+        return unless step
+        index += step
+      end
+      index
+    end
+
+    private def self.runtime_inline_value(arg : String) : String?
+      arg.includes?('=') ? arg.split('=', 2)[1] : nil
+    end
+
+    private def self.runtime_flag(
+      args : Array(String),
+      index : Int32,
+      name : String,
+      inline : String?,
+      options : RuntimeOptions,
+      error : IO,
+    ) : Int32?
+      return runtime_boolean_flag(name, options, error) if BOOLEAN_RUNTIME_FLAGS.includes?(name)
+      runtime_value_flag(args, index, name, inline, options, error)
+    end
+
+    BOOLEAN_RUNTIME_FLAGS = ["--enforce", "--fail-fast", "--self-test"]
+
+    private def self.runtime_boolean_flag(name : String, options : RuntimeOptions, error : IO) : Int32?
+      case name
+      when "--enforce"   then options.enforce = true
+      when "--fail-fast" then options.fail_fast = true
+      when "--self-test" then options.self_test = true
+      else
+        error.puts "tartan runtime: unknown option #{name}"
+        return
+      end
+      1
+    end
+
+    private def self.runtime_value_flag(
+      args : Array(String),
+      index : Int32,
+      name : String,
+      inline : String?,
+      options : RuntimeOptions,
+      error : IO,
+    ) : Int32?
+      unless VALUE_RUNTIME_FLAGS.includes?(name)
+        error.puts "tartan runtime: unknown option #{name}"
+        return
+      end
+      value = inline || args[index + 1]?
+      if value.nil? || value.empty?
+        error.puts "tartan runtime: #{name} requires a value"
+        return
+      end
+      set_runtime_value(name, value, options, error)
+      return if runtime_value_error?(name, value)
+      inline ? 1 : 2
+    end
+
+    VALUE_RUNTIME_FLAGS = ["--paths", "--declarations", "--format", "--baseline", "--write-baseline", "--samples", "--depth"]
+
+    private def self.set_runtime_value(name : String, value : String, options : RuntimeOptions, error : IO) : Nil
+      case name
+      when "--paths"          then options.paths << value
+      when "--declarations"   then options.declarations_path = value
+      when "--format"         then options.format = value
+      when "--baseline"       then options.baseline_path = value
+      when "--write-baseline" then options.write_baseline_path = value
+      when "--samples"        then options.samples = parse_positive_int(value, name, error)
+      when "--depth"          then options.depth = parse_nonnegative_int(value, name, error)
+      end
+    end
+
+    private def self.runtime_value_error?(name : String, value : String) : Bool
+      if name == "--samples"
+        return value.to_i?.nil? || value.to_i <= 0
+      end
+      if name == "--depth"
+        number = value.to_i?
+        return number.nil? || number < 0
+      end
+      false
+    end
+
+    private def self.parse_positive_int(value : String, name : String, error : IO) : Int32
+      number = value.to_i?
+      if number.nil? || number <= 0
+        error.puts "tartan runtime: #{name} expects a positive integer"
+        return 5
+      end
+      number
+    end
+
+    private def self.parse_nonnegative_int(value : String, name : String, error : IO) : Int32
+      number = value.to_i?
+      if number.nil? || number < 0
+        error.puts "tartan runtime: #{name} expects a non-negative integer"
+        return 2
+      end
+      number
+    end
+
+    private def self.validate_runtime_format(options : RuntimeOptions, error : IO) : RuntimeOptions?
+      return options if options.format == "text" || options.format == "json"
+      error.puts "tartan runtime: unknown format #{options.format}"
+      nil
     end
 
     private def self.write_declarations(document : String, path : String?, output : IO, error : IO) : Bool

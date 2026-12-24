@@ -43,6 +43,7 @@ REQUIRED_ROOT_DOCS = [
   'SERVER.md',
   'MUTATIONS.md',
   'FIDELITY.md',
+  'RUNTIME.md',
   'ZJIT.md',
   'YJIT.md',
   'CRUBY-CORPUS.md',

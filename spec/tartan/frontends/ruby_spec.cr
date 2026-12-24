@@ -1252,6 +1252,15 @@ describe Tartan::Frontends::Ruby::Frontend do
     single_method("def label\n  {}\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
   end
 
+  it "gives a range literal its endpoint type" do
+    single_method("def label\n  1..5\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Range" [Tartan.Ty.intTy]),
+    )
+    single_method("def label\n  \"a\"..\"z\"\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Range" [Tartan.Ty.stringTy]),
+    )
+  end
+
   # `a, b = 1, 2` binds both names to a part of one value, so each name gets the
   # element type of that value.
   it "binds every name of a multiple assignment" do

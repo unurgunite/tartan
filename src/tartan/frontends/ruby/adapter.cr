@@ -155,7 +155,7 @@ module Tartan
         # A list has one element type for all its parts.  A hash is a flat list of
         # keys and values, so only the values describe the element type.
         private def element_indexes(node : Serializer::Node, size : Int32) : Array(Int32)
-          return (0...size).to_a if node.name == "ArrayNode"
+          return (0...size).to_a if node.name == "ArrayNode" || node.name == "RangeNode"
           return [] of Int32 unless node.name == "HashNode" || node.name == "KeywordHashNode"
           (0...size).select(&.odd?)
         end
