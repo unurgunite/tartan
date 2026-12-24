@@ -2,6 +2,7 @@ require "../../ir"
 require "../../contracts"
 
 require "./nodes"
+require "./call_site"
 require "./symbol_table"
 require "./unsupported"
 
@@ -90,6 +91,9 @@ module Tartan
 
         getter cutoffs : Array(IR::CutoffEvent)
         getter hypotheses : Array(IR::Hypothesis)
+        # Every call expression this translator saw, with the types inferred at
+        # the site, for the interfile call-site pass.
+        getter call_sites = [] of CallSite
         # The imported signature this method was proved against, if any.
         getter used_declaration : Contracts::Declarations::Signature?
 
@@ -635,6 +639,7 @@ module Tartan
           @tail_call = false
           receiver = node.receiver.try { |child| translate_expr(child) }
           args = node.args.map { |arg| translate_expr(arg) }
+          record_call_site(node, receiver, args)
           call_purity = purity(node, receiver)
           # A pure or read-only call cannot change what an instance variable
           # holds; anything else may, so what was written before it is dropped.
@@ -651,6 +656,25 @@ module Tartan
             block_return_type(node, receiver, body, tail),
             call_purity,
           ).with_span(node.span)
+        end
+
+        private def record_call_site(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr)) : Nil
+          span = node.span
+          return unless span
+          self_receiver = node.receiver.nil? || node.receiver.is_a?(SelfNode)
+          @call_sites << CallSite.new(
+            @file,
+            span.start_line,
+            span.start_column,
+            @symbol,
+            @owner,
+            @class_method,
+            self_receiver,
+            self_receiver ? nil : receiver.try(&.static_type.normalize),
+            node.name,
+            args.map(&.static_type.normalize),
+            !node.block.nil?,
+          )
         end
 
         private def plain_call(

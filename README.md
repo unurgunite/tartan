@@ -410,6 +410,19 @@ Converts `.rbs` and `.rbi` files, or directories walked recursively, into a decl
 constructs are reported as diagnostics instead of being widened to `untyped`. `--manifest PATH` writes a sidecar with
 each input file's raw SHA-256, the converter version and the canonical digest of the produced document.
 
+### callers
+
+```shell
+tartan callers --declarations declarations.json lib/
+tartan callers --declarations declarations.json --format json lib/
+```
+
+Checks call sites across Ruby and Crystal files, or directories walked recursively, against a declarations document.
+The receiver and argument types come from the inferred IR: a call is `proven` when every argument type is a subtype
+of the declared parameter type, `refuted` with a witness when an argument is visibly outside it, and a `cutoff` when
+the receiver is ambiguous or the declaration is missing. The report is ordered by file, line and column and exits
+`1` when any call site is refuted.
+
 ### coverage
 
 ```shell

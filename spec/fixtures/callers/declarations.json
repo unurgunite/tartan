@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan 0.3.0",
+  "methods": [
+    {"owner": "Calc", "method": "add", "class_method": false,
+     "params": [{"name": "value", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Uses", "method": "good", "class_method": false,
+     "params": [{"name": "calc", "type": "Calc", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Uses", "method": "bad", "class_method": false,
+     "params": [{"name": "calc", "type": "Calc", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Uses", "method": "ambiguous", "class_method": false,
+     "params": [{"name": "thing", "type": "untyped", "kind": "required"}],
+     "return_type": "Integer"}
+  ]
+}

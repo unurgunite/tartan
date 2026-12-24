@@ -203,6 +203,7 @@ declarations document, so a reviewer can compare both.
 ```bash
 tartan declarations lib/ sig/ --output declarations.json --manifest declarations.manifest.json
 tartan verify lib/foo.rb --declarations declarations.json
+tartan callers --declarations declarations.json lib/ --format json
 ```
 
 Owners are canonicalized before signatures are written. Nested blocks combine (`module A; class B` is `A::B`), compact
@@ -227,6 +228,15 @@ methods still produce a usable document. Overloaded methods, block and procedure
 `T.all`) and types outside the mapping are omitted rather than widened to `untyped`, so a diagnostic always names what
 was left out. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
 own, and declarations loaded from RBS remain assumptions rather than proved facts.
+
+### Checking call sites
+
+`tartan callers --declarations PATH [--format text|json] PATH...` checks call sites across Ruby and Crystal files, or
+directories walked recursively, against the loaded declarations. It resolves each receiver to an owner, looks up the
+signature by owner, method name and arity, and compares the inferred argument types with the declared parameter types.
+A subtype is `proven`, a visibly disjoint argument is `refuted` with a witness, and an unknown or union receiver,
+missing declaration, keyword parameter or block mismatch stays a `cutoff`. The report is ordered by file, line and
+column and exits `1` when any call site is refuted.
 
 ## Deriving the bundled contracts
 

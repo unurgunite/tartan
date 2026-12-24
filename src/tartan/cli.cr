@@ -9,6 +9,7 @@ require "./certificate"
 require "./backends/lean4/emitter"
 require "./frontends"
 require "./verify"
+require "./callers"
 require "./server"
 require "./sarif"
 
@@ -39,6 +40,7 @@ module Tartan
         c-audit  Audit CRuby C payload accesses for type checks
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         declarations Convert RBS and Sorbet RBI into a declarations document
+        callers  Check call sites against a declarations document
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -385,6 +387,26 @@ module Tartan
       was found, 2 execution or option error.
       TEXT
 
+    CALLERS_USAGE = <<-TEXT
+      Usage: tartan callers --declarations PATH [options] PATH...
+
+      Check every call site in the given Ruby and Crystal files, or directories
+      walked recursively, against an imported declarations document.  The
+      receiver and argument types come from the frontend's inferred IR.
+
+      Options:
+        --declarations PATH   Read declared signatures from PATH, `-` for stdin
+        --format FORMAT       text or json (default: text)
+        -h, --help            Show this help
+
+      A call is proven when every argument type is a subtype of the declared
+      parameter type, refuted when an argument is visibly outside it, and a
+      cutoff when the receiver is ambiguous or the declaration is missing.
+
+      Exit codes: 0 no refuted call site, 1 a call site was refuted, 2 execution
+      or option error.
+      TEXT
+
     DOCTOR_USAGE = <<-TEXT
       Usage: tartan doctor [options]
 
@@ -417,20 +439,31 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "c-audit"      then c_audit(argv[1..], output, error)
-      when "zjit-audit"   then zjit_audit(argv[1..], output, error)
-      when "declarations" then declarations(argv[1..], output, error)
-      when "doctor"       then doctor(argv[1..], output, error)
-      when "lean"         then lean(argv[1..], output, error, input)
-      when "verify"       then verify(argv[1..], output, error, input)
-      when "ir"           then ir(argv[1..], output, error, input)
-      when "coverage"     then coverage(argv[1..], output, error, input)
+      when "c-audit"    then c_audit(argv[1..], output, error)
+      when "zjit-audit" then zjit_audit(argv[1..], output, error)
+      when "declarations", "callers"
+        tool_command(argv.first, argv[1..], output, error, input)
+      when "doctor"   then doctor(argv[1..], output, error)
+      when "lean"     then lean(argv[1..], output, error, input)
+      when "verify"   then verify(argv[1..], output, error, input)
+      when "ir"       then ir(argv[1..], output, error, input)
+      when "coverage" then coverage(argv[1..], output, error, input)
       when "corpus", "cert", "premises", "premise-digests"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
       when "cache"  then cache(argv[1..], output, error)
       else               unknown_command(argv.first, error)
       end
+    end
+
+    private def self.tool_command(
+      command : String,
+      args : Array(String),
+      output : IO,
+      error : IO,
+      input : IO,
+    ) : Int32
+      command == "declarations" ? declarations(args, output, error) : callers(args, output, error, input)
     end
 
     private def self.offline_command(
@@ -2317,6 +2350,102 @@ module Tartan
     rescue ex : File::Error
       error.puts "tartan declarations: cannot write #{path}: #{ex.message}"
       false
+    end
+
+    # Parsed options for the `callers` command.
+    class CallersOptions
+      property declarations_path : String?
+      property format : String = "text"
+      getter paths = [] of String
+    end
+
+    private def self.callers(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print CALLERS_USAGE
+        return EXIT_OK
+      end
+      options = parse_callers_args(args, error) || return EXIT_ERROR
+      run_callers(options, output, error, input)
+    rescue ex : Callers::Error | Contracts::Error | Frontends::Syntax::Unsupported | Frontends::Syntax::ParseError | Frontends::Syntax::InternalError | File::Error | IO::Error
+      error.puts "tartan callers: #{frontend_failure(ex)}"
+      EXIT_ERROR
+    end
+
+    private def self.run_callers(
+      options : CallersOptions,
+      output : IO,
+      error : IO,
+      input : IO,
+    ) : Int32
+      return callers_error(error, "expected at least one Ruby or Crystal source path") if options.paths.empty?
+      unless {"text", "json"}.includes?(options.format)
+        return callers_error(error, "unknown format #{options.format}")
+      end
+      path = options.declarations_path
+      return callers_error(error, "--declarations PATH is required") unless path
+      declarations = declarations(path, input)
+      return EXIT_ERROR unless declarations
+      report = Callers.analyze(options.paths, declarations)
+      output.print options.format == "json" ? report.to_json + "\n" : report.to_text
+      report.exit_code
+    end
+
+    private def self.callers_error(error : IO, message : String) : Int32
+      error.puts "tartan callers: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.parse_callers_args(args : Array(String), error : IO) : CallersOptions?
+      options = CallersOptions.new
+      index = 0
+      while index < args.size
+        step = parse_callers_arg(args, index, options, error)
+        return unless step
+        index += step
+      end
+      options
+    end
+
+    private def self.parse_callers_arg(
+      args : Array(String),
+      index : Int32,
+      options : CallersOptions,
+      error : IO,
+    ) : Int32?
+      arg = args[index]
+      return callers_value(args[index + 1]?, arg, options, error, 2) if arg == "--declarations" || arg == "--format"
+      if arg.starts_with?("--declarations=")
+        return callers_value(arg["--declarations=".size..], "--declarations", options, error, 1)
+      end
+      if arg.starts_with?("--format=")
+        return callers_value(arg["--format=".size..], "--format", options, error, 1)
+      end
+      return callers_unknown(arg, error) if arg.starts_with?("-")
+      options.paths << arg
+      1
+    end
+
+    private def self.callers_value(
+      value : String?,
+      arg : String,
+      options : CallersOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan callers: #{arg} requires a value"
+        return
+      end
+      if arg == "--format"
+        options.format = value
+      else
+        options.declarations_path = value
+      end
+      step
+    end
+
+    private def self.callers_unknown(arg : String, error : IO) : Int32?
+      error.puts "tartan callers: unknown option #{arg}"
     end
   end
 end
