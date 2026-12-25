@@ -16,3 +16,5 @@ checkType_some
 freeze_preserves_invariant
 liveSubset_preserves_invariant
 heap_refines_nominal
+check_none_iff
+check_some_not_meaning

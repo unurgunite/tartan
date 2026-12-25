@@ -51,4 +51,45 @@ theorem dropping_nil_changes_the_set :
     ¬ Meaning (.nominal "Array" [.stringTy]) (.nominal "Array" [.nilTy]) :=
   nilable_argument_changes_the_set.2
 
+
+/-- The executable checker accepts a union member. -/
+theorem check_accepts_union_member :
+    check (.union [.intTy, .stringTy]) .stringTy = none := rfl
+
+/-- The executable checker returns the concrete mismatch reason. -/
+theorem check_rejects_primitive_mismatch :
+    check .stringTy .intTy = some (.mismatch .stringTy .intTy) := rfl
+
+/-- A nominal argument mismatch points at the rejected argument index. -/
+theorem check_rejects_nominal_argument :
+    check (.nominal "Array" [.stringTy]) (.nominal "Array" [.intTy]) =
+      some (.element 0 (.mismatch .stringTy .intTy)) := rfl
+
+/-- Nominal names are compared before arguments. -/
+theorem check_rejects_nominal_name :
+    check (.nominal "Array" [.stringTy]) (.nominal "Set" [.stringTy]) =
+      some (.nominalName "Array" "Set") := rfl
+
+/-- Tuple arity is checked before elements. -/
+theorem check_rejects_tuple_arity :
+    check (.tuple [.intTy]) (.tuple [.intTy, .stringTy]) =
+      some (.tupleArity 1 2) := rfl
+
+/-- A rejection reason proves the type is not accepted. -/
+theorem check_rejects_nominal_sound :
+    ¬ Meaning (.nominal "Array" [.stringTy]) (.nominal "Array" [.intTy]) :=
+  check_some_not_meaning check_rejects_nominal_argument
+
+/-- The proof-carrying decision returns the rejection reason. -/
+theorem decide_returns_rejection :
+    Tartan.Decl.decide (.stringTy) (.intTy) = .rejected (.mismatch .stringTy .intTy) := rfl
+
+/-- The proof-carrying decision accepts with a `Meaning` proof. -/
+theorem decide_accepts_union :
+    ∃ h : Meaning (.union [.intTy, .stringTy]) .stringTy,
+      Tartan.Decl.decide (.union [.intTy, .stringTy]) .stringTy = .accepted h := by
+  have h : check (.union [.intTy, .stringTy]) .stringTy = none := rfl
+  refine ⟨(check_none_iff _ _).mp h, ?_⟩
+  simp [Tartan.Decl.decide, h]
+
 end Tartan.Tests.DeclSemantics

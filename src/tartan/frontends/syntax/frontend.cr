@@ -170,7 +170,9 @@ module Tartan
             declared = signature.return_type.normalize
             inferred = method.body.static_type.normalize
             next unless IR::Type.refutable?(inferred, declared)
-            "declaration for #{signature.symbol} promises #{declared.to_lean}, the body yields #{inferred.to_lean}"
+            reason = Contracts::DeclCheck.check(declared, inferred)
+            suffix = reason ? " (#{reason})" : ""
+            "declaration for #{signature.symbol} promises #{declared.to_lean}, the body yields #{inferred.to_lean}#{suffix}"
           end
         end
 

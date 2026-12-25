@@ -148,7 +148,9 @@ declarations. An annotation in the source wins over an imported signature, becau
 When a call asks for a method's result type, the lookup order is: the source annotation, the imported declaration
 document, then the body type inferred from the source. A declaration therefore answers the caller even when the body
 would produce another type. When the declared and inferred types are visibly disjoint, translation prints a warning
-naming both types, so a stale declaration is not silent. Warnings go to stderr and change neither the verdict nor the
+naming both types, so a stale declaration is not silent. The warning also carries the concrete rejection reason from
+`Tartan::Contracts::DeclCheck`, which mirrors the executable Lean checker, so the reader sees the expected and actual
+kernel types rather than only the two declaration shapes. Warnings go to stderr and change neither the verdict nor the
 exit code.
 
 A setter with a typed parameter, either from a source annotation or from a declaration document, also gives its
@@ -237,6 +239,12 @@ signature by owner, method name and arity, and compares the inferred argument ty
 A subtype is `proven`, a visibly disjoint argument is `refuted` with a witness, and an unknown or union receiver,
 missing declaration, keyword parameter or block mismatch stays a `cutoff`. The report is ordered by file, line and
 column and exits `1` when any call site is refuted.
+
+The supported fragment is also executable in Lean: `Tartan.Decl.check` decides whether a parsed kernel type is accepted
+by a declaration type and returns `Tartan.Decl.RejectReason` when it is not. `check_none_iff` proves that the checker
+accepts exactly the types `Meaning` accepts, and `check_some_not_meaning` proves that every returned reason rules out
+acceptance. `Tartan::Contracts::DeclCheck` mirrors that decision in Crystal for diagnostics and tests; the text parser
+and renderer stay outside the proved contract, because `check` operates on already-parsed `IR::Type` values.
 
 ## Deriving the bundled contracts
 
