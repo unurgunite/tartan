@@ -83,12 +83,14 @@ module Tartan
         end
 
         private def container_name(text : String) : String?
-          match = /\A(?:class|module)\s+([A-Za-z_][A-Za-z0-9_:]*)/.match(text)
-          match.try &.[1]
+          match = /\A(?:class|module)\s+(::)?([A-Za-z_][A-Za-z0-9_:]*)/.match(text)
+          return unless match
+          match[1]? ? "::#{match[2]}" : match[2]
         end
 
         private def qualify(parent : String?, name : String) : String
-          return name if parent.nil? || name.includes?("::")
+          return name.lstrip(':') if name.starts_with?("::")
+          return name if parent.nil? || name.empty?
           "#{parent}::#{name}"
         end
 
@@ -230,7 +232,7 @@ module Tartan
           return unless match
           return unless signature = pending
           begin
-            add_method(owner, match[2], !match[1]?.nil?, match[3], signature)
+            add_method(owner, match[2], !match[1]?.nil?, match[3], signature, line)
           rescue ex : Unsupported | Contracts::Error
             @context.add_diagnostic(line, ex.message || "unsupported method declaration")
           end
@@ -242,10 +244,11 @@ module Tartan
           class_method : Bool,
           args_text : String,
           signature : SorbetSignature,
+          line : Int32,
         ) : Nil
           def_params = read_def_params(args_text)
           params = merge_params(def_params, signature, name)
-          @context.add_signature(Declarations::Signature.new(owner, name, class_method, params, signature.return_type))
+          @context.add_signature(Declarations::Signature.new(owner, name, class_method, params, signature.return_type), line)
         end
 
         private def merge_params(def_params : Array(DefParam), signature : SorbetSignature, method : String) : Array(Declarations::Parameter)

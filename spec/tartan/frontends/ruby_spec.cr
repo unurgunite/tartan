@@ -1468,6 +1468,30 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]))
   end
 
+  it "uses a declared return type for a known nominal receiver" do
+    source = <<-RUBY
+      class Calc
+      end
+
+      class Uses
+        def run(calc)
+          calc.answer
+        end
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": "Calc", "method": "answer", "class_method": false,
+       "params": [], "return_type": "String"},
+      {"owner": "Uses", "method": "run", "class_method": false,
+       "params": [{"name": "calc", "type": "Calc", "kind": "required"}],
+       "return_type": "untyped"}
+      JSON
+    result = translate_declared(source, declarations)
+    method = result.methods.find!(&.name.==("run"))
+    method.inferred_return_type.should eq(Tartan::IR::Type::StringTy.new)
+    method.assumptions.map(&.source).should contain("declaration")
+  end
+
   it "resolves a declared self return type to the owning class" do
     source = <<-RUBY
       class Builder

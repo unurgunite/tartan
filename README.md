@@ -403,11 +403,12 @@ Reads a canonical method JSON payload and prints a self-contained Lean module. A
 ### declarations
 
 ```shell
-tartan declarations lib/ --output declarations.json
+tartan declarations lib/ --output declarations.json --manifest declarations.manifest.json
 ```
 
 Converts `.rbs` and `.rbi` files, or directories walked recursively, into a declarations JSON document. Unsupported
-constructs are reported as diagnostics instead of being widened to `untyped`.
+constructs are reported as diagnostics instead of being widened to `untyped`. `--manifest PATH` writes a sidecar with
+each input file's raw SHA-256, the converter version and the canonical digest of the produced document.
 
 ### coverage
 

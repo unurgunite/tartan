@@ -1,3 +1,4 @@
+require "digest/sha256"
 require "../version"
 require "../limits"
 require "./declarations"
@@ -14,6 +15,11 @@ module Tartan
     module Converter
       extend self
 
+      # One input file and the digest of the bytes that produced the
+      # declarations.  The digest is over the raw source, not the parsed
+      # signatures, so a whitespace or comment edit is visible to a reviewer.
+      record SourceFile, path : String, sha256 : String, kind : String
+
       # The converted signatures plus any constructs that could not be
       # represented.  `document` is still valid when diagnostics are present:
       # unsupported methods are omitted rather than widened to Top.
@@ -22,17 +28,49 @@ module Tartan
         getter source_version : String
         getter signatures : Array(Declarations::Signature)
         getter diagnostics : Array(Diagnostic)
+        getter sources : Array(SourceFile)
 
         def initialize(
           @source : String,
           @source_version : String,
           @signatures : Array(Declarations::Signature),
           @diagnostics : Array(Diagnostic),
+          @sources : Array(SourceFile) = [] of SourceFile,
         )
         end
 
         def success? : Bool
           @diagnostics.empty?
+        end
+
+        # Digest over the canonical signatures, independent of input order.
+        def canonical_digest : String
+          Declarations::Set.new(@source, @source_version, @signatures).digest
+        end
+
+        # The provenance sidecar: what the converter read, the version that read
+        # it, and the digest of the canonical document it produced.
+        def manifest : String
+          JSON.build do |json|
+            json.object do
+              json.field "schema_version", Declarations::SCHEMA_VERSION
+              json.field "converter_version", @source_version
+              json.field "source", @source
+              json.field "canonical_digest", canonical_digest
+              json.field "signature_count", @signatures.size
+              json.field "sources" do
+                json.array do
+                  @sources.each do |source|
+                    json.object do
+                      json.field "path", source.path
+                      json.field "kind", source.kind
+                      json.field "sha256", source.sha256
+                    end
+                  end
+                end
+              end
+            end
+          end
         end
 
         def document : String
@@ -83,16 +121,45 @@ module Tartan
 
       def convert_paths(paths : Array(String)) : Result
         files = collect_files(paths)
-        signatures = [] of Declarations::Signature
-        diagnostics = [] of Diagnostic
-        kinds = [] of String
+        merged = Merged.new
         files.each do |path|
-          result = convert_file(path)
-          kinds << result.source
-          signatures.concat(result.signatures)
-          diagnostics.concat(result.diagnostics)
+          source = read_file(path)
+          result = convert_source(source, path)
+          merged.add(path, result)
         end
-        Result.new(source_name(kinds), source_version, signatures, diagnostics)
+        Result.new(source_name(merged.kinds), source_version, merged.signatures, merged.diagnostics, merged.sources)
+      end
+
+      # Cross-file merge state: reopened owners contribute once, identical
+      # signatures collapse, and a conflicting signature is diagnosed instead
+      # of the last file silently winning.
+      private class Merged
+        getter signatures = [] of Declarations::Signature
+        getter diagnostics = [] of Diagnostic
+        getter sources = [] of SourceFile
+        getter kinds = [] of String
+
+        def initialize
+          @by_symbol = {} of String => Declarations::Signature
+        end
+
+        def add(path : String, result : Result) : Nil
+          @kinds << result.source
+          @sources << SourceFile.new(path, result.sources.first.sha256, result.source)
+          result.signatures.each { |signature| merge(path, signature) }
+          @diagnostics.concat(result.diagnostics)
+        end
+
+        private def merge(path : String, signature : Declarations::Signature) : Nil
+          existing = @by_symbol[signature.symbol]?
+          if existing
+            return if existing.canonical_json == signature.canonical_json
+            @diagnostics << Diagnostic.new(path, 1, "conflicting declaration for #{signature.symbol}")
+          else
+            @by_symbol[signature.symbol] = signature
+            @signatures << signature
+          end
+        end
       end
 
       def convert_source(source : String, path : String) : Result
@@ -103,12 +170,8 @@ module Tartan
         rescue ex : Unsupported | Contracts::Error
           context.add_diagnostic(1, ex.message || "unsupported declaration source")
         end
-        Result.new(kind, source_version, context.signatures, context.diagnostics)
-      end
-
-      private def convert_file(path : String) : Result
-        source = read_file(path)
-        convert_source(source, path)
+        sources = [SourceFile.new(path, Digest::SHA256.hexdigest(source), kind)]
+        Result.new(kind, source_version, context.signatures, context.diagnostics, sources)
       end
 
       private def parse_into(context : Context, source : String, kind : String) : Nil

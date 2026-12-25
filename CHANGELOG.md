@@ -21,6 +21,7 @@ This release puts the helper scripts, workflows and their pinned linters under t
 ### Added
 
 - `scripts/check_external_targets.rb` measures the pinned CRuby and RBS corpus targets together against `scripts/external_targets.json`, ratcheting agreement and conversion floors separately from disagreement and unsupported ceilings, and the scheduled External targets workflow uploads the JSON report.
+- `tartan declarations` canonicalizes RBS owners across nesting, compact paths and absolute names, merges reopened classes, diagnoses conflicting signatures, writes a `--manifest` provenance sidecar with raw source digests and the canonical document digest, and lets a nominal receiver's call return type come from the loaded declarations.
 - `./scripts/lint_helpers.sh` runs shellcheck, actionlint and RuboCop over the helper shell scripts, GitHub workflows and helper Ruby scripts with versions pinned in `.helper-tool-versions` and `Gemfile`; `./scripts/install_helper_tools.sh` installs those tools and runs Bundler, `--self-test` proves each linter catches a bad file, and the Helper lint CI job runs both.
 - The repository pins Ruby 4.0.10 in `.ruby-version` and lists `rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions` in `Gemfile`.
 

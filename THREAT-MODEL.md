@@ -49,7 +49,10 @@ boundary for a reader of a verdict.
 - Imported contract manifests and declaration documents are parsed as untrusted data: byte size
   (`TARTAN_MAX_IMPORT_BYTES`, 4 MiB), entry count (`TARTAN_MAX_IMPORT_ENTRIES`, 10,000), type nesting depth
   (`TARTAN_MAX_TYPE_DEPTH`, 64), empty names or types, arity/parameter mismatches, duplicate contract keys or
-  declarations, unknown parameter kinds and invalid purity tokens are rejected before use. `0` disables a numeric cap.
+  conflicting declarations for one symbol, unknown parameter kinds and invalid purity tokens are rejected before use.
+  Identical duplicate declarations are deduplicated. `0` disables a numeric cap. The `--manifest` sidecar records raw
+  source SHA-256 digests and the canonical document digest; it is provenance, not a trust upgrade, and declarations
+  loaded from local RBS remain assumptions.
 - Emitted Lean escapes identifiers and string literals before writing modules.
 
 ## Out of scope / known gaps

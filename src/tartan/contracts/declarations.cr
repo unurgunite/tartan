@@ -169,9 +169,14 @@ module Tartan
         end
 
         def lookup(owner : String?, method : String, class_method : Bool) : Signature?
-          @signatures.find do |signature|
-            signature.owner == owner && signature.method == method && signature.class_method? == class_method
+          owners = owner.nil? ? ["Object", nil] : [owner]
+          owners.each do |candidate|
+            found = @signatures.find do |signature|
+              signature.owner == candidate && signature.method == method && signature.class_method? == class_method
+            end
+            return found if found
           end
+          nil
         end
 
         # Digest over the canonically sorted set, so the document may list
@@ -240,8 +245,7 @@ module Tartan
         if (limit = Limits.max_import_entries) && document.methods.size.to_i64 > limit
           raise Error.new("declarations document has #{document.methods.size} methods, limit is #{limit} (#{Limits::MAX_IMPORT_ENTRIES_ENV})")
         end
-        signatures = document.methods.map { |raw| signature(raw) }
-        validate_unique(signatures)
+        signatures = deduplicate(document.methods.map { |raw| signature(raw) })
         Set.new(document.source, document.source_version, signatures)
       rescue ex : JSON::ParseException
         raise Error.new("cannot parse declarations: #{ex.message}")
@@ -272,12 +276,19 @@ module Tartan
         end
       end
 
-      private def validate_unique(signatures : Array(Signature)) : Nil
-        seen = ::Set(String).new
+      private def deduplicate(signatures : Array(Signature)) : Array(Signature)
+        by_symbol = {} of String => Signature
+        result = [] of Signature
         signatures.each do |signature|
-          raise Error.new("duplicate declaration for #{signature.symbol}") if seen.includes?(signature.symbol)
-          seen << signature.symbol
+          existing = by_symbol[signature.symbol]?
+          if existing
+            next if existing.canonical_json == signature.canonical_json
+            raise Error.new("conflicting declaration for #{signature.symbol}")
+          end
+          by_symbol[signature.symbol] = signature
+          result << signature
         end
+        result
       end
     end
   end

@@ -18,9 +18,17 @@ module Tartan
         def initialize(@path : String)
           @signatures = [] of Declarations::Signature
           @diagnostics = [] of Diagnostic
+          @by_symbol = {} of String => Declarations::Signature
         end
 
-        def add_signature(signature : Declarations::Signature) : Nil
+        def add_signature(signature : Declarations::Signature, line : Int32 = 1) : Nil
+          existing = @by_symbol[signature.symbol]?
+          if existing
+            return if existing.canonical_json == signature.canonical_json
+            add_diagnostic(line, "conflicting declaration for #{signature.symbol}")
+            return
+          end
+          @by_symbol[signature.symbol] = signature
           @signatures << signature
         end
 
