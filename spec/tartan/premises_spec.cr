@@ -87,6 +87,7 @@ describe Tartan::Premises::Runner do
       report.violated.should be_empty
       report.checks.first.outcome.should eq(Tartan::Premises::Outcome::Held)
       report.checks.first.actual.should eq("Integer")
+      report.checks.first.runtime_reads.should eq("10")
     end
   end
 

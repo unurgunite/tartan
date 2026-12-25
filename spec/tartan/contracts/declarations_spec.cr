@@ -236,4 +236,15 @@ describe Tartan::Contracts::TypeParser do
   it "makes an unknown name a nominal type" do
     Tartan::Contracts::TypeParser.parse("Integr").should be_a(Tartan::IR::Type::Nominal)
   end
+
+  it "rejects malformed type text" do
+    [
+      "", "   ", "Integer |", "| Integer", "Integer | | String", "Array(", "Integer)",
+      "(Integer)", "Array()", "Array(Integer,)", "Tuple(Int,)", "Foo(Bar)(Baz)",
+    ].each do |text|
+      expect_raises(Tartan::Contracts::Error) do
+        Tartan::Contracts::TypeParser.parse(text)
+      end
+    end
+  end
 end

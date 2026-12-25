@@ -73,6 +73,10 @@ fi
 if [[ -f "$root/scripts/check_gem_rbs.rb" ]]; then
   require_both "gem RBS conformance" "ruby scripts/check_gem_rbs.rb"
 fi
+if [[ -f "$root/scripts/check_external_targets.rb" ]]; then
+  require_readme "external targets" "ruby scripts/check_external_targets.rb"
+fi
+require_both "runtime observer" "./bin/tartan runtime --self-test"
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean setup" ".github/actions/lean-setup"

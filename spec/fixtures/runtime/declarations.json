@@ -33,6 +33,9 @@
      "params": [
        {"name": "block", "type": "untyped", "kind": "block"}
      ],
-     "return_type": "String"}
+     "return_type": "String"},
+    {"owner": "Calc", "method": "custom", "class_method": false,
+     "params": [],
+     "return_type": "Set(String)"}
   ]
 }

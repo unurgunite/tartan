@@ -89,12 +89,15 @@ module Tartan
       getter actual : String
       # The active Ruby definition behind the premise, when it has one.
       getter provenance : PremiseDigest::Definition?
+      # The deterministic runtime value read for the premise, when available.
+      getter runtime_reads : String?
 
       def initialize(
         @premise : Premise,
         @outcome : Outcome,
         @actual : String = "",
         @provenance : PremiseDigest::Definition? = nil,
+        @runtime_reads : String? = nil,
       )
       end
 
@@ -105,6 +108,9 @@ module Tartan
           json.field "type", premise.type_name
           json.field "state", outcome.to_token
           json.field "actual", actual
+          if value = runtime_reads
+            json.field "runtime_reads", value
+          end
           if definition = provenance
             json.field "provenance", definition
           end
@@ -144,16 +150,25 @@ module Tartan
           TARTAN_MISSING
         end
 
+        def tartan_render(value)
+          case value
+          when nil, true, false, Numeric, String, Symbol then value.inspect
+          when Array then "Array(#{value.size})"
+          when Hash then "Hash(#{value.size})"
+          else value.class.name
+          end
+        end
+
         def tartan_check(results, label, candidates, predicate)
           value = tartan_find(candidates)
           if value.equal?(TARTAN_MISSING)
-            results << {name: label, state: "missing", actual: ""}
+            results << {name: label, state: "missing", actual: "", value: nil}
           else
             state = predicate.call(value) ? "held" : "violated"
-            results << {name: label, state: state, actual: value.class.name}
+            results << {name: label, state: state, actual: value.class.name, value: tartan_render(value)}
           end
         rescue StandardError => error
-          results << {name: label, state: "error", actual: "#{error.class}: #{error.message}"}
+          results << {name: label, state: "error", actual: "#{error.class}: #{error.message}", value: nil}
         end
 
         results = []
@@ -250,6 +265,7 @@ module Tartan
         getter name : String
         getter state : String
         getter actual : String
+        getter value : String?
       end
 
       DEFAULT_TIMEOUT = 60.seconds
@@ -294,7 +310,7 @@ module Tartan
           result = found[premise.qualified]?
           provenance = definitions.find { |definition| definition.symbol == premise.symbol }
           if result
-            Check.new(premise, result[0], result[1], provenance)
+            Check.new(premise, result[0], result[1], provenance, result[2])
           else
             Check.new(premise, Outcome::Untyped, provenance: provenance)
           end
@@ -351,17 +367,17 @@ module Tartan
 
       # The program prints one line of JSON; anything the checked file printed
       # itself comes before it.
-      private def parse(output : String) : Hash(String, Tuple(Outcome, String))
+      private def parse(output : String) : Hash(String, Tuple(Outcome, String, String?))
         line = output.lines.reverse!.find(&.starts_with?("["))
-        found = {} of String => Tuple(Outcome, String)
+        found = {} of String => Tuple(Outcome, String, String?)
         return found unless line
 
         Array(Answer).from_json(line).each do |answer|
-          found[answer.name] = {outcome(answer.state), answer.actual}
+          found[answer.name] = {outcome(answer.state), answer.actual, answer.value}
         end
         found
       rescue JSON::ParseException
-        {} of String => Tuple(Outcome, String)
+        {} of String => Tuple(Outcome, String, String?)
       end
 
       private def outcome(token : String) : Outcome

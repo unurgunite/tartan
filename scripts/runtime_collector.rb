@@ -19,6 +19,7 @@ module TartanRuntime
   DECLARATIONS = ENV.fetch('TARTAN_RUNTIME_DECLARATIONS', nil)
   ENFORCE = ENV.fetch('TARTAN_RUNTIME_ENFORCE', nil)
   FAIL_FAST = ENV['TARTAN_RUNTIME_FAIL_FAST'] == '1'
+  C_CALLS = ENV['TARTAN_RUNTIME_C_CALLS'] == '1'
   SAMPLES = [ENV.fetch('TARTAN_RUNTIME_SAMPLES', '5').to_i, 1].max
   DEPTH = [ENV.fetch('TARTAN_RUNTIME_DEPTH', '2').to_i, 0].max
   MAX_CONTAINERS = 20
@@ -27,6 +28,7 @@ module TartanRuntime
 
   @observations = {}
   @violations = []
+  @c_calls = {}
 
   def self.load_declarations
     return {} unless DECLARATIONS && File.file?(DECLARATIONS)
@@ -61,6 +63,15 @@ module TartanRuntime
     else
       observe_return(entry, trace, symbol)
     end
+  end
+
+  def self.record_c_call(trace)
+    return unless under_paths?(trace.path)
+
+    klass = trace.defined_class
+    name = klass.respond_to?(:name) && klass.name ? klass.name : klass.to_s
+    key = "#{name}##{trace.method_id}"
+    @c_calls[key] = @c_calls.fetch(key, 0) + 1
   end
 
   def self.under_paths?(path)
@@ -163,7 +174,11 @@ module TartanRuntime
   end
 
   def self.sample_container(value, depth)
-    return nil unless value.is_a?(Array) || value.is_a?(Hash)
+    return nil if value.is_a?(Numeric) || value.is_a?(String) || value.is_a?(Symbol) ||
+                  value == true || value == false || value.nil?
+    unless value.is_a?(Array) || value.is_a?(Hash)
+      return { 'class' => value.class.name || 'anonymous', 'kind' => 'custom', 'size' => nil }
+    end
     return nil if depth <= 0
 
     if value.is_a?(Array)
@@ -317,14 +332,22 @@ module TartanRuntime
   def self.write_report
     return unless OUT
 
-    File.write(OUT, JSON.generate('observations' => @observations, 'violations' => @violations))
+    report = { 'observations' => @observations, 'violations' => @violations }
+    report['c_calls'] = @c_calls if C_CALLS
+    File.write(OUT, JSON.generate(report))
   rescue StandardError
     nil
   end
 end
 
-TracePoint.new(:call, :return) do |tp|
-  TartanRuntime.record(tp, tp.event)
+TracePoint.new(:call, :return) do |trace|
+  TartanRuntime.record(trace, trace.event)
 end.enable
+
+if TartanRuntime::C_CALLS
+  TracePoint.new(:c_call) do |trace|
+    TartanRuntime.record_c_call(trace)
+  end.enable
+end
 
 at_exit { TartanRuntime.write_report }

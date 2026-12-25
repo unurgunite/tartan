@@ -55,7 +55,7 @@ module GemRbsCheck
   end
 
   def self.handle_event(trace_point, symbol, signature)
-    slot = (@observations[symbol] ||= { 'calls' => 0, 'violations' => [] })
+    slot = (@observations[symbol] ||= { 'calls' => 0, 'violations' => [], 'classes' => [], 'values' => [] })
     if trace_point.event == :call
       slot['calls'] += 1
       check_params(symbol, signature, trace_point)
@@ -138,6 +138,8 @@ module GemRbsCheck
 
   def self.check_value(symbol, kind, param, value, text)
     expected = parse_type(text)
+    slot = (@observations[symbol] ||= { 'calls' => 0, 'violations' => [], 'classes' => [], 'values' => [] })
+    record_observed_value(slot, value)
     return if matches?(value, expected)
 
     actual = value.class.name || 'anonymous'
@@ -146,8 +148,25 @@ module GemRbsCheck
       'actual' => actual, 'expected' => text.to_s
     }
     @violations << violation
-    slot = (@observations[symbol] ||= { 'calls' => 0, 'violations' => [] })
     slot['violations'] << violation
+  end
+
+  def self.record_observed_value(slot, value)
+    name = value.class.name || 'anonymous'
+    slot['classes'] << name unless slot['classes'].include?(name)
+    rendered = render_value(value)
+    return if slot['values'].size >= 5 || slot['values'].include?(rendered)
+
+    slot['values'] << rendered
+  end
+
+  def self.render_value(value)
+    case value
+    when nil, true, false, Numeric, String, Symbol then value.inspect
+    when Array then "Array(#{value.size})"
+    when Hash then "Hash(#{value.size})"
+    else value.class.name || 'anonymous'
+    end
   end
 
   def self.parse_type(text)
@@ -353,7 +372,7 @@ module GemRbsCheck
       'observations' => data['observations'].size, 'violations' => violations.size
     }
     if json
-      puts JSON.generate(summary.merge('details' => violations))
+      puts JSON.generate(summary.merge('details' => violations, 'observed' => data['observations']))
       return
     end
     puts "gem-rbs: gem=#{external['gem']} version=#{external['version']} digest=#{external['digest']} " \

@@ -30,6 +30,10 @@ class Calc
   def with_block(&block)
     block.call.to_s
   end
+
+  def custom
+    Set.new(["a"])
+  end
 end
 
 class Dynamic

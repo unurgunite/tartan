@@ -79,6 +79,28 @@ module Tartan
 
       getter observations : Hash(String, Observation) = {} of String => Observation
       getter violations : Array(CollectorViolation) = [] of CollectorViolation
+      getter c_calls : Hash(String, Int32) = {} of String => Int32
+    end
+
+    struct ObservedMethodEntry
+      include JSON::Serializable
+
+      getter symbol : String
+      getter calls : Int32 = 0
+    end
+
+    struct ObservedReportFile
+      include JSON::Serializable
+
+      getter methods : Array(ObservedMethodEntry) = [] of ObservedMethodEntry
+    end
+
+    # Methods a `tartan runtime` report saw at least once, for `verify --runtime-report`.
+    def observed_symbols(path : String) : Set(String)
+      report = ObservedReportFile.from_json(File.read(path))
+      symbols = Set(String).new
+      report.methods.each { |method| symbols << method.symbol if method.calls.positive? }
+      symbols
     end
 
     struct Baseline
@@ -102,6 +124,7 @@ module Tartan
       getter write_baseline_path : String?
       getter samples : Int32
       getter depth : Int32
+      getter? c_calls : Bool
 
       def initialize(
         @command : Array(String),
@@ -114,6 +137,7 @@ module Tartan
         @write_baseline_path : String?,
         @samples : Int32,
         @depth : Int32,
+        @c_calls : Bool = false,
       )
       end
     end
@@ -277,14 +301,15 @@ module Tartan
     class Report
       getter methods : Array(MethodResult)
       getter summary : Hash(String, Int32)
+      getter c_calls : Hash(String, Int32)
 
-      def initialize(@methods)
+      def initialize(@methods, @c_calls : Hash(String, Int32) = {} of String => Int32)
         @summary = {
           "matches" => 0, "narrower" => 0, "violated" => 0,
           "unobserved" => 0, "observed_only" => 0,
           "observed" => 0, "sampled_containers" => 0,
-          "unsampled_containers" => 0, "narrower_containers" => 0,
-          "violated_containers" => 0,
+          "unsampled_containers" => 0, "unsupported_containers" => 0,
+          "narrower_containers" => 0, "violated_containers" => 0,
         }
         @methods.each do |method|
           @summary[method.status] = @summary.fetch(method.status, 0) + 1
@@ -292,6 +317,7 @@ module Tartan
           method.containers.each do |container|
             @summary["sampled_containers"] += 1 if container.sampled?
             @summary["unsampled_containers"] += 1 if container.status == "unsampled"
+            @summary["unsupported_containers"] += 1 if container.status == "unsupported"
             @summary["narrower_containers"] += 1 if container.status == "narrower"
             @summary["violated_containers"] += 1 if container.status == "violated"
           end
@@ -307,7 +333,14 @@ module Tartan
           json.field "schema_version", SCHEMA_VERSION
           json.field "methods" { json.array { @methods.each(&.to_json(json)) } }
           json.field "summary" { write_summary(json) }
+          json.field "c_calls" { write_c_calls(json) } unless @c_calls.empty?
         end
+      end
+
+      private def write_c_calls(json : JSON::Builder) : Nil
+        keys = @c_calls.keys
+        keys.sort!
+        json.object { keys.each { |key| json.field key, @c_calls[key] } }
       end
 
       private def write_summary(json : JSON::Builder) : Nil
@@ -323,8 +356,16 @@ module Tartan
       def to_text : String
         String.build do |io|
           @methods.each { |method| write_method(io, method) }
+          write_c_calls_text(io)
           write_summary_text(io)
         end
+      end
+
+      private def write_c_calls_text(io : IO) : Nil
+        return if @c_calls.empty?
+        keys = @c_calls.keys
+        keys.sort!
+        keys.each { |key| io << "c_call " << key << " calls=" << @c_calls[key] << '\n' }
       end
 
       private def write_method(io : IO, method : MethodResult) : Nil
@@ -371,7 +412,8 @@ module Tartan
         io << " violated=" << summary["violated"] << " unobserved=" << summary["unobserved"]
         io << " observed_only=" << summary["observed_only"]
         io << " sampled_containers=" << summary["sampled_containers"]
-        io << " unsampled_containers=" << summary["unsampled_containers"] << '\n'
+        io << " unsampled_containers=" << summary["unsampled_containers"]
+        io << " unsupported_containers=" << summary["unsupported_containers"] << '\n'
       end
     end
 
@@ -393,7 +435,7 @@ module Tartan
       env = runtime_env(temp, expanded_paths, request, collector)
       status, child_output, child_error, data = run_observation(request.command, env, input, error, temp) || return EXIT_ERROR
       expectations = static_expectations(expanded_paths, declarations, error) || return EXIT_ERROR
-      report = build_report(expectations, data)
+      report = build_report(expectations, data, request.c_calls? ? data.c_calls : {} of String => Int32)
       code = report_exit_code(report, status.success?, request.baseline_path, request.write_baseline_path, error) || return EXIT_ERROR
       emit_child_output(child_output, child_error, request.format, output, error)
       emit_report(request.format, report, output)
@@ -454,7 +496,7 @@ module Tartan
       Dir.mkdir(dir)
       script, declarations = write_selftest_fixtures(dir)
       output = IO::Memory.new
-      request = Request.new(["ruby", script], [dir], declarations, "json", false, false, nil, nil, 5, 2)
+      request = Request.new(["ruby", script], [dir], declarations, "json", false, false, nil, nil, 5, 2, false)
       code = observe(request, output, IO::Memory.new, IO::Memory.new)
       verify_selftest(code, output.to_s, error)
     rescue ex : Error | File::Error
@@ -489,7 +531,17 @@ module Tartan
     end
 
     private def collector_path : String
-      ENV["TARTAN_RUNTIME_COLLECTOR"]? || File.expand_path("scripts/runtime_collector.rb", Dir.current)
+      if explicit = ENV["TARTAN_RUNTIME_COLLECTOR"]?
+        return File.expand_path(explicit)
+      end
+      candidates = ["scripts/runtime_collector.rb"]
+      if executable = Process.executable_path
+        dir = File.dirname(executable)
+        candidates << File.join(dir, "scripts", "runtime_collector.rb")
+        candidates << File.join(File.expand_path("..", dir), "scripts", "runtime_collector.rb")
+      end
+      found = candidates.find { |path| File.exists?(path) }
+      File.expand_path(found || candidates.first)
     end
 
     private def runtime_env(temp : String, paths : Array(String), request : Request, collector : String) : Hash(String, String)
@@ -501,6 +553,7 @@ module Tartan
         "TARTAN_RUNTIME_FAIL_FAST"    => request.fail_fast? ? "1" : "0",
         "TARTAN_RUNTIME_SAMPLES"      => request.samples.to_s,
         "TARTAN_RUNTIME_DEPTH"        => request.depth.to_s,
+        "TARTAN_RUNTIME_C_CALLS"      => request.c_calls? ? "1" : "0",
         "TARTAN_RUNTIME_DECLARATIONS" => declarations ? File.expand_path(declarations) : "",
       }
       current = ENV["RUBYOPT"]?
@@ -611,14 +664,18 @@ module Tartan
       Expectation.new(method.symbol, file, line, params, method.return_type, false)
     end
 
-    private def build_report(expectations : Hash(String, Expectation), data : ObservationFile) : Report
+    private def build_report(
+      expectations : Hash(String, Expectation),
+      data : ObservationFile,
+      c_calls : Hash(String, Int32) = {} of String => Int32,
+    ) : Report
       symbols = expectations.keys + data.observations.keys + data.violations.map(&.symbol)
       symbols.uniq!
       symbols.sort!
       results = symbols.map do |symbol|
         build_method(symbol, expectations[symbol]?, data)
       end
-      Report.new(results)
+      Report.new(results, c_calls)
     end
 
     private def observed_return_classes(observation : Observation?) : Array(String)
@@ -635,7 +692,7 @@ module Tartan
       params = build_params(observation, expectation)
       containers = build_containers(observation, expectation)
       calls = observation ? observation.calls : 0
-      file = observation ? observation.file : (expectation.try(&.file) || "")
+      file = expectation.try(&.file) || observation.try(&.file) || ""
       line = observation ? observation.line : (expectation.try(&.line) || 0)
       violations = params_violations(symbol, observation, expectation) +
                    return_violations(symbol, observation, expectation) +
@@ -999,7 +1056,8 @@ module Tartan
 
     private def nominal_container_status(sample : SampleNode, expected : IR::Type::Nominal) : Tuple(String, String?)
       return {"violated", "expected #{expected.name} but observed #{sample.class_name}"} unless nominal_matches?(sample.class_name, expected)
-      {"observed_matches", nil}
+      return {"observed_matches", nil} if expected.args.empty?
+      {"unsupported", "custom collection #{sample.class_name} is checked by class only"}
     end
 
     private def check_elements(elements : Array(SampleNode), expected : IR::Type) : Tuple(String, String?)

@@ -69,6 +69,7 @@ module Tartan
         --trust-gem-rbs        Mark external gem RBS signatures as verified
         --max-hypotheses N     Exit 3 when more than N premises stay open
         --declarations PATH    Read declared signatures from PATH, `-` for stdin
+        --runtime-report PATH  Mark methods observed or unobserved from a runtime report
         -h, --help             Show this help
 
       Use `-` as the input path to read the payload from stdin.  A `.cr` or
@@ -105,6 +106,8 @@ module Tartan
       property? trust_gem_rbs = false
       property max_hypotheses : Int32?
       property declarations : String?
+      property runtime_report : String?
+      property observed : Set(String)?
     end
 
     IR_USAGE = <<-TEXT
@@ -431,6 +434,7 @@ module Tartan
         --write-baseline PATH   Write the observed baseline to PATH
         --samples N             Sample at most N elements per Array/Hash (default: 5)
         --depth N               Sample nested containers to depth N (default: 2)
+        --c-calls               Count C method calls attributed to the observed paths
         --self-test             Prove a wrong declaration reports violated
         -h, --help              Show this help
 
@@ -1154,6 +1158,9 @@ module Tartan
           io << check.premise.type_name.ljust(26) << ' '
           io << check.outcome.to_token
           io << " (#{check.actual})" unless check.actual.empty?
+          if value = check.runtime_reads
+            io << " value=#{value}"
+          end
           if provenance = check.provenance
             io << " [#{provenance.file}:#{provenance.line} digest=#{provenance.digest}]"
           end
@@ -1389,7 +1396,7 @@ module Tartan
 
     # Options that consume the following argument.
     private def self.verify_option_value(arg : String, args : Array(String), index : Int32) : String?
-      return unless arg == "--format" || arg == "--max-hypotheses" || arg == "--declarations"
+      return unless arg == "--format" || arg == "--max-hypotheses" || arg == "--declarations" || arg == "--runtime-report"
       args[index + 1]?
     end
 
@@ -1408,7 +1415,7 @@ module Tartan
         options.strict = true
       when "--trust-gem-rbs"
         options.trust_gem_rbs = true
-      when "--format", "--max-hypotheses", "--declarations"
+      when "--format", "--max-hypotheses", "--declarations", "--runtime-report"
         return parse_verify_value_option(arg, value, options, error)
       else
         return parse_verify_positional(arg, options, error)
@@ -1423,17 +1430,15 @@ module Tartan
       error : IO,
     ) : Int32?
       return verify_error(error, "#{arg} requires a value") unless value
-      if arg == "--format"
-        options.format = value
-        return
+      case arg
+      when "--format"         then options.format = value
+      when "--declarations"   then options.declarations = value
+      when "--runtime-report" then options.runtime_report = value
+      else
+        limit = value.to_i?
+        return verify_error(error, "--max-hypotheses expects a number") unless limit
+        options.max_hypotheses = limit
       end
-      if arg == "--declarations"
-        options.declarations = value
-        return
-      end
-      limit = value.to_i?
-      return verify_error(error, "--max-hypotheses expects a number") unless limit
-      options.max_hypotheses = limit
       nil
     end
 
@@ -1449,6 +1454,9 @@ module Tartan
       input = options.input
       return verify_error(error, "missing input path") unless input
       return verify_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
+      if path = options.runtime_report
+        options.observed = load_observed_symbols(path, error) || return EXIT_ERROR
+      end
       verify_payload(input, options, output, error, input_io)
     rescue ex
       verify_failure(ex, options.format, output)
@@ -1465,8 +1473,20 @@ module Tartan
         check_verify(method, lean, options, output)
       rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
         raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
-        emit_refuted(method, ex, options.format, output)
+        report = Verify.refuted_report(method, ex)
+        if observed = options.observed
+          report = report.with_observed(observed.includes?(method.symbol))
+        end
+        print_report(report, options.format, output, method.symbol)
+        report.exit_code
       end
+    end
+
+    private def self.load_observed_symbols(path : String, error : IO) : Set(String)?
+      Runtime.observed_symbols(path)
+    rescue ex : JSON::ParseException | File::Error
+      verify_error(error, "cannot read runtime report #{path}: #{ex.message}")
+      nil
     end
 
     private def self.source?(input : String) : Bool
@@ -1481,13 +1501,13 @@ module Tartan
         path,
         declarations(options.declarations, input_io, options.trust_gem_rbs?),
         lake: Process.find_executable("lake"),
+        observed: options.observed,
       )
       report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, path, error)
       report_warnings(outcome.warnings, error)
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
-      worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }
-      code = worst || (outcome.cutoffs.empty? ? EXIT_OK : EXIT_ERROR)
+      code = verify_source_code(outcome, options)
       if options.format == "sarif"
         reports = outcome.entries.map { |entry| {entry.symbol, entry.report} }
         output.puts SARIF.log(reports, outcome.cutoffs, {"file" => path, "exit_code" => code.to_s})
@@ -1499,6 +1519,11 @@ module Tartan
         report_cutoffs(outcome.cutoffs, error, "tartan verify")
       end
       code
+    end
+
+    private def self.verify_source_code(outcome : Verify::Outcome, options : VerifyOptions) : Int32
+      worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }
+      worst || (outcome.cutoffs.empty? ? EXIT_OK : EXIT_ERROR)
     end
 
     # A false obligation needs no toolchain: two different primitive types are
@@ -1527,6 +1552,9 @@ module Tartan
         return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
       report = Diagnostics::Verifier.verify(method, lake, Diagnostics::Verifier.project_dir, lean)
+      if observed = options.observed
+        report = report.with_observed(observed.includes?(method.symbol))
+      end
       print_report(report, options.format, output, method.symbol)
       strict_exit(report, options) || report.exit_code
     end
@@ -2437,6 +2465,7 @@ module Tartan
       property write_baseline_path : String?
       property samples = 5
       property depth = 2
+      property? c_calls = false
       property? self_test = false
       property command = [] of String
     end
@@ -2456,7 +2485,7 @@ module Tartan
       request = Runtime::Request.new(
         options.command, options.paths, options.declarations_path, options.format,
         options.enforce?, options.fail_fast?, options.baseline_path, options.write_baseline_path,
-        options.samples, options.depth,
+        options.samples, options.depth, options.c_calls?,
       )
       Runtime.observe(request, output, error, input)
     end
@@ -2501,12 +2530,13 @@ module Tartan
       runtime_value_flag(args, index, name, inline, options, error)
     end
 
-    BOOLEAN_RUNTIME_FLAGS = ["--enforce", "--fail-fast", "--self-test"]
+    BOOLEAN_RUNTIME_FLAGS = ["--enforce", "--fail-fast", "--c-calls", "--self-test"]
 
     private def self.runtime_boolean_flag(name : String, options : RuntimeOptions, error : IO) : Int32?
       case name
       when "--enforce"   then options.enforce = true
       when "--fail-fast" then options.fail_fast = true
+      when "--c-calls"   then options.c_calls = true
       when "--self-test" then options.self_test = true
       else
         error.puts "tartan runtime: unknown option #{name}"
