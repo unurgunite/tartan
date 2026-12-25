@@ -315,7 +315,14 @@ module Tartan
           elsif operation = access_name?(name)
             accesses << LowFieldAccess.new(operation, call.variable, call.span)
             record_unguarded(call, function, operation, findings, guards)
+          elsif getmem?(name)
+            accesses << LowFieldAccess.new("RSTRING_GETMEM", call.variable, call.span)
+            record_unguarded(call, function, "RSTRING_GETMEM", findings, guards)
           end
+        end
+
+        private def getmem?(name : String) : Bool
+          name == "RSTRING_GETMEM" || name == "rstring_getmem"
         end
 
         private def record_unguarded(
@@ -437,7 +444,7 @@ module Tartan
           children.last?.try { |child| terminates?(child) } || false
         end
 
-        GUARDS   = {"rb_type_p", "check_type", "RB_TYPE_P", "Check_Type"}
+        GUARDS   = {"rb_type_p", "rb_check_type", "check_type", "RB_TYPE_P", "Check_Type", "StringValue"}
         ACCESSES = {
           "rarray_len"   => "RARRAY_LEN",
           "rb_array_len" => "RARRAY_LEN",

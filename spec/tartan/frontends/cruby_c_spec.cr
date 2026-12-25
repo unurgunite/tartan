@@ -42,6 +42,18 @@ describe Tartan::Frontends::CrubyC do
     report.findings.map(&.operation).sort!.should eq(["RARRAY_LEN", "RARRAY_PTR", "RSTRING_LEN", "RSTRING_PTR"])
   end
 
+  it "keeps rb_check_type and StringValue guards and RSTRING_GETMEM accesses" do
+    report = cruby_audit("real_guards.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"rb_type_compare", "RARRAY_LEN", "value"},
+      {"unguarded_getmem", "RSTRING_PTR", "value"},
+      {"unguarded_getmem", "RSTRING_LEN", "value"},
+    ])
+    report.files.first.functions.find!(&.name.==("guarded_after_check")).findings.should be_empty
+    report.files.first.functions.find!(&.name.==("guarded_after_string_value")).findings.should be_empty
+  end
+
   it "reports a file with no readable function as a cutoff" do
     path = File.join(Dir.tempdir, "tartan-cruby-empty-#{Process.pid}.c")
     File.write(path, "int only_a_prototype(long value);\n")
