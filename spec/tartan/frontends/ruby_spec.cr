@@ -1515,6 +1515,29 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.methods.first.return_type.should eq(nominal_type("Builder"))
   end
 
+  it "types self inside a reopened primitive class as the primitive type" do
+    source = <<-RUBY
+      class Integer
+        def prime_division(generator = nil)
+          Prime.prime_division(self, generator)
+        end
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": "Prime", "method": "prime_division", "class_method": true,
+       "params": [{"name": "value", "type": "Integer", "kind": "required"},
+                  {"name": "generator", "type": "untyped", "kind": "optional"}],
+       "return_type": "untyped"},
+      {"owner": "Integer", "method": "prime_division", "class_method": false,
+       "params": [{"name": "generator", "type": "untyped", "kind": "optional"}],
+       "return_type": "untyped"}
+      JSON
+    result = translate_declared(source, declarations)
+    method = result.methods.find!(&.name.==("prime_division"))
+    call = method.body.as(Tartan::IR::Call)
+    call.args.first.static_type.should eq(int_type)
+  end
+
   it "types a method that returns a class constant" do
     source = <<-RUBY
       class Builder
