@@ -251,11 +251,11 @@ describe Tartan::Frontends::Crystal::Frontend do
     list.callee.should eq("Array")
     list.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type]))
 
-    # A tuple and a range keep every part: `{1, "s"}` is not an `Array` of the union.
+    # A tuple keeps every element type in order: `{1, "s"}` is not an `Array` of the union.
     pair = single_method("def pair : Tuple(Int32, String)\n  {1, \"s\"}\nend").body.as(Tartan::IR::Call)
     pair.callee.should eq("Tuple")
     pair.args.size.should eq(2)
-    pair.return_type.to_lean.should contain("Tartan.Ty.union")
+    pair.return_type.should eq(Tartan::IR::Type::Tuple.new([int_type, string_type]))
 
     span = single_method("def span : Range(Int32, Int32)\n  1..3\nend").body.as(Tartan::IR::Call)
     span.callee.should eq("Range")
@@ -337,6 +337,18 @@ describe Tartan::Frontends::Crystal::Frontend do
     call = single_method("def empty_list : Array(Int32)\n  Array(Int32).new\nend").body.as(Tartan::IR::Call)
     call.callee.should eq("Array")
     call.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type))
+
+    table = single_method("def empty_table : Hash(String, Int32)\n  Hash(String, Int32).new\nend").body.as(Tartan::IR::Call)
+    table.callee.should eq("Hash")
+    table.return_type.should eq(Tartan::IR::Type::Nominal.new("Hash", [string_type, int_type] of Tartan::IR::Type))
+  end
+
+  it "keeps a tuple literal positional and gives a range its endpoint type" do
+    pair = single_method("def pair : Tuple(Int32, String)\n  {1, \"s\"}\nend").body.as(Tartan::IR::Call)
+    pair.return_type.should eq(Tartan::IR::Type::Tuple.new([int_type, string_type] of Tartan::IR::Type))
+
+    span = single_method("def span : Range(Int32, Int32)\n  1..3\nend").body.as(Tartan::IR::Call)
+    span.return_type.should eq(Tartan::IR::Type::Nominal.new("Range", [int_type] of Tartan::IR::Type))
   end
 
   it "ignores include and extend" do

@@ -423,6 +423,19 @@ of the declared parameter type, `refuted` with a witness when an argument is vis
 the receiver is ambiguous or the declaration is missing. The report is ordered by file, line and column and exits
 `1` when any call site is refuted.
 
+### runtime
+
+```shell
+tartan runtime --paths lib --declarations declarations.json -- ruby test/run.rb
+tartan runtime --paths lib --declarations declarations.json --enforce --fail-fast -- ruby test/run.rb
+```
+
+Runs a Ruby command under a TracePoint collector and compares observed argument and return classes with declared or
+inferred types. Reports use `matches`, `narrower`, `violated`, `unobserved` and `observed_only`; Array and Hash
+elements are sampled to a bounded depth with `observed_matches`, `narrower`, `violated` and `unsampled` statuses.
+`--enforce` checks calls in the child, `--fail-fast` stops on the first violation, and `--baseline` / `--write-baseline`
+ratchet the observed-method count. [RUNTIME.md](RUNTIME.md) records the options, measured overhead and limits.
+
 ### coverage
 
 ```shell
@@ -1006,6 +1019,8 @@ signature files into declarations documents and fails when conversion drops or a
 refreshes `scripts/rbs_corpus.txt`.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
+
+`./bin/tartan runtime --self-test` exercises the runtime observer and enforcement path with a deliberately wrong declaration; `./bin/tartan runtime --paths lib --declarations declarations.json -- ruby test/run.rb` observes a real test command. The static container-element pass and runtime sampling are described in [RUNTIME.md](RUNTIME.md).
 
 The repository pins Ruby in `.ruby-version` and its development gems in `Gemfile` (`rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions`). `./scripts/install_helper_tools.sh` installs the shellcheck and actionlint versions pinned in `.helper-tool-versions` and runs Bundler for the Gemfile gems, and `./scripts/lint_helpers.sh` runs shellcheck, actionlint and `bundle exec rubocop` over `scripts/`, `.github/workflows/` and the helper Ruby scripts; `--self-test` confirms each linter catches a deliberately bad file.
 

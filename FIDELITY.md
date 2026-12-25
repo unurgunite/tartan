@@ -47,6 +47,14 @@ result, so a green run cannot come from comparing only types or theorem names.
 The check runs in the Coverage CI job, is offline and commits no captured runtime output. It is a finite grid over the
 small synthetic fixtures, not a proof that the frontend translates every source method faithfully.
 
+## Container element types
+
+Ruby and Crystal array, hash and tuple literals and generic constructors such as `Array(Int32).new` and
+`Hash(String, Int32).new` keep their element types in the IR instead of collapsing to `Array(Top)`. Tuples are
+positional `Tuple(...)` types, Ruby and Crystal range literals carry their endpoint element type, and the runtime
+observer samples the first K elements of observed Array/Hash values with explicit `observed_matches`, `narrower`,
+`violated` and `unsampled` statuses; see [RUNTIME.md](RUNTIME.md).
+
 ## Limits
 
 - This is a testing strategy, not a verified translator. A full source-to-IR metatheory proof is out of scope.
