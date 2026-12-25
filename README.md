@@ -872,23 +872,30 @@ node type, and the list is explicit in `src/tartan/frontends/ruby/subset.cr`: `m
 can produce is either translated by the adapter or listed with a reason, so a new prism release fails a test instead of
 quietly shrinking what the frontend reads, and a node that gains support has to lose its stale entry.
 
-Ranking those cutoffs over 1,497 gem `lib` directories (91,037 files) gives the work order. The frontend reached 92,949
-methods there and recorded 145,264 cutoffs; the largest groups were:
+Ranking those cutoffs over 65 pinned gem `lib` directories (4,622 files) gives the current work order. The frontend
+reached 39,909 methods there and recorded 42,478 cutoffs (121 at file level); the largest method groups were:
 
 | Cutoffs |                                                                        Construct |
 |---------|---------------------------------------------------------------------------------:|
-| 16,049  |                                    a constant path (`File::SEPARATOR`, `Gem::X`) |
-| 10,289  | a call whose return type nothing declares (`[]`, `[]=`, `attributes`, `options`) |
-| 6,463   |                                                              multiple assignment |
-| 4,315   |                                                        `super` without arguments |
-| 4,216   |                                                                     `@x \|\|= v` |
-| 3,698   |                                                                `self` as a value |
-| 3,337   |                                                                   method aliases |
-| 3,156   |                                                                 a splat argument |
-| 2,792   |                                                           `super` with arguments |
-| 2,156   |                                                                  `class << self` |
-| 2,033   |                                                           `new` with no contract |
-| 2,017   |                                                                          `yield` |
+| 34,892  | a call whose return type nothing declares (`[]` 7,200, `class` 454, `to_s` 411) |
+| 1,566   |                                                                 a splat argument |
+| 1,531   |                                                        `super` without arguments |
+| 885     |                                                                          `yield` |
+| 842     |                                                           `super` with arguments |
+| 545     |                                                                           `next` |
+| 341     |                                                an abstract method without a body |
+| 334     |                                                                   `x[i] \|\|= v` |
+| 194     |                             a multiple assignment with more than plain names |
+| 158     |                                                                          `break` |
+| 153     |                                                          an interpolated regexp |
+| 148     |                                                                class variables |
+
+The sample is pinned in `scripts/ruby_gem_corpus.txt`, the full breakdown is in `scripts/ruby_cutoffs.json`, and
+`ruby scripts/check_ruby_cutoffs.rb [--fetch] [--check] [--save]` refreshes or checks it without running Lean; the
+gem archives live in a cache outside the repository. This replaces the earlier 1,497-gem snapshot, which predated
+support for constant paths, plain multiple assignment, `@x ||= v` and `class << self`. The run recorded 10 parse
+errors: nine ERB generator templates under devise and one integer literal in Active Record that hit a serializer
+overflow, so none of them contributes a construct below.
 
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
