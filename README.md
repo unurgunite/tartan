@@ -408,7 +408,11 @@ tartan declarations lib/ --output declarations.json --manifest declarations.mani
 
 Converts `.rbs` and `.rbi` files, or directories walked recursively, into a declarations JSON document. Unsupported
 constructs are reported as diagnostics instead of being widened to `untyped`. `--manifest PATH` writes a sidecar with
-each input file's raw SHA-256, the converter version and the canonical digest of the produced document.
+each input file's raw SHA-256, the converter version and the canonical digest of the produced document. Add
+`--gem NAME --gem-version VERSION` to pin an unpacked gem's RBS signatures as external assumptions with source digests;
+`tartan verify --declarations` prints `proven assuming external signature` with their provenance,
+`--strict`/`--deny-assumptions` lists them, and `--trust-gem-rbs` or an allowlist entry marks them verified (see
+[CONTRACTS.md](CONTRACTS.md)).
 
 ### callers
 
@@ -1002,6 +1006,7 @@ ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
+ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
 ruby scripts/check_workflows.rb
@@ -1016,7 +1021,10 @@ The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the bu
 `ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
 the built binary, `ruby`, `crystal` and Lean. `ruby scripts/check_rbs_corpus.rb --fetch --check` converts pinned gem
 signature files into declarations documents and fails when conversion drops or a diagnostic appears; `--write-baseline`
-refreshes `scripts/rbs_corpus.txt`.
+refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
+`--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
+proves a deliberately wrong gem signature is caught and rejected.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 

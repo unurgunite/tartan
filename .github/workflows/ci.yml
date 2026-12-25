@@ -462,6 +462,9 @@ jobs:
       - name: Convert real gem signatures
         run: ruby scripts/check_rbs_corpus.rb --fetch --check
 
+      - name: Check gem RBS conformance harness
+        run: ruby scripts/check_gem_rbs.rb --self-test
+
   c-tooling:
     name: C tooling
     runs-on: ubuntu-22.04

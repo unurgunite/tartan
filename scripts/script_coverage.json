@@ -51,6 +51,16 @@
         51
       ]
     },
+    "check_gem_rbs.rb": {
+      "lines": [
+        102,
+        245
+      ],
+      "branches": [
+        21,
+        127
+      ]
+    },
     "check_not_weakened.rb": {
       "lines": [
         246,

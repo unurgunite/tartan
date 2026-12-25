@@ -123,6 +123,46 @@ module Tartan
         end
       end
 
+      # One raw source file behind an external declarations document.
+      struct SourceFile
+        getter path : String
+        getter sha256 : String
+
+        def initialize(@path : String, @sha256 : String)
+        end
+
+        def to_json(json : JSON::Builder) : Nil
+          json.object do
+            json.field "path", @path
+            json.field "sha256", @sha256
+          end
+        end
+      end
+
+      # Provenance of signatures that came from a gem's RBS collection.
+      struct External
+        getter gem : String
+        getter version : String
+        getter files : Array(SourceFile)
+        getter digest : String
+
+        def initialize(@gem : String, @version : String, @files : Array(SourceFile), @digest : String)
+        end
+
+        def to_json(json : JSON::Builder) : Nil
+          json.object do
+            json.field "gem", @gem
+            json.field "version", @version
+            json.field "files" do
+              json.array do
+                @files.each(&.to_json(json))
+              end
+            end
+            json.field "digest", @digest
+          end
+        end
+      end
+
       # What one source file did with the declarations document.  `unused` is
       # the whole document's leftover count; the lists are the part that names
       # this file's own types, so a per-file warning is about this file.
@@ -160,12 +200,28 @@ module Tartan
         getter source : String
         getter source_version : String
         getter signatures : Array(Signature)
+        getter external : External?
+        getter rejected : Array(String)
+        property? trusted : Bool
 
         def initialize(
           @source : String,
           @source_version : String,
           @signatures : Array(Signature),
+          @external : External? = nil,
+          @rejected : Array(String) = [] of String,
+          @trusted : Bool = false,
         )
+        end
+
+        def external? : Bool
+          !@external.nil?
+        end
+
+        # `verified` when an external document was allowlisted or explicitly
+        # trusted; otherwise its signatures remain explicit assumptions.
+        def trust_status : String
+          external? && !trusted? ? "assumed" : "verified"
         end
 
         def lookup(owner : String?, method : String, class_method : Bool) : Signature?
@@ -182,9 +238,7 @@ module Tartan
         # Digest over the canonically sorted set, so the document may list
         # signatures in any order and still identify the same claims.
         def digest : String
-          rendered = @signatures.map(&.canonical_json)
-          rendered.sort!
-          Digest::SHA256.hexdigest(rendered.join('\n'))
+          Declarations.digest_for(@signatures)
         end
 
         def size : Int32
@@ -211,6 +265,22 @@ module Tartan
         getter kind : String = "required"
       end
 
+      struct RawExternal
+        include JSON::Serializable
+
+        getter gem : String
+        getter version : String
+        getter files : Array(RawSourceFile)
+        getter digest : String?
+      end
+
+      struct RawSourceFile
+        include JSON::Serializable
+
+        getter path : String
+        getter sha256 : String
+      end
+
       private struct Document
         include JSON::Serializable
 
@@ -218,6 +288,8 @@ module Tartan
         getter source : String = "unknown"
         getter source_version : String = "unknown"
         getter methods : Array(RawSignature)
+        getter external : RawExternal?
+        getter rejected : Array(String) = [] of String
       end
 
       def load(path : String) : Set
@@ -245,10 +317,47 @@ module Tartan
         if (limit = Limits.max_import_entries) && document.methods.size.to_i64 > limit
           raise Error.new("declarations document has #{document.methods.size} methods, limit is #{limit} (#{Limits::MAX_IMPORT_ENTRIES_ENV})")
         end
+        rejected = validate_rejected(document.rejected)
         signatures = deduplicate(document.methods.map { |raw| signature(raw) })
-        Set.new(document.source, document.source_version, signatures)
+        signatures.reject! { |signature| rejected.includes?(signature.symbol) }
+        external = parse_external(document.external, signatures)
+        Set.new(document.source, document.source_version, signatures, external, rejected)
       rescue ex : JSON::ParseException
         raise Error.new("cannot parse declarations: #{ex.message}")
+      end
+
+      private def validate_rejected(symbols : Array(String)) : Array(String)
+        symbols.each do |symbol|
+          raise Error.new("rejected declaration symbol must not be empty") if symbol.empty?
+        end
+        symbols.uniq.sort!
+      end
+
+      private def parse_external(raw : RawExternal?, signatures : Array(Signature)) : External?
+        return unless raw
+        raise Error.new("external gem name must not be empty") if raw.gem.empty?
+        raise Error.new("external gem version must not be empty") if raw.version.empty?
+        raise Error.new("external gem provenance needs at least one source file") if raw.files.empty?
+        files = raw.files.map do |file|
+          raise Error.new("external source path must not be empty") if file.path.empty?
+          unless file.sha256.matches?(/\A[0-9a-f]{64}\z/)
+            raise Error.new("external source #{file.path} needs a lowercase sha256 digest")
+          end
+          SourceFile.new(file.path, file.sha256)
+        end
+        digest = raw.digest || digest_for(signatures)
+        unless digest.matches?(/\A[0-9a-f]{64}\z/)
+          raise Error.new("external signature digest must be a lowercase sha256")
+        end
+        External.new(raw.gem, raw.version, files, digest)
+      end
+
+      # Canonical digest over a signature list, exposed so converters can pin
+      # the external declarations document they produced.
+      def digest_for(signatures : Array(Signature)) : String
+        rendered = signatures.map(&.canonical_json)
+        rendered.sort!
+        Digest::SHA256.hexdigest(rendered.join('\n'))
       end
 
       private def signature(raw : RawSignature) : Signature

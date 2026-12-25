@@ -80,12 +80,23 @@ module Tartan
         end
       end
 
+      def external_assumptions : Array(Assumption)
+        @assumptions.select(&.external?)
+      end
+
+      # A proof that leans on a gem signature is never an unconditional proof.
+      def verdict_text : String
+        return "proven assuming external signature" if @verdict.proven? && !external_assumptions.empty?
+        @verdict.to_token
+      end
+
       def to_json : String
         String.build do |io|
           JSON.build(io) do |json|
             json.object do
               json.field "version", SCHEMA_VERSION
               json.field "verdict", @verdict.to_token
+              json.field "verdict_text", verdict_text if verdict_text != @verdict.to_token
               write_diagnostics(json)
               write_hypotheses(json)
               write_declarations(json)
@@ -142,15 +153,25 @@ module Tartan
       end
 
       private def write_verdict(io : IO) : Nil
-        io << "Verdict: " << @verdict.to_token
+        io << "Verdict: " << verdict_text
         io << " (" << @hypotheses.size << " open " << (@hypotheses.size == 1 ? "premise" : "premises") << ')' unless @hypotheses.empty?
         io << ".\n"
         @hypotheses.each do |hypothesis|
           io << "  assumes " << hypothesis.symbol << " : " << hypothesis.lean_prop << '\n'
         end
         @assumptions.each do |assumption|
-          io << "  assuming: " << assumption.source << " " << assumption.reference << '\n'
+          io << "  assuming: " << assumption.source << " " << assumption.reference
+          write_assumption_provenance(io, assumption) if assumption.external?
+          io << '\n'
         end
+      end
+
+      private def write_assumption_provenance(io : IO, assumption : Assumption) : Nil
+        io << " (gem=" << assumption.gem
+        io << ", version=" << assumption.version
+        io << ", file=" << assumption.file
+        io << ", digest=" << assumption.digest
+        io << ", status=" << assumption.status << ')'
       end
 
       private def write_hypothesis(json : JSON::Builder, hypothesis : IR::Hypothesis) : Nil

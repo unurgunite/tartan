@@ -70,6 +70,9 @@ fi
 if [[ -f "$root/scripts/check_premise_digests.rb" ]]; then
   require_both "premise digests" "ruby scripts/check_premise_digests.rb"
 fi
+if [[ -f "$root/scripts/check_gem_rbs.rb" ]]; then
+  require_both "gem RBS conformance" "ruby scripts/check_gem_rbs.rb"
+fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean setup" ".github/actions/lean-setup"

@@ -87,6 +87,25 @@ module Tartan
           @class_method = node.class_method?
           @declaration = bindable_declaration(owner, node)
           @used_declaration = @declaration
+          record_external_declaration(@declaration) if @declaration
+        end
+
+        # An external gem signature is a premise, never a silent axiom.  The
+        # report carries the gem, version, source file, digest and trust status.
+        private def record_external_declaration(signature : Contracts::Declarations::Signature?) : Nil
+          external = @declarations.try(&.external)
+          return unless external && signature
+          file = external.files.first?
+          assumption = IR::Assumption.new(
+            "external_signature", signature.symbol,
+            external.gem, external.version, file.try(&.path), external.digest,
+            @declarations.try(&.trust_status),
+          )
+          @assumptions << assumption unless @assumptions.includes?(assumption)
+        end
+
+        private def external_declarations? : Bool
+          @declarations.try(&.external?) == true
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
@@ -215,7 +234,9 @@ module Tartan
           if restricted
             @assumptions << IR::Assumption.new("annotation", "#{@symbol} param #{param.name}")
           elsif declaration = @declaration
-            @assumptions << IR::Assumption.new("declaration", "#{declaration.symbol} param #{param.name}")
+            unless external_declarations?
+              @assumptions << IR::Assumption.new("declaration", "#{declaration.symbol} param #{param.name}")
+            end
           end
         end
 
@@ -1392,12 +1413,20 @@ module Tartan
             end
             if type.is_a?(IR::Type::Nominal)
               if signature = @declarations.try(&.lookup(receiver, name, false))
-                record_assumption("declaration", "#{signature.symbol}/#{arity}") if record
+                record_declaration_use(signature) if record
                 return resolve_self(signature.return_type)
               end
             end
           end
           container_return(type, name, arity)
+        end
+
+        private def record_declaration_use(signature : Contracts::Declarations::Signature) : Nil
+          if external_declarations?
+            record_external_declaration(signature)
+          else
+            record_assumption("declaration", "#{signature.symbol}/#{signature.params.size}")
+          end
         end
 
         private def receiver_name(type : IR::Type) : String?

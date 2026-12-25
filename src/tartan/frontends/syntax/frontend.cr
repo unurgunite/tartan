@@ -164,7 +164,7 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
         ) : Array(String)
           return [] of String unless declarations
-          methods.compact_map do |method|
+          warnings = methods.compact_map do |method|
             signature = declarations.lookup(method.owner, method.name, method.class_method?)
             next unless signature && signature.bindable?
             declared = signature.return_type.normalize
@@ -174,6 +174,10 @@ module Tartan
             suffix = reason ? " (#{reason})" : ""
             "declaration for #{signature.symbol} promises #{declared.to_lean}, the body yields #{inferred.to_lean}#{suffix}"
           end
+          declarations.rejected.each do |symbol|
+            warnings << "external signature #{symbol} was rejected: falling back to inferred types"
+          end
+          warnings
         end
 
         # The IR keeps the proposition but not the type it mentions, so the type
