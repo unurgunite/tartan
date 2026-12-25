@@ -153,7 +153,8 @@ def main(argv)
 
   if options[:json]
     puts JSON.pretty_generate(
-      tag: TAG, files: files.size, agreement: results[:agreement].size,
+      tag: TAG, files: files.size, methods: results[:methods], proven: results[:proven],
+      agreement: results[:agreement].size,
       disagreement: results[:disagreement].size, unsupported: results[:unsupported].size,
       disagreements: results[:disagreement], unsupported_methods: results[:unsupported].first(20)
     )
@@ -206,7 +207,8 @@ def run(files, root, mutate)
   report = coverage(root, files)
   results = {
     agreement: [], disagreement: [], unsupported: [],
-    unsupported_reasons: Hash.new(0), verdicts: corpus_verdicts(report, root)
+    unsupported_reasons: Hash.new(0), verdicts: corpus_verdicts(report, root),
+    methods: report.dig('summary', 'total_methods').to_i, proven: report.dig('summary', 'proven').to_i
   }
   candidates(report, root).each do |file, method|
     category, detail, reason = check_method(method, file, root, mutate)

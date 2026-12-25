@@ -195,6 +195,30 @@ describe "tartan runtime" do
     end
   end
 
+  it "marks a custom collection unsupported instead of sampled" do
+    with_runtime_script("Calc.new.custom") do |script|
+      code, output, _error = run_runtime_cli(runtime_script_args(script, ["--format", "json"]))
+
+      code.should eq(0)
+      document = JSON.parse(output)
+      custom = document["methods"].as_a.find!(&.["symbol"].as_s.==("Calc#custom"))
+      container = custom["containers"].as_a.first
+      container["status"].as_s.should eq("unsupported")
+      container["detail"].as_s.should contain("custom collection")
+      document["summary"]["unsupported_containers"].as_i.should eq(1)
+    end
+  end
+
+  it "counts C calls when --c-calls is passed" do
+    with_runtime_script("Calc.new.collect('a', 'b')") do |script|
+      code, output, _error = run_runtime_cli(runtime_script_args(script, ["--c-calls", "--format", "json"]))
+
+      code.should eq(0)
+      document = JSON.parse(output)
+      document["c_calls"]["Array#join"].as_i.should be >= 1
+    end
+  end
+
   it "rejects unknown options and formats" do
     code, _output, error = run_runtime_cli(["--format", "xml", "--", "ruby", "-e", "1"])
     code.should eq(2)

@@ -92,6 +92,11 @@ Without that control an empty disagreement list could mean agreement or a harnes
 - A method is called with at most three argument combinations, so a wrong result on an untried input stays invisible.
   Raising counts as unsupported, which hides the same blind spot from the other side.
 - The corpus is the CRuby library, where TARTAN proves relatively little (most methods are cutoffs on external calls).
+
+The scheduled External targets workflow (and `ruby scripts/check_external_targets.rb --fetch --check`) also measures
+this CRuby corpus together with the pinned RBS gem signatures and the docscribe-tartan `lib/` tree, ratcheting
+agreement and conversion floors separately from disagreement and unsupported ceilings. External trees are fetched into
+`~/.cache/tartan` and never committed; the scheduled job uploads its JSON report as an artifact.
   Whether the same check finds a real disagreement on a larger, more provable code base is still open; no disagreement
   has been found on this one, and the run is a regression guard rather than evidence that the frontend is sound.
 - The observation is a returned class, not the full type: a proven `Integer` accepts any integer, so a proof that is

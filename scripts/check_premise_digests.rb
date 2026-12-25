@@ -13,6 +13,7 @@
 # Usage:
 #   ruby scripts/check_premise_digests.rb --check [--ledger PATH]
 #   ruby scripts/check_premise_digests.rb --save [--ledger PATH]
+#   ruby scripts/check_premise_digests.rb --save --declarations PATH --driver COMMAND
 #   ruby scripts/check_premise_digests.rb --self-test
 #
 # Exit codes: 0 every premise is bound and verified, 1 stale or unverified
@@ -21,6 +22,7 @@
 require 'digest'
 require 'json'
 require 'open3'
+require 'shellwords'
 require 'tmpdir'
 
 ROOT = File.expand_path('..', __dir__)
@@ -159,20 +161,26 @@ def self_test
   end
 end
 
-def declaration_entries(path)
+def declaration_entries(path, driver = nil)
   document = JSON.parse(File.read(path))
   external = document['external'] || {}
   sources = Array(external['files']).map { |file| file['path'] }.compact
   raise "#{path}: external declarations need source files" if sources.empty?
 
   sources = sources.map { |source| resolve_source(source, path) }
-  definitions = prism_definitions(sources)
+  ruby_sources = sources.select { |source| source.end_with?('.rb') }
+  rbs_sources = sources.select { |source| source.end_with?('.rbs') }
+  definitions = prism_definitions(ruby_sources) unless ruby_sources.empty?
+  definitions = Array(definitions)
+  rbs_sources.each { |source| definitions += rbs_definitions(File.read(source), relative(source, ROOT)).values }
+  observations = declaration_observations(path, driver)
   document['methods'].map do |method|
     owner = method['owner'] || 'Object'
     class_method = method['class_method'] == true
     definition = definition_for(definitions, owner, method['method'], class_method)
     raise "#{path}: no Ruby definition for #{owner}##{method['method']}" unless definition
 
+    symbol = class_method ? "#{owner}.#{method['method']}" : "#{owner}##{method['method']}"
     digest = entry_digest(definition, { 'method' => method })
     {
       'name' => "declaration:#{method['owner']}##{method['method']}",
@@ -186,9 +194,22 @@ def declaration_entries(path)
         'kind' => 'gem-rbs-conformance',
         'body_digest' => digest,
         'method' => method,
-        'observed' => { 'parameters' => method['params'], 'return' => method['return_type'] }
+        'observed' => observations[symbol] || { 'classes' => [], 'values' => [] }
       }
     }
+  end
+end
+
+def declaration_observations(path, driver)
+  return {} unless driver
+
+  stdout, stderr, status = Open3.capture3('ruby', File.join(ROOT, 'scripts', 'check_gem_rbs.rb'),
+                                          '--declarations', path, '--json', '--', *driver)
+  raise "declaration conformance failed: #{stderr.strip}" unless status.success?
+
+  document = JSON.parse(stdout)
+  Array(document['observed']).to_h do |symbol, data|
+    [symbol, { 'classes' => Array(data['classes']).sort, 'values' => Array(data['values']) }]
   end
 end
 
@@ -255,7 +276,12 @@ def verify_entry(entry, contracts, base = ROOT)
       ['source body changed', false]
     end
   when 'declaration'
-    definitions = prism_definitions([File.expand_path(entry['source'], base)])
+    source_path = File.expand_path(entry['source'], base)
+    definitions = if source_path.end_with?('.rbs')
+                    rbs_definitions(File.read(source_path), relative(source_path, base)).values
+                  else
+                    prism_definitions([source_path])
+                  end
     definition = definition_for(definitions, entry.dig('provenance', 'owner'), entry.dig('provenance', 'method'),
                                 entry.dig('provenance', 'class_method'))
     return ['active definition not found', false] unless definition
@@ -336,7 +362,14 @@ def load_contracts(base = ROOT)
       }
       digest = sha256(JSON.generate(body))
       conformance[language] ||= contract_evidence(language)
-      evidence = conformance[language].merge('body_digest' => digest)
+      observed = conformance[language]['entries']["#{symbol}/#{entry['arity']}"] ||
+                 { 'classes' => [], 'values' => [] }
+      evidence = {
+        'kind' => conformance[language]['kind'],
+        'summary' => conformance[language]['summary'],
+        'observed' => observed,
+        'body_digest' => digest
+      }
       entries << {
         'name' => "contract:#{language}:#{symbol}/#{entry['arity']}",
         'kind' => 'contract',
@@ -362,21 +395,20 @@ end
 
 def contract_evidence(language)
   stdout, stderr, status = Open3.capture3('ruby', File.join(ROOT, 'scripts', 'check_contracts.rb'), '--language',
-                                          language)
+                                          language, '--json')
   raise "contract conformance failed for #{language}: #{stderr.strip}" unless status.success?
 
-  line = stdout.lines.find { |row| row.start_with?("contracts: #{language} entries=") }
-  raise "contract conformance produced no summary for #{language}" unless line
-
-  fields = line.scan(/([a-z_]+)=([0-9]+)/).to_h
+  document = JSON.parse(stdout)
+  summary = document.fetch('summary')
   {
     'kind' => 'contract-conformance',
-    'observed' => {
-      'entries' => fields['entries'].to_i,
-      'calls' => fields['calls'].to_i,
-      'mismatches' => fields['mismatches'].to_i,
-      'mutations' => fields['mutations'].to_i
-    }
+    'summary' => {
+      'entries' => summary['entries'].to_i,
+      'calls' => summary['calls'].to_i,
+      'mismatches' => summary['mismatches'].to_i,
+      'mutations' => summary['mutations'].to_i
+    },
+    'entries' => document.fetch('entries').to_h { |item| [item['key'], item['observed']] }
   }
 end
 
@@ -426,6 +458,7 @@ begin
   mode = nil
   ledger_path = DEFAULT_LEDGER
   declaration_paths = []
+  driver = nil
   until args.empty?
     arg = args.shift
     case arg
@@ -440,9 +473,14 @@ begin
       raise '--declarations requires a path' unless path
 
       declaration_paths << path
+    when '--driver'
+      command = args.shift
+      raise '--driver requires a command' unless command
+
+      driver = Shellwords.split(command)
     when '-h', '--help'
       usage = 'Usage: ruby scripts/check_premise_digests.rb [--check|--save|--self-test] '
-      puts "#{usage}[--ledger PATH] [--declarations PATH]"
+      puts "#{usage}[--ledger PATH] [--declarations PATH] [--driver COMMAND]"
       exit 0
     else
       raise "unknown option #{arg}"
@@ -457,7 +495,7 @@ begin
   # premises can be added with --declarations PATH.
   entries = load_contracts
   declaration_paths.each do |path|
-    declaration_entries(path).each do |entry|
+    declaration_entries(path, driver).each do |entry|
       entries.reject! { |existing| existing['name'] == entry['name'] }
       entries << entry
     end

@@ -46,6 +46,40 @@ beside the actual model answer. The fixture is named after the behaviour, never 
 it stays in the corpus so the gate runs it on every change. A mismatch is fixed by correcting the model or the
 contract, not by widening the expectation until the two agree.
 
+## Worked examples
+
+Two recent changes show the protocol applied end to end.
+
+### Declared type checking (`Tartan.Decl`)
+
+1. **Observation.** `./bin/tartan declarations` on an RBS file containing `Array[String]` returns
+   `Array(String)`, and a method body returning `Integer` under a `String` declaration is rejected.
+2. **Proposition.** The executable checker `Tartan.Decl.check` accepts a declaration/type pair exactly when the
+   `Meaning` relation holds for the supported fragment.
+3. **Equivalence.** `check_none_iff` proves `check d t = none` iff `Meaning d t`, and `check_some_not_meaning`
+   proves every rejection reason names a real failure. The Crystal mirror `Contracts::DeclCheck` is tested against
+   the same accepted and rejected shapes, not proved equal.
+4. **Theorem dependency check.** `check_none_iff` and `check_some_not_meaning` are audited in `Claims.lean` and
+   use only `propext`, `Classical.choice` and `Quot.sound`.
+5. **Adapter tests.** `spec/tartan/contracts/decl_check_spec.cr` pins accepted unions, nominal/tuple arity,
+   primitive mismatches and declarations loaded from JSON.
+6. **Comparison.** The declaration-rejection diagnostic carries the same reason text as the checker, so the CLI
+   and the Lean model report the same witness.
+
+### Container element types and runtime observation
+
+1. **Observation.** A Crystal tuple literal `{1, "a"}` translated to `Nominal("Tuple", [Int32 | String])` instead of
+   a positional tuple, and Ruby `1..5` had no element type. Runtime sampling only checked top-level classes.
+2. **Proposition.** Array/tuple/hash/range literals and constructors infer element types statically, and sampling the
+   first K elements at depth D compares observed elements against those declared element types.
+3. **Equivalence.** Static inference is tested by frontend specs; runtime sampling is tested against real Ruby
+   executions because the runtime is outside the kernel. The gap is stated in [TRUST.md](TRUST.md).
+4. **Theorem dependency check.** No Lean change, so no new audited theorem is required.
+5. **Adapter tests.** `spec/tartan/runtime_spec.cr` covers `observed_matches`, `narrower`, `violated` with an element
+   counterexample, first-K sampling, empty `unsampled` and custom `unsupported` containers.
+6. **Comparison.** The runtime observer reports the offending element (`element 0: Integer is not Tartan.Ty.stringTy`)
+   instead of only the container class, and `--samples 1` on `["a", 1]` accepts the sampled prefix.
+
 ## What is not proved
 
 Tests and comparisons are evidence about the cases they cover; they are not proofs. The trust boundary in

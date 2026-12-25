@@ -74,6 +74,12 @@ jobs:
           path: ~/.cache/tartan/gems
           key: ${{ runner.os }}-rbs-corpus-v1
 
+      - name: Cache the docscribe-tartan target
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/tartan/docscribe
+          key: ${{ runner.os }}-docscribe-tartan-1d6dcc1a68c1705ca36a412f472c8a5e4155f7b2
+
       - name: Run the external target self-test
         run: ruby scripts/check_external_targets.rb --self-test
 

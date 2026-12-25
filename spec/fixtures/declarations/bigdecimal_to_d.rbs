@@ -1,0 +1,3 @@
+class BigDecimal
+  def to_d: () -> BigDecimal
+end

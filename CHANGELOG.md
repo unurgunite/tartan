@@ -8,31 +8,25 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
-## [Unreleased]
-
-### Added
-
-- [EXPERIMENTS.md](EXPERIMENTS.md) states the protocol every widening change follows: the observation with its excluded inputs, the proposition, the equivalence argument, the axiom and claim checks, the adapter tests and the comparison against the real runtime with the smallest disagreeing example kept in the corpus. The pull request template asks for it, and the file is part of the guarded root documents.
-
 ## [0.3.0] — 2026-12-24
 
 This release puts the helper scripts, workflows and their pinned linters under the same gate as the Crystal and Lean code.
 
 ### Added
 
-- `scripts/check_external_targets.rb` measures the pinned CRuby and RBS corpus targets together against `scripts/external_targets.json`, ratcheting agreement and conversion floors separately from disagreement and unsupported ceilings, and the scheduled External targets workflow uploads the JSON report.
-- `tartan declarations` canonicalizes RBS owners across nesting, compact paths and absolute names, merges reopened classes, diagnoses conflicting signatures, writes a `--manifest` provenance sidecar with raw source digests and the canonical document digest, and lets a nominal receiver's call return type come from the loaded declarations.
+- [EXPERIMENTS.md](EXPERIMENTS.md) states the protocol every widening change follows: the observation with its excluded inputs, the proposition, the equivalence argument, the axiom and claim checks, the adapter tests and the comparison against the real runtime with the smallest disagreeing example kept in the corpus, with worked examples for the declaration checker and runtime observation. The pull request template asks for it, and the file is part of the guarded root documents.
+- `scripts/check_external_targets.rb` measures the pinned CRuby, RBS corpus and docscribe-tartan `lib/` targets together against `scripts/external_targets.json`, ratcheting agreement, conversion, methods and proven floors separately from disagreement, unsupported, cutoff and refuted ceilings, reports elapsed time for information without ratcheting it, and the scheduled External targets workflow uploads the JSON report.
+- `tartan declarations` canonicalizes RBS owners across nesting, compact paths and absolute names, merges reopened classes, diagnoses conflicting signatures, writes a `--manifest` provenance sidecar with raw source digests and the canonical document digest, emits signatures in canonical symbol order so equivalent layouts produce a byte-identical document, rejects docscribe-tartan-generated RBS as a proof input, and lets a nominal receiver's call return type come from the loaded declarations.
 - `tartan callers --declarations PATH [--format text|json] PATH...` checks inferred call-site argument types against imported declarations, reports proven, refuted-with-witness and cutoff sites in deterministic file order, and exits `1` on a refutation.
 - `./scripts/lint_helpers.sh` runs shellcheck, actionlint and RuboCop over the helper shell scripts, GitHub workflows and helper Ruby scripts with versions pinned in `.helper-tool-versions` and `Gemfile`; `./scripts/install_helper_tools.sh` installs those tools and runs Bundler, `--self-test` proves each linter catches a bad file, and the Helper lint CI job runs both.
-- `tartan runtime` runs a Ruby command under a TracePoint collector and reports observed argument and return classes against declared or inferred types with `matches`, `narrower`, `violated`, `unobserved` and `observed_only` statuses, `--format text|json`, `--declarations`, `--paths`, `--baseline`/`--write-baseline`, and exit codes 0/1/2/4; `--self-test` proves a wrong declaration reports `violated` with exit 1.
+- `tartan runtime` runs a Ruby command under a TracePoint collector and reports observed argument and return classes against declared or inferred types with `matches`, `narrower`, `violated`, `unobserved` and `observed_only` statuses, `--format text|json`, `--declarations`, `--paths`, `--c-calls`, `--baseline`/`--write-baseline`, and exit codes 0/1/2/4; `--self-test` proves a wrong declaration reports `violated` with exit 1, and `tartan verify --runtime-report PATH` marks each verified method as observed or not in text and JSON reports.
 - `tartan runtime --enforce` checks observed calls against declarations in the child process, with report mode and `--fail-fast`, while keeping Ruby positional, keyword, rest and block parameter support through TracePoint metadata.
-- Container element types are kept through static translation for array, hash, tuple and range literals and generic constructors, and the runtime observer samples the first K Array/Hash elements to depth D with `observed_matches`, `narrower`, `violated` and `unsampled` statuses, a `sampled` flag and separate counters; see [RUNTIME.md](RUNTIME.md).
+- Container element types are kept through static translation for array, hash, tuple and range literals and generic constructors, and the runtime observer samples the first K Array/Hash elements to depth D with `observed_matches`, `narrower`, `violated`, `unsampled` and `unsupported` statuses, a `sampled` flag and separate counters; see [RUNTIME.md](RUNTIME.md).
 - Gem RBS declarations gain `--gem`/`--gem-version` provenance with raw file SHA-256 and canonical digest, travel through reports as explicit `external_signature` assumptions (`proven assuming external signature`), support `--trust-gem-rbs` and `contracts/gem_rbs_allowlist.json`, and can be checked against real Ruby runs with `scripts/check_gem_rbs.rb`; rejected signatures fall back to inference with a warning.
 - The repository pins Ruby 4.0.10 in `.ruby-version` and lists `rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions` in `Gemfile`.
 - `ruby scripts/check_script_coverage.rb` measures line and branch coverage of the helper Ruby scripts from their own `--self-test` runs, ratchets it against `scripts/script_coverage.json`, and rejects a new script that neither has a self-test nor an explicit exclusion reason; the CRuby corpus CI job runs it.
-- `lean/Tartan/Decl.lean` now has an executable declaration checker: `check` returns `none` exactly when `Meaning` accepts the parsed type, `check_none_iff` and `check_some_not_meaning` prove that equivalence and the soundness of every rejection reason, and `decide` returns a proof-carrying `CheckResult` with either the `Meaning` proof or the concrete `RejectReason`. `Tartan::Contracts::DeclCheck` mirrors the same decision in Crystal, and the declaration warning in `tartan ir` and `tartan verify` now names the rejected shape and the expected and actual types.
-
-- Premises are bound to the source body they came from: `tartan premise-digests` prints active Ruby definitions with a Prism tree digest that ignores comments, whitespace and locations, and `scripts/check_premise_digests.rb` keeps `scripts/premise_digests.json` for every contract entry plus external declarations with conformance evidence, invalidating a premise when its body or signature changes.
+- `lean/Tartan/Decl.lean` now has an executable declaration checker: `check` returns `none` exactly when `Meaning` accepts the parsed type, `check_none_iff` and `check_some_not_meaning` prove that equivalence and the soundness of every rejection reason, and `decide` returns a proof-carrying `CheckResult` with either the `Meaning` proof or the concrete `RejectReason`. `Tartan::Contracts::DeclCheck` mirrors the same decision in Crystal, and the declaration warning in `tartan ir` and `tartan verify` now names the rejected shape and the expected and actual types. The declaration type parser rejects malformed type text such as empty unions, unbalanced parentheses and empty generic arguments instead of turning it into a nominal type.
+- Premises are bound to the source body they came from: `tartan premise-digests` prints active Ruby definitions with a Prism tree digest that ignores comments, whitespace and locations, and `scripts/check_premise_digests.rb` keeps `scripts/premise_digests.json` for every contract entry plus external declarations with conformance evidence and observed runtime classes and values, invalidating a premise when its body or signature changes. `tartan premises` now reports the value it read as `runtime_reads` alongside the observed class.
 
 ### Changed
 
@@ -46,7 +40,7 @@ This release puts the helper scripts, workflows and their pinned linters under t
 
 ### Measured
 
-`crystal spec` reports 726 examples with 0 failures, `./bin/ameba` 166 files with 0 failures, the self-coverage floor records 367 proven of 1394 methods with 0 refuted and 985 cutoffs, `lake build` completes 87 jobs, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.12]`.
+`crystal spec` reports 788 examples with 0 failures, `./bin/ameba` 181 files with 0 failures, the self-coverage floor records 420 proven of 1628 methods with 0 refuted and 1153 cutoffs, `lake build` completes 87 jobs, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.12]`.
 
 ## [0.2.13] — 2026-12-23
 

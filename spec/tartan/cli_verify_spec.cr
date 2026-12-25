@@ -198,6 +198,48 @@ describe Tartan::CLI do
     output.to_s.should eq(%({"version":3,"verdict":"proven","diagnostics":[],"hypotheses":[],"assumptions":[]}\n))
   end
 
+  it "marks a method observed from a runtime report" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    report = File.join(Dir.tempdir, "tartan-runtime-report-#{Process.pid}-#{Random.rand(1_000_000)}.json")
+    File.write(report, %({"schema_version":1,"methods":[{"symbol":"verify_me","calls":2}]}))
+    begin
+      with_fake_lake("#!/bin/sh\nexit 0\n") do
+        code, output, _error = run_verify_cli(payload, format: "json", flags: ["--runtime-report", report])
+        code.should eq(0)
+        output.should contain(%("observed":true))
+      end
+      with_fake_lake("#!/bin/sh\nexit 0\n") do
+        code, output, _error = run_verify_cli(payload, format: "text", flags: ["--runtime-report", report])
+        code.should eq(0)
+        output.should contain("Observed in tests: yes")
+      end
+    ensure
+      File.delete(report) if File.exists?(report)
+    end
+  end
+
+  it "marks an unobserved method when the runtime report omits it" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    report = File.join(Dir.tempdir, "tartan-runtime-report-#{Process.pid}-#{Random.rand(1_000_000)}.json")
+    File.write(report, %({"schema_version":1,"methods":[{"symbol":"Other#run","calls":3}]}))
+    begin
+      with_fake_lake("#!/bin/sh\nexit 0\n") do
+        code, output, _error = run_verify_cli(payload, format: "json", flags: ["--runtime-report", report])
+        code.should eq(0)
+        output.should contain(%("observed":false))
+      end
+    ensure
+      File.delete(report) if File.exists?(report)
+    end
+  end
+
+  it "rejects a missing runtime report" do
+    payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1))
+    code, _output, error = run_verify_cli(payload, format: "json", flags: ["--runtime-report", "/nonexistent/tartan-runtime-report.json"])
+    code.should eq(2)
+    error.should contain("cannot read runtime report")
+  end
+
   it "reports a rejected module as a limit and maps the source span" do
     span = Tartan::IR::SourceSpan.new("src/example.cr", 10, 2, 10, 8)
     payload = verify_method_payload(Tartan::IR::Type::IntTy.new, Tartan::IR::Literal.new(1), span)

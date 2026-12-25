@@ -43,6 +43,7 @@ describe "tartan premises" do
       output.should contain("Calc::MAX_SIZE")
       output.should contain("Tartan.Ty.intTy")
       output.should contain("held (Integer)")
+      output.should contain("value=10")
       output.should contain("1 premises: 1 held")
     end
   end
@@ -57,6 +58,7 @@ describe "tartan premises" do
       payload["violated"].as_i.should eq(0)
       payload["premises"].as_a.first["name"].as_s.should eq("Calc::MAX_SIZE")
       payload["premises"].as_a.first["state"].as_s.should eq("held")
+      payload["premises"].as_a.first["runtime_reads"].as_s.should eq("10")
     end
   end
 

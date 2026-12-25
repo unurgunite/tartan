@@ -19,7 +19,9 @@ The collector writes no output to the observed program except when `--fail-fast`
 The text report prints one block per method with `file:line`, symbol, status, call count, expected return type,
 observed classes, parameter classes, container samples and concrete violations. The JSON report uses
 `schema_version` 1, sorts methods by symbol, and includes the same details plus counters for each status and for
-sampled, unsampled, narrower and violated containers.
+sampled, unsampled, unsupported, narrower and violated containers. `--c-calls` also counts C method calls made from
+watched paths in a `c_calls` object and prints `c_call` lines; it is off by default because C calls are frequent and
+can dominate the run.
 
 ### Statuses
 
@@ -64,10 +66,12 @@ observer samples the first `--samples N` elements (default 5) of each observed `
 - `narrower`: every sampled element fits, but they cover only part of a union element type.
 - `violated`: a sampled element does not fit; the detail names the element index and its actual class.
 - `unsampled`: the collection was empty, or no element could be sampled.
+- `unsupported`: the collection is a custom object without `Array`/`Hash` element indexing, so only its class is
+  checked; the summary counts these in `unsupported_containers`.
 
 A `sampled` flag and separate counters record that sampling is not a complete check: when the collection is larger than
 `N` or nested deeper than `D`, unseen elements are not claimed. Empty collections and nested containers beyond the depth limit are reported as `unsampled`, and custom collections
-without standard `Array`/`Hash` indexing are checked only by their class.
+without standard `Array`/`Hash` indexing are reported as `unsupported` and checked only by their class.
 
 ## Exit codes and baselines
 
@@ -84,6 +88,30 @@ does not make the baseline brittle; refresh it with `--write-baseline` when cove
 `tartan runtime --self-test` builds a temporary Ruby program with a deliberately wrong declaration and requires a
 `violated` JSON report and exit code 1, proving the observer and the exit-code ladder are wired together.
 
+## Observed marks in the verify report
+
+```shell
+tartan runtime --paths lib --format json -- ruby test/run.rb > runtime-report.json
+tartan verify lib/calc.rb --runtime-report runtime-report.json --format text
+```
+
+`tartan verify --runtime-report PATH` reads a `tartan runtime --format json` report and marks every verified method
+`Observed in tests: yes` when the report recorded at least one call for its symbol, and `no` otherwise. JSON reports
+carry the same information as an `observed` boolean; the field is omitted when no runtime report was passed, so the
+existing report schema is unchanged for callers that do not use it. The mark is evidence about one run, not a proof:
+an `unobserved` method is still verified statically, and an observed method is still only as good as the declarations
+it was verified against.
+
+## A real run on docscribe-tartan
+
+On 2026-12-25, `tartan runtime --paths lib --format json -- bundle exec rspec` ran from the docscribe-tartan checkout
+(commit `1d6dcc1`, 65 rspec examples, 0 failures). The report covered 204 methods: 170 observed, 6 `matches`, 158
+`observed_only` cutoffs, 34 `unobserved`, 565 sampled containers, 1 unsampled and 6 `violated`. The six violations are
+return observations where the static inference promised a non-nil class and the runtime returned `nil` (for example
+`Client#fallback_verify_method`, `Declarations#signature_values`), which is the kind of mismatch between an inferred
+type and a real return path the observer exists to surface. The report is deterministic: two consecutive runs
+produced identical summaries and method entries.
+
 ## Measured overhead
 
 On a local CRuby 4.0.10 run on 2026-12-24, a one-method script took about 11 ms of fixed translation and wrapper
@@ -95,7 +123,8 @@ collection elements; narrowing `--paths` and lowering `--samples` or `--depth` r
 
 - The collector runs in one Ruby process. Child processes created with `fork` or `spawn`, and calls made on other
   threads, are not observed; the report only covers the main observed process.
-- C methods and Ruby methods implemented in extensions are not traced by TracePoint. Methods defined through
+- C methods and Ruby methods implemented in extensions are not traced by TracePoint unless `--c-calls` is passed, and
+  even then they are only counted per `Class#method` without argument or return checks. Methods defined through
   `method_missing` are not observed unless Ruby dispatches a real Ruby method. `define_method` methods are observed as
   `observed_only` because the static translator does not build an IR method for them.
 - Only executed paths are observed. A method that is never called is `unobserved`, and a branch that never runs cannot

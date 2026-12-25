@@ -10,6 +10,7 @@
 #   ruby scripts/check_external_targets.rb --save
 #   ruby scripts/check_external_targets.rb --self-test
 
+require 'fileutils'
 require 'json'
 require 'open3'
 require 'tmpdir'
@@ -17,10 +18,13 @@ require 'tmpdir'
 ROOT = File.expand_path('..', __dir__)
 BASELINE = File.join(__dir__, 'external_targets.json')
 SCHEMA_VERSION = 1
+TARTAN_BIN = ENV['TARTAN_BIN'] || File.join(ROOT, 'bin', 'tartan')
+DOCSCRIBE_CACHE = ENV['TARTAN_DOCSCRIBE_CACHE'] ||
+                  File.join(Dir.home || Dir.tmpdir, '.cache', 'tartan', 'docscribe')
 TARGETS = {
   'cruby' => {
     'script' => File.join(__dir__, 'check_cruby_corpus.rb'),
-    'floor' => %w[agreement],
+    'floor' => %w[agreement proven],
     'ceiling' => %w[disagreement unsupported],
     'stable' => %w[files]
   },
@@ -29,11 +33,41 @@ TARGETS = {
     'floor' => %w[converted],
     'ceiling' => %w[diagnosed failed],
     'stable' => %w[gems files]
+  },
+  'docscribe' => {
+    'commit' => '1d6dcc1a68c1705ca36a412f472c8a5e4155f7b2',
+    'url' => 'https://codeload.github.com/unurgunite/docscribe-tartan/tar.gz/1d6dcc1a68c1705ca36a412f472c8a5e4155f7b2',
+    'floor' => %w[methods proven],
+    'ceiling' => %w[cutoff refuted],
+    'stable' => []
   }
 }.freeze
 
 def measure(fetch)
-  TARGETS.each_key.to_h { |name| [name, run_target(name, fetch)] }
+  TARGETS.each_key.to_h { |name| [name, name == 'docscribe' ? run_docscribe(fetch) : run_target(name, fetch)] }
+end
+
+def run_docscribe(fetch)
+  root = docscribe_root(fetch)
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  stdout, stderr, status = Open3.capture3(TARTAN_BIN, 'coverage', File.join(root, 'lib'), '--format', 'json',
+                                          chdir: ROOT)
+  elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
+  unless status.success? || !stdout.strip.empty?
+    abort "external_targets: docscribe failed with #{status.exitstatus}: #{stderr.strip}"
+  end
+  document = JSON.parse(stdout)
+  summary = document['summary'] || {}
+  {
+    'methods' => summary['total_methods'].to_i,
+    'proven' => summary['proven'].to_i,
+    'conditional' => summary['conditional'].to_i,
+    'cutoff' => summary['cutoff'].to_i,
+    'refuted' => summary['refuted'].to_i,
+    'time_ms' => elapsed_ms
+  }
+rescue JSON::ParserError => error
+  abort "external_targets: docscribe produced invalid JSON: #{error.message}"
 end
 
 def run_target(name, fetch)
@@ -50,6 +84,8 @@ def run_target(name, fetch)
            when 'cruby'
              {
                'files' => count_value(document['files']),
+               'methods' => count_value(document['methods']),
+               'proven' => count_value(document['proven']),
                'agreement' => count_value(document['agreement']),
                'disagreement' => count_value(document['disagreement']),
                'unsupported' => count_value(document['unsupported'])
@@ -64,6 +100,29 @@ rescue JSON::ParserError => error
   abort "external_targets: #{name} produced invalid JSON: #{error.message}"
 end
 
+def docscribe_root(fetch)
+  commit = TARGETS.fetch('docscribe').fetch('commit')
+  root = File.join(DOCSCRIBE_CACHE, "docscribe-tartan-#{commit}")
+  return root if File.directory?(root)
+
+  unless fetch
+    abort "external_targets: no unpacked docscribe-tartan at #{root}; pass --fetch to download the pinned commit"
+  end
+
+  FileUtils.mkdir_p(DOCSCRIBE_CACHE)
+  Dir.mktmpdir('tartan-docscribe-fetch') do |dir|
+    tarball = File.join(dir, 'docscribe.tar.gz')
+    _, error, status = Open3.capture3('curl', '-fsSL', '-o', tarball, TARGETS.fetch('docscribe').fetch('url'))
+    abort "external_targets: cannot fetch docscribe-tartan: #{error.strip}" unless status.success?
+    _, error, status = Open3.capture3('tar', '-xzf', tarball, '-C', dir)
+    abort "external_targets: cannot unpack docscribe-tartan: #{error.strip}" unless status.success?
+    unpacked = Dir.children(dir).find { |entry| entry.start_with?('docscribe-tartan-') }
+    abort 'external_targets: fetched docscribe archive has no root directory' unless unpacked
+    FileUtils.mv(File.join(dir, unpacked), root)
+  end
+  root
+end
+
 def count_value(value)
   value.is_a?(Array) ? value.size : value.to_i
 end
@@ -74,8 +133,11 @@ end
 
 def self_test
   baseline = {
-    'cruby' => { 'files' => 120, 'agreement' => 15, 'disagreement' => 0, 'unsupported' => 188 },
-    'rbs' => { 'gems' => 5, 'files' => 9, 'converted' => 381, 'diagnosed' => 61, 'failed' => 0 }
+    'cruby' => { 'files' => 120, 'methods' => 300, 'proven' => 15, 'agreement' => 15, 'disagreement' => 0,
+                 'unsupported' => 188 },
+    'rbs' => { 'gems' => 5, 'files' => 9, 'converted' => 381, 'diagnosed' => 61, 'failed' => 0 },
+    'docscribe' => { 'methods' => 175, 'proven' => 54, 'conditional' => 2, 'cutoff' => 119, 'refuted' => 0,
+                     'time_ms' => 1200 }
   }
   checks = []
   checks << 'agreement floor' if compare(baseline, baseline).any?
@@ -89,10 +151,16 @@ def self_test
   checks << 'unsupported rise' unless compare(baseline, unsupported).any? { |line| line.include?('unsupported rose') }
   converted = baseline.merge('rbs' => baseline['rbs'].merge('converted' => 380))
   checks << 'converted drop' unless compare(baseline, converted).any? { |line| line.include?('converted fell') }
+  proven = baseline.merge('docscribe' => baseline['docscribe'].merge('proven' => 53))
+  checks << 'proven drop' unless compare(baseline, proven).any? { |line| line.include?('proven fell') }
+  refuted = baseline.merge('docscribe' => baseline['docscribe'].merge('refuted' => 1))
+  checks << 'refuted rise' unless compare(baseline, refuted).any? { |line| line.include?('refuted rose') }
+  timing = baseline.merge('docscribe' => baseline['docscribe'].merge('time_ms' => 9999))
+  checks << 'time ignored' unless compare(baseline, timing).empty?
   Dir.mktmpdir('external-targets-self-test') do |dir|
     path = File.join(dir, 'baseline.json')
     File.write(path, "#{JSON.pretty_generate('schema_version' => SCHEMA_VERSION, 'targets' => baseline)}\n")
-    checks << 'baseline round trip' unless counters(read_baseline(path)) == baseline
+    checks << 'baseline round trip' unless counters(read_baseline(path)) == counters('targets' => baseline)
   end
   unless checks.empty?
     warn "external_targets self-test failed: #{checks.join(', ')}"
@@ -131,7 +199,7 @@ end
 
 def counters(document)
   document.fetch('targets').transform_values do |values|
-    values.transform_values(&:to_i)
+    values.except('time_ms').transform_values(&:to_i)
   end
 end
 

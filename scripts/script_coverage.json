@@ -13,12 +13,12 @@
     },
     "check_contracts.rb": {
       "lines": [
-        168,
-        210
+        178,
+        240
       ],
       "branches": [
-        47,
-        81
+        51,
+        100
       ]
     },
     "check_corpus_fixtures.rb": {
@@ -43,22 +43,22 @@
     },
     "check_external_targets.rb": {
       "lines": [
-        53,
-        109
+        64,
+        146
       ],
       "branches": [
-        14,
-        51
+        17,
+        71
       ]
     },
     "check_gem_rbs.rb": {
       "lines": [
-        102,
-        245
+        104,
+        258
       ],
       "branches": [
         21,
-        127
+        135
       ]
     },
     "check_not_weakened.rb": {
@@ -73,12 +73,12 @@
     },
     "check_premise_digests.rb": {
       "lines": [
-        195,
-        240
+        208,
+        262
       ],
       "branches": [
-        52,
-        111
+        55,
+        122
       ]
     },
     "check_rbs_corpus.rb": {

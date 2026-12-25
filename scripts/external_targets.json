@@ -3,6 +3,8 @@
   "targets": {
     "cruby": {
       "files": 120,
+      "methods": 1090,
+      "proven": 203,
       "agreement": 15,
       "disagreement": 0,
       "unsupported": 188
@@ -13,6 +15,14 @@
       "converted": 381,
       "diagnosed": 61,
       "failed": 0
+    },
+    "docscribe": {
+      "methods": 175,
+      "proven": 54,
+      "conditional": 2,
+      "cutoff": 119,
+      "refuted": 0,
+      "time_ms": 54
     }
   }
 }
