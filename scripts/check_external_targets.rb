@@ -35,8 +35,8 @@ TARGETS = {
     'stable' => %w[gems files]
   },
   'docscribe' => {
-    'commit' => '1d6dcc1a68c1705ca36a412f472c8a5e4155f7b2',
-    'url' => 'https://codeload.github.com/unurgunite/docscribe-tartan/tar.gz/1d6dcc1a68c1705ca36a412f472c8a5e4155f7b2',
+    'gem' => 'docscribe-tartan',
+    'version' => '0.3.3',
     'floor' => %w[methods proven],
     'ceiling' => %w[cutoff refuted],
     'stable' => []
@@ -101,25 +101,18 @@ rescue JSON::ParserError => error
 end
 
 def docscribe_root(fetch)
-  commit = TARGETS.fetch('docscribe').fetch('commit')
-  root = File.join(DOCSCRIBE_CACHE, "docscribe-tartan-#{commit}")
+  spec = TARGETS.fetch('docscribe')
+  root = File.join(DOCSCRIBE_CACHE, 'gems', "#{spec.fetch('gem')}-#{spec.fetch('version')}")
   return root if File.directory?(root)
 
-  unless fetch
-    abort "external_targets: no unpacked docscribe-tartan at #{root}; pass --fetch to download the pinned commit"
-  end
+  abort "external_targets: no installed #{spec.fetch('gem')} at #{root}; pass --fetch to install it" unless fetch
 
   FileUtils.mkdir_p(DOCSCRIBE_CACHE)
-  Dir.mktmpdir('tartan-docscribe-fetch') do |dir|
-    tarball = File.join(dir, 'docscribe.tar.gz')
-    _, error, status = Open3.capture3('curl', '-fsSL', '-o', tarball, TARGETS.fetch('docscribe').fetch('url'))
-    abort "external_targets: cannot fetch docscribe-tartan: #{error.strip}" unless status.success?
-    _, error, status = Open3.capture3('tar', '-xzf', tarball, '-C', dir)
-    abort "external_targets: cannot unpack docscribe-tartan: #{error.strip}" unless status.success?
-    unpacked = Dir.children(dir).find { |entry| entry.start_with?('docscribe-tartan-') }
-    abort 'external_targets: fetched docscribe archive has no root directory' unless unpacked
-    FileUtils.mv(File.join(dir, unpacked), root)
-  end
+  _, error, status = Open3.capture3('gem', 'install', spec.fetch('gem'), '-v', spec.fetch('version'),
+                                    '--install-dir', DOCSCRIBE_CACHE, '--no-document')
+  abort "external_targets: cannot install #{spec.fetch('gem')}: #{error.strip}" unless status.success?
+  abort "external_targets: #{spec.fetch('gem')} did not install at #{root}" unless File.directory?(root)
+
   root
 end
 

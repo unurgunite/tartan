@@ -1066,7 +1066,7 @@ file pins which methods must stay proven while a known-holes file may only shrin
 records the categories, the registries and what the check cannot see.
 
 `ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
-measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
+(gem 0.3.3, installed into a local cache) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
 elapsed time per target and keeping agreement/conversion/proven floors and disagreement/unsupported/cutoff ceilings
 separate; elapsed time is reported for information and never ratcheted. The scheduled and manually dispatched External
 targets workflow uploads its JSON report as an artifact.
