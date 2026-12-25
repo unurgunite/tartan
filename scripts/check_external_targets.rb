@@ -19,8 +19,6 @@ ROOT = File.expand_path('..', __dir__)
 BASELINE = File.join(__dir__, 'external_targets.json')
 SCHEMA_VERSION = 1
 TARTAN_BIN = ENV['TARTAN_BIN'] || File.join(ROOT, 'bin', 'tartan')
-DOCSCRIBE_CACHE = ENV['TARTAN_DOCSCRIBE_CACHE'] ||
-                  File.join(Dir.home || Dir.tmpdir, '.cache', 'tartan', 'docscribe')
 TARGETS = {
   'cruby' => {
     'script' => File.join(__dir__, 'check_cruby_corpus.rb'),
@@ -48,10 +46,22 @@ def measure(fetch)
 end
 
 def run_docscribe(fetch)
-  root = docscribe_root(fetch)
+  spec = TARGETS.fetch('docscribe')
+  gem = spec.fetch('gem')
+  version = spec.fetch('version')
+  installed = Gem::Specification.find_all_by_name(gem, version).first
+  unless installed
+    abort "external_targets: #{gem} #{version} is not installed; pass --fetch to install it" unless fetch
+
+    _, error, status = Open3.capture3('gem', 'install', gem, '-v', version, '--no-document')
+    abort "external_targets: cannot install #{gem}: #{error.strip}" unless status.success?
+    Gem::Specification.reset
+    installed = Gem::Specification.find_all_by_name(gem, version).first
+    abort "external_targets: #{gem} #{version} did not install" unless installed
+  end
   started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  stdout, stderr, status = Open3.capture3(TARTAN_BIN, 'coverage', File.join(root, 'lib'), '--format', 'json',
-                                          chdir: ROOT)
+  stdout, stderr, status = Open3.capture3(TARTAN_BIN, 'coverage', File.join(installed.gem_dir, 'lib'), '--format',
+                                          'json', chdir: ROOT)
   elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round
   unless status.success? || !stdout.strip.empty?
     abort "external_targets: docscribe failed with #{status.exitstatus}: #{stderr.strip}"
@@ -98,22 +108,6 @@ def run_target(name, fetch)
   values.transform_values(&:to_i)
 rescue JSON::ParserError => error
   abort "external_targets: #{name} produced invalid JSON: #{error.message}"
-end
-
-def docscribe_root(fetch)
-  spec = TARGETS.fetch('docscribe')
-  root = File.join(DOCSCRIBE_CACHE, 'gems', "#{spec.fetch('gem')}-#{spec.fetch('version')}")
-  return root if File.directory?(root)
-
-  abort "external_targets: no installed #{spec.fetch('gem')} at #{root}; pass --fetch to install it" unless fetch
-
-  FileUtils.mkdir_p(DOCSCRIBE_CACHE)
-  _, error, status = Open3.capture3('gem', 'install', spec.fetch('gem'), '-v', spec.fetch('version'),
-                                    '--install-dir', DOCSCRIBE_CACHE, '--no-document')
-  abort "external_targets: cannot install #{spec.fetch('gem')}: #{error.strip}" unless status.success?
-  abort "external_targets: #{spec.fetch('gem')} did not install at #{root}" unless File.directory?(root)
-
-  root
 end
 
 def count_value(value)
