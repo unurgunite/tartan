@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "scripts": {
+    "check_agrees_source.rb": {
+      "lines": [
+        138,
+        179
+      ],
+      "branches": [
+        38,
+        85
+      ]
+    },
+    "check_contracts.rb": {
+      "lines": [
+        178,
+        240
+      ],
+      "branches": [
+        51,
+        100
+      ]
+    },
+    "check_corpus_fixtures.rb": {
+      "lines": [
+        93,
+        119
+      ],
+      "branches": [
+        37,
+        68
+      ]
+    },
+    "check_cruby_corpus.rb": {
+      "lines": [
+        149,
+        264
+      ],
+      "branches": [
+        49,
+        143
+      ]
+    },
+    "check_external_targets.rb": {
+      "lines": [
+        64,
+        146
+      ],
+      "branches": [
+        17,
+        71
+      ]
+    },
+    "check_gem_rbs.rb": {
+      "lines": [
+        104,
+        258
+      ],
+      "branches": [
+        21,
+        135
+      ]
+    },
+    "check_not_weakened.rb": {
+      "lines": [
+        246,
+        316
+      ],
+      "branches": [
+        82,
+        143
+      ]
+    },
+    "check_premise_digests.rb": {
+      "lines": [
+        208,
+        262
+      ],
+      "branches": [
+        55,
+        122
+      ]
+    },
+    "check_rbs_corpus.rb": {
+      "lines": [
+        62,
+        156
+      ],
+      "branches": [
+        16,
+        70
+      ]
+    },
+    "check_round_trip.rb": {
+      "lines": [
+        60,
+        237
+      ],
+      "branches": [
+        4,
+        103
+      ]
+    },
+    "check_script_coverage.rb": {
+      "lines": [
+        159,
+        180
+      ],
+      "branches": [
+        45,
+        79
+      ]
+    },
+    "check_workflows.rb": {
+      "lines": [
+        106,
+        120
+      ],
+      "branches": [
+        30,
+        50
+      ]
+    }
+  }
+}

@@ -2,6 +2,7 @@ require "../../ir"
 require "../../contracts"
 
 require "./nodes"
+require "./call_site"
 require "./symbol_table"
 require "./unsupported"
 
@@ -86,10 +87,32 @@ module Tartan
           @class_method = node.class_method?
           @declaration = bindable_declaration(owner, node)
           @used_declaration = @declaration
+          record_external_declaration(@declaration) if @declaration
+        end
+
+        # An external gem signature is a premise, never a silent axiom.  The
+        # report carries the gem, version, source file, digest and trust status.
+        private def record_external_declaration(signature : Contracts::Declarations::Signature?) : Nil
+          external = @declarations.try(&.external)
+          return unless external && signature
+          file = external.files.first?
+          assumption = IR::Assumption.new(
+            "external_signature", signature.symbol,
+            external.gem, external.version, file.try(&.path), external.digest,
+            @declarations.try(&.trust_status),
+          )
+          @assumptions << assumption unless @assumptions.includes?(assumption)
+        end
+
+        private def external_declarations? : Bool
+          @declarations.try(&.external?) == true
         end
 
         getter cutoffs : Array(IR::CutoffEvent)
         getter hypotheses : Array(IR::Hypothesis)
+        # Every call expression this translator saw, with the types inferred at
+        # the site, for the interfile call-site pass.
+        getter call_sites = [] of CallSite
         # The imported signature this method was proved against, if any.
         getter used_declaration : Contracts::Declarations::Signature?
 
@@ -211,7 +234,9 @@ module Tartan
           if restricted
             @assumptions << IR::Assumption.new("annotation", "#{@symbol} param #{param.name}")
           elsif declaration = @declaration
-            @assumptions << IR::Assumption.new("declaration", "#{declaration.symbol} param #{param.name}")
+            unless external_declarations?
+              @assumptions << IR::Assumption.new("declaration", "#{declaration.symbol} param #{param.name}")
+            end
           end
         end
 
@@ -401,6 +426,9 @@ module Tartan
         # about its future elements, so it stays unparameterised rather than
         # claiming `bot`.
         private def construct_type(node : ConstructNode, args : Array(IR::Expr)) : IR::Type
+          # A tuple is positional: each element keeps its own type rather than
+          # collapsing into one union.
+          return IR::Type::Tuple.new(args.map(&.static_type)) if node.name == "Tuple"
           element = union_of(node.element_indexes, args)
           # `Top` says nothing about the elements, so it is not a parameter: an
           # `Array(Top)` and an `Array` would have to be checked the same way.
@@ -635,6 +663,7 @@ module Tartan
           @tail_call = false
           receiver = node.receiver.try { |child| translate_expr(child) }
           args = node.args.map { |arg| translate_expr(arg) }
+          record_call_site(node, receiver, args)
           call_purity = purity(node, receiver)
           # A pure or read-only call cannot change what an instance variable
           # holds; anything else may, so what was written before it is dropped.
@@ -651,6 +680,25 @@ module Tartan
             block_return_type(node, receiver, body, tail),
             call_purity,
           ).with_span(node.span)
+        end
+
+        private def record_call_site(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr)) : Nil
+          span = node.span
+          return unless span
+          self_receiver = node.receiver.nil? || node.receiver.is_a?(SelfNode)
+          @call_sites << CallSite.new(
+            @file,
+            span.start_line,
+            span.start_column,
+            @symbol,
+            @owner,
+            @class_method,
+            self_receiver,
+            self_receiver ? nil : receiver.try(&.static_type.normalize),
+            node.name,
+            args.map(&.static_type.normalize),
+            !node.block.nil?,
+          )
         end
 
         private def plain_call(
@@ -1363,8 +1411,22 @@ module Tartan
               record_assumption("contract", "#{receiver}##{name}/#{arity}") if record
               return resolve_self(entry.return_type)
             end
+            if type.is_a?(IR::Type::Nominal)
+              if signature = @declarations.try(&.lookup(receiver, name, false))
+                record_declaration_use(signature) if record
+                return resolve_self(signature.return_type)
+              end
+            end
           end
           container_return(type, name, arity)
+        end
+
+        private def record_declaration_use(signature : Contracts::Declarations::Signature) : Nil
+          if external_declarations?
+            record_external_declaration(signature)
+          else
+            record_assumption("declaration", "#{signature.symbol}/#{signature.params.size}")
+          end
         end
 
         private def receiver_name(type : IR::Type) : String?

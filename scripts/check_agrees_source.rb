@@ -84,7 +84,7 @@ CLASS_BY_KIND = {
   'bool' => %w[TrueClass FalseClass]
 }.freeze
 
-RUBY_DRIVER = <<~'DRIVER'
+RUBY_DRIVER = <<~DRIVER
   require "json"
 
   target, meta_json, args_json = ARGV
@@ -111,132 +111,42 @@ RUBY_DRIVER = <<~'DRIVER'
   puts JSON.generate(result)
 DRIVER
 
-def symbol_for(method)
-  owner = method['owner']
-  name = method['name']
-  return name if owner.nil? || owner.empty?
-
-  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
-end
-
-def allowed_classes(type)
-  case type['kind']
-  when 'int', 'float', 'string', 'symbol', 'nil', 'bool'
-    CLASS_BY_KIND[type['kind']]
-  when 'union'
-    Array(type['members']).flat_map { |member| allowed_classes(member) }.uniq
-  when 'top'
-    :any
+def check_fixtures(fixture_dir)
+  failures = []
+  counters = Hash.new(0)
+  Dir.mktmpdir('tartan-agrees-source-driver') do |dir|
+    driver = File.join(dir, 'driver.rb')
+    File.write(driver, RUBY_DRIVER)
+    EXPECTED.each_key do |relative|
+      check_fixture(fixture_dir, relative, driver, failures, counters)
+    end
   end
+  [failures, counters]
 end
 
-def translate(path)
-  out, err, = Open3.capture3(BINARY, 'ir', path, '--format', 'json', chdir: ROOT)
-  return [nil, "could not translate #{path}: #{err.strip}"] if out.strip.empty?
-
-  [JSON.parse(out), nil]
-rescue JSON::ParserError => error
-  [nil, "invalid IR JSON for #{path}: #{error.message}"]
-end
-
-def normalize_class(observed)
-  case observed['class']
-  when 'Int32', 'Int64', 'UInt32', 'UInt64' then 'Integer'
-  when 'Float32', 'Float64' then 'Float'
-  when 'Nil' then 'NilClass'
-  when 'Bool' then observed['inspect'] == 'true' ? 'TrueClass' : 'FalseClass'
-  else observed['class']
-  end
-end
-
-def observation_for(path, method, args, driver, crystal_binary)
-  meta = { 'name' => method.fetch('name'), 'owner' => method['owner'], 'class_method' => method['class_method'] }
-  output, error, status =
-    if crystal_binary
-      Open3.capture3(crystal_binary, JSON.generate(args))
+def run_self_test(fixture_dir)
+  Dir.mktmpdir('tartan-agrees-source-self-test') do |dir|
+    copy = File.join(dir, 'agrees')
+    FileUtils.cp_r(fixture_dir, copy)
+    mutated = File.join(copy, 'let_form.rb')
+    source = File.read(mutated)
+    if source.include?('value = 7')
+      File.write(mutated, source.sub('value = 7', 'value = 8'))
     else
-      Open3.capture3('ruby', '--disable-gems', driver, path, JSON.generate(meta), JSON.generate(args))
+      warn 'agrees_source self-test: let_form.rb no longer binds value = 7'
+      return 1
     end
-  raise "#{File.basename(path)} failed to run: #{error.strip}" unless status.success?
-
-  line = output.lines.reverse.find { |item| item.strip.start_with?('{') }
-  raise "#{File.basename(path)} produced no observation" unless line
-
-  observed = JSON.parse(line)
-  observed['class'] = normalize_class(observed)
-  observed
-end
-
-def crystal_cast(type, argument)
-  case type.fetch('kind')
-  when 'int' then "#{argument}.as_i.to_i32"
-  when 'float' then "#{argument}.as_f"
-  when 'string' then "#{argument}.as_s"
-  when 'bool' then "#{argument}.as_bool"
-  when 'nil' then 'nil'
-  else raise "no Crystal cast for #{type.fetch('kind')}"
-  end
-end
-
-def build_crystal(path, method, directory)
-  name = method.fetch('name')
-  owner = method['owner'].to_s
-  params = method.fetch('params', []).each_with_index.map do |param, index|
-    crystal_cast(param.fetch('type'), "args[#{index}]")
-  end
-  receiver = owner.empty? || method['class_method'] ? owner : "#{owner}.new"
-  call =
-    if method['class_method']
-      "#{owner}.#{name}(#{params.join(', ')})"
-    else
-      "#{receiver}.#{name}(#{params.join(', ')})"
+    driver = File.join(dir, 'driver.rb')
+    File.write(driver, RUBY_DRIVER)
+    failures = []
+    counters = Hash.new(0)
+    check_fixture(copy, 'let_form.rb', driver, failures, counters)
+    if failures.any? { |item| item.include?('expected Integer "7", got Integer "8"') }
+      puts 'agrees_source self-test: mutated program caught'
+      return 0
     end
-  driver = <<~CRYSTAL
-    require "json"
-    #{File.read(path)}
-    args = JSON.parse(ARGV[0]).as_a
-    result = begin
-      value = #{call}
-      {"ok" => true, "class" => value.class.name, "inspect" => value.inspect}
-    rescue ex
-      {"ok" => false, "class" => ex.class.name, "inspect" => ex.message}
-    end
-    puts result.to_json
-  CRYSTAL
-  driver_path = File.join(directory, 'driver.cr')
-  binary = File.join(directory, 'driver')
-  File.write(driver_path, driver)
-  _output, error, status = Open3.capture3('crystal', 'build', driver_path, '-o', binary)
-  return [nil, "does not compile under Crystal: #{error.lines.first.to_s.strip}"] unless status.success?
-
-  [binary, nil]
-end
-
-def check_certificate(method)
-  Dir.mktmpdir('tartan-agrees-source-cert') do |dir|
-    method_path = File.join(dir, 'method.json')
-    File.write(method_path, JSON.generate(method))
-    out, err, status = Open3.capture3(BINARY, 'cert', method_path, '--cert-dir', dir, chdir: ROOT)
-    unless status.success?
-      return "cert failed for #{symbol_for(method)}: #{(err.empty? ? out : err).strip}"
-    end
-
-    bundles = Dir.glob(File.join(dir, '*')).select { |path| File.directory?(path) }
-    return "expected one certificate bundle for #{symbol_for(method)}, found #{bundles.size}" unless bundles.size == 1
-
-    bundle = bundles.first
-    manifest = JSON.parse(File.read(File.join(bundle, 'manifest.json')))
-    return "verdict is #{manifest['verdict']}, expected proven" unless manifest['verdict'] == 'proven'
-    unless File.binread(File.join(bundle, 'Module.lean')).include?('_agrees')
-      return "proven method #{symbol_for(method)} has no _agrees theorem"
-    end
-
-    check_out, check_err, check_status = Open3.capture3(BINARY, 'cert', '--check', bundle, chdir: ROOT)
-    unless check_status.success?
-      return "cert --check failed for #{symbol_for(method)}: #{(check_err.empty? ? check_out : check_err).strip}"
-    end
-
-    nil
+    warn "agrees_source self-test: mutation was not caught (#{failures.length} failures)"
+    return 1
   end
 end
 
@@ -286,7 +196,8 @@ def check_fixture(fixture_dir, relative, driver, failures, counters)
       cases.each do |args, expected_class, expected_inspect|
         counters[:cases] += 1
         if classes != :any && !classes.include?(expected_class)
-          failures << "#{relative}#{symbol} #{args.inspect}: expected class #{expected_class} is not below #{method['return_type']}"
+          failures << "#{relative}#{symbol} #{args.inspect}: expected class #{expected_class} " \
+                      "is not below #{method['return_type']}"
           next
         end
         begin
@@ -304,53 +215,148 @@ def check_fixture(fixture_dir, relative, driver, failures, counters)
   end
 end
 
-def check_fixtures(fixture_dir)
-  failures = []
-  counters = Hash.new(0)
-  Dir.mktmpdir('tartan-agrees-source-driver') do |dir|
-    driver = File.join(dir, 'driver.rb')
-    File.write(driver, RUBY_DRIVER)
-    EXPECTED.each_key do |relative|
-      check_fixture(fixture_dir, relative, driver, failures, counters)
-    end
+def allowed_classes(type)
+  case type['kind']
+  when 'int', 'float', 'string', 'symbol', 'nil', 'bool'
+    CLASS_BY_KIND[type['kind']]
+  when 'union'
+    Array(type['members']).flat_map { |member| allowed_classes(member) }.uniq
+  when 'top'
+    :any
   end
-  [failures, counters]
 end
 
-def run_self_test(fixture_dir)
-  Dir.mktmpdir('tartan-agrees-source-self-test') do |dir|
-    copy = File.join(dir, 'agrees')
-    FileUtils.cp_r(fixture_dir, copy)
-    mutated = File.join(copy, 'let_form.rb')
-    source = File.read(mutated)
-    if source.include?('value = 7')
-      File.write(mutated, source.sub('value = 7', 'value = 8'))
+def translate(path)
+  out, err, = Open3.capture3(BINARY, 'ir', path, '--format', 'json', chdir: ROOT)
+  return [nil, "could not translate #{path}: #{err.strip}"] if out.strip.empty?
+
+  [JSON.parse(out), nil]
+rescue JSON::ParserError => error
+  [nil, "invalid IR JSON for #{path}: #{error.message}"]
+end
+
+def observation_for(path, method, args, driver, crystal_binary)
+  meta = { 'name' => method.fetch('name'), 'owner' => method['owner'], 'class_method' => method['class_method'] }
+  output, error, status =
+    if crystal_binary
+      Open3.capture3(crystal_binary, JSON.generate(args))
     else
-      warn 'agrees_source self-test: let_form.rb no longer binds value = 7'
-      return 1
+      Open3.capture3('ruby', '--disable-gems', driver, path, JSON.generate(meta), JSON.generate(args))
     end
-    driver = File.join(dir, 'driver.rb')
-    File.write(driver, RUBY_DRIVER)
-    failures = []
-    counters = Hash.new(0)
-    check_fixture(copy, 'let_form.rb', driver, failures, counters)
-    if failures.any? { |item| item.include?('expected Integer "7", got Integer "8"') }
-      puts 'agrees_source self-test: mutated program caught'
-      return 0
-    end
-    warn "agrees_source self-test: mutation was not caught (#{failures.length} failures)"
-    return 1
+  raise "#{File.basename(path)} failed to run: #{error.strip}" unless status.success?
+
+  line = output.lines.rfind { |item| item.strip.start_with?('{') }
+  raise "#{File.basename(path)} produced no observation" unless line
+
+  observed = JSON.parse(line)
+  observed['class'] = normalize_class(observed)
+  observed
+end
+
+def normalize_class(observed)
+  case observed['class']
+  when 'Int32', 'Int64', 'UInt32', 'UInt64' then 'Integer'
+  when 'Float32', 'Float64' then 'Float'
+  when 'Nil' then 'NilClass'
+  when 'Bool' then observed['inspect'] == 'true' ? 'TrueClass' : 'FalseClass'
+  else observed['class']
   end
+end
+
+def build_crystal(path, method, directory)
+  name = method.fetch('name')
+  owner = method['owner'].to_s
+  params = method.fetch('params', []).each_with_index.map do |param, index|
+    crystal_cast(param.fetch('type'), "args[#{index}]")
+  end
+  receiver = owner.empty? || method['class_method'] ? owner : "#{owner}.new"
+  call =
+    if method['class_method']
+      "#{owner}.#{name}(#{params.join(', ')})"
+    else
+      "#{receiver}.#{name}(#{params.join(', ')})"
+    end
+  driver = <<~CRYSTAL
+    require "json"
+    #{File.read(path)}
+    args = JSON.parse(ARGV[0]).as_a
+    result = begin
+      value = #{call}
+      {"ok" => true, "class" => value.class.name, "inspect" => value.inspect}
+    rescue ex
+      {"ok" => false, "class" => ex.class.name, "inspect" => ex.message}
+    end
+    puts result.to_json
+  CRYSTAL
+  driver_path = File.join(directory, 'driver.cr')
+  binary = File.join(directory, 'driver')
+  File.write(driver_path, driver)
+  _output, error, status = Open3.capture3('crystal', 'build', driver_path, '-o', binary)
+  return [nil, "does not compile under Crystal: #{error.lines.first.to_s.strip}"] unless status.success?
+
+  [binary, nil]
+end
+
+def crystal_cast(type, argument)
+  case type.fetch('kind')
+  when 'int' then "#{argument}.as_i.to_i32"
+  when 'float' then "#{argument}.as_f"
+  when 'string' then "#{argument}.as_s"
+  when 'bool' then "#{argument}.as_bool"
+  when 'nil' then 'nil'
+  else raise "no Crystal cast for #{type.fetch('kind')}"
+  end
+end
+
+def check_certificate(method)
+  Dir.mktmpdir('tartan-agrees-source-cert') do |dir|
+    method_path = File.join(dir, 'method.json')
+    File.write(method_path, JSON.generate(method))
+    out, err, status = Open3.capture3(BINARY, 'cert', method_path, '--cert-dir', dir, chdir: ROOT)
+    unless status.success?
+      return "cert failed for #{symbol_for(method)}: #{(err.empty? ? out : err).strip}"
+    end
+
+    bundles = Dir.glob(File.join(dir, '*')).select { |path| File.directory?(path) }
+    return "expected one certificate bundle for #{symbol_for(method)}, found #{bundles.size}" unless bundles.size == 1
+
+    bundle = bundles.first
+    manifest = JSON.parse(File.read(File.join(bundle, 'manifest.json')))
+    return "verdict is #{manifest['verdict']}, expected proven" unless manifest['verdict'] == 'proven'
+    unless File.binread(File.join(bundle, 'Module.lean')).include?('_agrees')
+      return "proven method #{symbol_for(method)} has no _agrees theorem"
+    end
+
+    check_out, check_err, check_status = Open3.capture3(BINARY, 'cert', '--check', bundle, chdir: ROOT)
+    unless check_status.success?
+      return "cert --check failed for #{symbol_for(method)}: #{(check_err.empty? ? check_out : check_err).strip}"
+    end
+
+    nil
+  end
+end
+
+def symbol_for(method)
+  owner = method['owner']
+  name = method['name']
+  return name if owner.nil? || owner.empty?
+
+  method['class_method'] ? "#{owner}.#{name}" : "#{owner}##{name}"
+end
+
+def summary_line(counters, failures)
+  "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} " \
+    "cases=#{counters[:cases]} failures=#{failures.length}"
 end
 
 if ARGV.include?('--self-test')
   failures, counters = check_fixtures(FIXTURE_DIR)
   failures.each { |failure| warn "agrees_source: #{failure}" }
   unless failures.empty?
-    puts "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} cases=#{counters[:cases]} failures=#{failures.length}"
+    puts summary_line(counters, failures)
     exit 1
   end
-  puts "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} cases=#{counters[:cases]} failures=0"
+  puts summary_line(counters, failures)
   exit run_self_test(FIXTURE_DIR)
 end
 
@@ -366,5 +372,5 @@ end
 
 failures, counters = check_fixtures(FIXTURE_DIR)
 failures.each { |failure| warn "agrees_source: #{failure}" }
-puts "agrees_source: fixtures=#{counters[:fixtures]} methods=#{counters[:methods]} cases=#{counters[:cases]} failures=#{failures.length}"
+puts summary_line(counters, failures)
 exit(failures.empty? ? 0 : 1)

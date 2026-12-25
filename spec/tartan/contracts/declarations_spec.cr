@@ -135,11 +135,20 @@ describe Tartan::Contracts::Declarations do
     end
   end
 
-  it "rejects duplicate declarations" do
+  it "deduplicates identical declarations and rejects conflicting ones" do
     signature = signature_json("label", "Int")
-    expect_raises(Tartan::Contracts::Error, /duplicate declaration for Calc#label/) do
-      load_declarations("#{signature}, #{signature}")
+    set = load_declarations("#{signature}, #{signature}")
+    set.size.should eq(1)
+
+    conflict = signature_json("label", "String")
+    expect_raises(Tartan::Contracts::Error, /conflicting declaration for Calc#label/) do
+      load_declarations("#{signature}, #{conflict}")
     end
+  end
+
+  it "finds an Object signature for a top-level source method" do
+    set = load_declarations(signature_json("label", "Int", owner: "Object"))
+    set.lookup(nil, "label", false).should_not be_nil
   end
 
   it "rejects empty names and types" do
@@ -226,5 +235,16 @@ describe Tartan::Contracts::TypeParser do
 
   it "makes an unknown name a nominal type" do
     Tartan::Contracts::TypeParser.parse("Integr").should be_a(Tartan::IR::Type::Nominal)
+  end
+
+  it "rejects malformed type text" do
+    [
+      "", "   ", "Integer |", "| Integer", "Integer | | String", "Array(", "Integer)",
+      "(Integer)", "Array()", "Array(Integer,)", "Tuple(Int,)", "Foo(Bar)(Baz)",
+    ].each do |text|
+      expect_raises(Tartan::Contracts::Error) do
+        Tartan::Contracts::TypeParser.parse(text)
+      end
+    end
   end
 end

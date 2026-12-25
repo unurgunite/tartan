@@ -37,6 +37,7 @@ require_both "catalyst" "./bin/catalyst --ci"
 require_both "check_docs" "./scripts/check_docs.sh"
 require_both "measure" "./scripts/measure.sh --check"
 require_both "self coverage" "ruby scripts/check_self_coverage.rb"
+require_both "script coverage" "ruby scripts/check_script_coverage.rb"
 require_both "benchmark" "./scripts/benchmark.sh --check"
 require_both "lint_c" "./scripts/lint_c.sh"
 require_both "C tooling" "./scripts/c_tooling.sh"
@@ -66,6 +67,16 @@ fi
 if [[ -f "$root/scripts/check_rbs_corpus.rb" ]]; then
   require_both "RBS corpus" "ruby scripts/check_rbs_corpus.rb"
 fi
+if [[ -f "$root/scripts/check_premise_digests.rb" ]]; then
+  require_both "premise digests" "ruby scripts/check_premise_digests.rb"
+fi
+if [[ -f "$root/scripts/check_gem_rbs.rb" ]]; then
+  require_both "gem RBS conformance" "ruby scripts/check_gem_rbs.rb"
+fi
+if [[ -f "$root/scripts/check_external_targets.rb" ]]; then
+  require_readme "external targets" "ruby scripts/check_external_targets.rb"
+fi
+require_both "runtime observer" "./bin/tartan runtime --self-test"
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean setup" ".github/actions/lean-setup"
@@ -76,6 +87,8 @@ require_ci "Lean lint" "lint: true"
 require_ci "Lean tests" "lake build TartanTests"
 require_both "claim statements" "./scripts/check_claims.sh"
 require_both "Lean test integrity" "./scripts/check_lean_tests.sh"
+require_both "helper tools" "./scripts/install_helper_tools.sh"
+require_both "helper lint" "./scripts/lint_helpers.sh"
 
 if [[ "$missing" -ne 0 ]]; then
   exit 1

@@ -1,6 +1,7 @@
 require "./ir"
 require "./contracts"
 require "./premises"
+require "./premise_digest"
 require "./diagnostics"
 require "./coverage"
 require "./corpus"
@@ -8,8 +9,10 @@ require "./certificate"
 require "./backends/lean4/emitter"
 require "./frontends"
 require "./verify"
+require "./callers"
 require "./server"
 require "./sarif"
+require "./runtime"
 
 module Tartan
   module CLI
@@ -32,11 +35,14 @@ module Tartan
         corpus   Prove the soundness corpus and compare with expectations
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
+        premise-digests List active Ruby definitions and their Prism digests
         lean     Emit a Lean module from method JSON
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         declarations Convert RBS and Sorbet RBI into a declarations document
+        callers  Check call sites against a declarations document
+        runtime  Observe runtime argument and return classes and compare with types
         cache    Inspect and trim the proof cache
         doctor   Check local toolchain
         --version, -v
@@ -60,8 +66,10 @@ module Tartan
         --format FORMAT        text, json or sarif (default: text)
         --strict               Exit 3 when premises are left undischarged
         --deny-assumptions     Same as --strict
+        --trust-gem-rbs        Mark external gem RBS signatures as verified
         --max-hypotheses N     Exit 3 when more than N premises stay open
         --declarations PATH    Read declared signatures from PATH, `-` for stdin
+        --runtime-report PATH  Mark methods observed or unobserved from a runtime report
         -h, --help             Show this help
 
       Use `-` as the input path to read the payload from stdin.  A `.cr` or
@@ -95,8 +103,11 @@ module Tartan
       property input : String?
       property format : String = "text"
       property? strict = false
+      property? trust_gem_rbs = false
       property max_hypotheses : Int32?
       property declarations : String?
+      property runtime_report : String?
+      property observed : Set(String)?
     end
 
     IR_USAGE = <<-TEXT
@@ -279,6 +290,28 @@ module Tartan
       2 execution limit.
       TEXT
 
+    # Parsed options for the `premise-digests` command.
+    class PremiseDigestsOptions
+      property format : String = "text"
+      property inputs = [] of String
+    end
+
+    PREMISE_DIGESTS_USAGE = <<-TEXT
+      Usage: tartan premise-digests PATH... [options]
+
+      Print the active Ruby method definitions found in PATH and a digest of
+      each definition's Prism tree.  Locations, comments, whitespace and node
+      ids do not contribute to the digest, so only a body change invalidates a
+      premise bound to it.  When a method is defined more than once, the last
+      definition in load order is active.
+
+      Options:
+        --format FORMAT  text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 every file parsed, 2 parse or option error.
+      TEXT
+
     # Parsed options for the `lean` command.
     class LeanOptions
       property input : String?
@@ -348,15 +381,65 @@ module Tartan
       reads.  Directories are walked recursively.
 
       Options:
-        -o, --output PATH   Write the document to PATH (default: stdout)
-        -h, --help          Show this help
+        -o, --output PATH        Write the document to PATH (default: stdout)
+        --manifest PATH          Write the provenance sidecar to PATH
+        --gem NAME               Mark the document as a gem's external signatures
+        --gem-version VERSION    Gem version paired with --gem
+        -h, --help               Show this help
 
       Unsupported constructs are printed as `file:line: message` on stderr and
       omitted rather than widened to untyped, so the rest of the document stays
-      usable.
+      usable.  The manifest records each input file with its raw SHA-256, the
+      converter version, and the canonical digest of the produced document.
 
       Exit codes: 0 every signature was converted, 1 an unsupported construct
       was found, 2 execution or option error.
+      TEXT
+
+    CALLERS_USAGE = <<-TEXT
+      Usage: tartan callers --declarations PATH [options] PATH...
+
+      Check every call site in the given Ruby and Crystal files, or directories
+      walked recursively, against an imported declarations document.  The
+      receiver and argument types come from the frontend's inferred IR.
+
+      Options:
+        --declarations PATH   Read declared signatures from PATH, `-` for stdin
+        --format FORMAT       text or json (default: text)
+        -h, --help            Show this help
+
+      A call is proven when every argument type is a subtype of the declared
+      parameter type, refuted when an argument is visibly outside it, and a
+      cutoff when the receiver is ambiguous or the declaration is missing.
+
+      Exit codes: 0 no refuted call site, 1 a call site was refuted, 2 execution
+      or option error.
+      TEXT
+
+    RUNTIME_USAGE = <<-TEXT
+      Usage: tartan runtime [options] [--] COMMAND [ARGS...]
+
+      Run COMMAND (usually a Ruby test command) with a TracePoint collector,
+      compare observed argument and return classes with declared or inferred
+      types, and report the result.  Ruby classes are normalized to Tartan
+      types; Array and Hash elements are sampled to a bounded depth.
+
+      Options:
+        --paths PATH            Watch source paths (repeatable; default: .)
+        --declarations PATH     Declarations document with parameter/return types
+        --format FORMAT         text or json (default: text)
+        --enforce               Check calls against declarations in the child
+        --fail-fast             With --enforce, raise on the first violation
+        --baseline PATH         Compare observed coverage and violations to PATH
+        --write-baseline PATH   Write the observed baseline to PATH
+        --samples N             Sample at most N elements per Array/Hash (default: 5)
+        --depth N               Sample nested containers to depth N (default: 2)
+        --c-calls               Count C method calls attributed to the observed paths
+        --self-test             Prove a wrong declaration reports violated
+        -h, --help              Show this help
+
+      Exit codes: 0 every observed class matches, 1 a violation was found,
+      2 an option or execution error, 4 the observed-method baseline was not met.
       TEXT
 
     DOCTOR_USAGE = <<-TEXT
@@ -391,20 +474,31 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "c-audit"      then c_audit(argv[1..], output, error)
-      when "zjit-audit"   then zjit_audit(argv[1..], output, error)
-      when "declarations" then declarations(argv[1..], output, error)
-      when "doctor"       then doctor(argv[1..], output, error)
-      when "lean"         then lean(argv[1..], output, error, input)
-      when "verify"       then verify(argv[1..], output, error, input)
-      when "ir"           then ir(argv[1..], output, error, input)
-      when "coverage"     then coverage(argv[1..], output, error, input)
-      when "corpus", "cert", "premises"
+      when "c-audit"    then c_audit(argv[1..], output, error)
+      when "zjit-audit" then zjit_audit(argv[1..], output, error)
+      when "declarations", "callers"
+        tool_command(argv.first, argv[1..], output, error, input)
+      when "doctor"   then doctor(argv[1..], output, error)
+      when "lean"     then lean(argv[1..], output, error, input)
+      when "verify"   then verify(argv[1..], output, error, input)
+      when "ir"       then ir(argv[1..], output, error, input)
+      when "coverage" then coverage(argv[1..], output, error, input)
+      when "corpus", "cert", "premises", "premise-digests", "runtime"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
       when "cache"  then cache(argv[1..], output, error)
       else               unknown_command(argv.first, error)
       end
+    end
+
+    private def self.tool_command(
+      command : String,
+      args : Array(String),
+      output : IO,
+      error : IO,
+      input : IO,
+    ) : Int32
+      command == "declarations" ? declarations(args, output, error) : callers(args, output, error, input)
     end
 
     private def self.offline_command(
@@ -415,9 +509,11 @@ module Tartan
       input : IO,
     ) : Int32
       case command
-      when "corpus" then corpus(args, output, error)
-      when "cert"   then cert(args, output, error, input)
-      else               premises(args, output, error)
+      when "corpus"          then corpus(args, output, error)
+      when "cert"            then cert(args, output, error, input)
+      when "premise-digests" then premise_digests(args, output, error)
+      when "runtime"         then runtime_command(args, output, error, input)
+      else                        premises(args, output, error)
       end
     end
 
@@ -535,11 +631,15 @@ module Tartan
     # Declared signatures are optional: without them a language with no
     # annotations has nothing to prove against and every goal is inferred from
     # the body.
-    private def self.declarations(path : String?, input : IO = STDIN) : Contracts::Declarations::Set?
+    private def self.declarations(
+      path : String?,
+      input : IO = STDIN,
+      trust_gem_rbs : Bool = false,
+    ) : Contracts::Declarations::Set?
       return unless path
       # `-` reads the document from stdin, so a producer can pipe it in.
-      return Contracts::Declarations.from_json(input.gets_to_end) if path == "-"
-      Contracts::Declarations.load(path)
+      set = path == "-" ? Contracts::Declarations.from_json(input.gets_to_end) : Contracts::Declarations.load(path)
+      Contracts::GemRbs.apply(set, trust_gem_rbs)
     end
 
     # `-` is stdin, so a document can be piped instead of written to a file.
@@ -842,6 +942,96 @@ module Tartan
       EXIT_ERROR
     end
 
+    private def self.premise_digests(args : Array(String), output : IO, error : IO) : Int32
+      options = PremiseDigestsOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        case arg
+        when "--help", "-h"
+          output.print PREMISE_DIGESTS_USAGE
+          return EXIT_OK
+        when "--format"
+          index += 1
+          return premise_digests_error(error, "--format requires a value") if index >= args.size
+          options.format = args[index]
+        else
+          return premise_digests_error(error, "unknown option #{arg}") if arg.starts_with?('-')
+          options.inputs << arg
+        end
+        index += 1
+      end
+      run_premise_digests(options, output, error)
+    end
+
+    private def self.run_premise_digests(options : PremiseDigestsOptions, output : IO, error : IO) : Int32
+      return premise_digests_error(error, "missing input path") if options.inputs.empty?
+      format = options.format
+      return premise_digests_error(error, "unknown format #{format}") unless {"text", "json"}.includes?(format)
+
+      files = premise_digest_files(options.inputs)
+      return premise_digests_error(error, "no Ruby files found") if files.empty?
+
+      definitions = premise_digest_definitions(files, error)
+      return EXIT_ERROR unless definitions
+      print_premise_digests(definitions, format, output)
+      EXIT_OK
+    rescue ex
+      premise_digests_error(error, frontend_failure(ex))
+    end
+
+    private def self.premise_digest_definitions(files : Array(String), error : IO) : Array(PremiseDigest::Definition)?
+      sources = files.map { |file| {file, File.read(file)} }
+      sources.each do |file, source|
+        message = PremiseDigest.parse_error(source)
+        next unless message
+
+        premise_digests_error(error, "#{file}: #{message}")
+        return
+      end
+      PremiseDigest.active_for_sources(sources)
+    end
+
+    private def self.print_premise_digests(definitions : Array(PremiseDigest::Definition), format : String, output : IO) : Nil
+      if format == "json"
+        output.puts premise_digests_json(definitions)
+      else
+        definitions.each do |definition|
+          output.puts "#{definition.symbol}\t#{definition.file}:#{definition.line}\t#{definition.digest}"
+        end
+      end
+    end
+
+    private def self.premise_digest_files(inputs : Array(String)) : Array(String)
+      files = [] of String
+      inputs.each do |input|
+        if Dir.exists?(input)
+          Dir.glob(File.join(input, "**", "*.rb")).sort.each { |file| files << file }
+        elsif File.file?(input)
+          files << input
+        else
+          raise "no such file or directory: #{input}"
+        end
+      end
+      files.uniq
+    end
+
+    private def self.premise_digests_json(definitions : Array(PremiseDigest::Definition)) : String
+      JSON.build do |json|
+        json.object do
+          json.field "version", 1
+          json.field "definitions" do
+            json.array { definitions.each(&.to_json(json)) }
+          end
+        end
+      end
+    end
+
+    private def self.premise_digests_error(error : IO, message : String) : Int32
+      error.puts "tartan premise-digests: #{message}"
+      EXIT_ERROR
+    end
+
     private def self.premises(args : Array(String), output : IO, error : IO) : Int32
       options = PremisesOptions.new
       index = 0
@@ -968,6 +1158,12 @@ module Tartan
           io << check.premise.type_name.ljust(26) << ' '
           io << check.outcome.to_token
           io << " (#{check.actual})" unless check.actual.empty?
+          if value = check.runtime_reads
+            io << " value=#{value}"
+          end
+          if provenance = check.provenance
+            io << " [#{provenance.file}:#{provenance.line} digest=#{provenance.digest}]"
+          end
           io << '\n'
         end
         counts = report.checks.map(&.outcome.to_token).tally
@@ -1200,7 +1396,7 @@ module Tartan
 
     # Options that consume the following argument.
     private def self.verify_option_value(arg : String, args : Array(String), index : Int32) : String?
-      return unless arg == "--format" || arg == "--max-hypotheses" || arg == "--declarations"
+      return unless arg == "--format" || arg == "--max-hypotheses" || arg == "--declarations" || arg == "--runtime-report"
       args[index + 1]?
     end
 
@@ -1217,7 +1413,9 @@ module Tartan
         return EXIT_OK
       when "--strict", "--deny-assumptions"
         options.strict = true
-      when "--format", "--max-hypotheses", "--declarations"
+      when "--trust-gem-rbs"
+        options.trust_gem_rbs = true
+      when "--format", "--max-hypotheses", "--declarations", "--runtime-report"
         return parse_verify_value_option(arg, value, options, error)
       else
         return parse_verify_positional(arg, options, error)
@@ -1232,17 +1430,15 @@ module Tartan
       error : IO,
     ) : Int32?
       return verify_error(error, "#{arg} requires a value") unless value
-      if arg == "--format"
-        options.format = value
-        return
+      case arg
+      when "--format"         then options.format = value
+      when "--declarations"   then options.declarations = value
+      when "--runtime-report" then options.runtime_report = value
+      else
+        limit = value.to_i?
+        return verify_error(error, "--max-hypotheses expects a number") unless limit
+        options.max_hypotheses = limit
       end
-      if arg == "--declarations"
-        options.declarations = value
-        return
-      end
-      limit = value.to_i?
-      return verify_error(error, "--max-hypotheses expects a number") unless limit
-      options.max_hypotheses = limit
       nil
     end
 
@@ -1258,6 +1454,9 @@ module Tartan
       input = options.input
       return verify_error(error, "missing input path") unless input
       return verify_error(error, "unknown format #{format}") unless {"text", "json", "sarif"}.includes?(format)
+      if path = options.runtime_report
+        options.observed = load_observed_symbols(path, error) || return EXIT_ERROR
+      end
       verify_payload(input, options, output, error, input_io)
     rescue ex
       verify_failure(ex, options.format, output)
@@ -1274,8 +1473,20 @@ module Tartan
         check_verify(method, lean, options, output)
       rescue ex : Backends::Lean4::Emitter::UnsupportedSubtyping
         raise ex unless Certificate.refutable?(method.body.static_type, method.return_type)
-        emit_refuted(method, ex, options.format, output)
+        report = Verify.refuted_report(method, ex)
+        if observed = options.observed
+          report = report.with_observed(observed.includes?(method.symbol))
+        end
+        print_report(report, options.format, output, method.symbol)
+        report.exit_code
       end
+    end
+
+    private def self.load_observed_symbols(path : String, error : IO) : Set(String)?
+      Runtime.observed_symbols(path)
+    rescue ex : JSON::ParseException | File::Error
+      verify_error(error, "cannot read runtime report #{path}: #{ex.message}")
+      nil
     end
 
     private def self.source?(input : String) : Bool
@@ -1286,13 +1497,17 @@ module Tartan
     # code is the worst verdict: a refutation outranks a limit, which outranks
     # undischarged premises.
     private def self.verify_source(path : String, options : VerifyOptions, output : IO, error : IO, input_io : IO) : Int32
-      outcome = Verify.file(path, declarations(options.declarations, input_io), lake: Process.find_executable("lake"))
+      outcome = Verify.file(
+        path,
+        declarations(options.declarations, input_io, options.trust_gem_rbs?),
+        lake: Process.find_executable("lake"),
+        observed: options.observed,
+      )
       report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, path, error)
       report_warnings(outcome.warnings, error)
       # A source run answers to the same strict policy as an IR payload, which
       # the report's own exit code does not carry.
-      worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }
-      code = worst || (outcome.cutoffs.empty? ? EXIT_OK : EXIT_ERROR)
+      code = verify_source_code(outcome, options)
       if options.format == "sarif"
         reports = outcome.entries.map { |entry| {entry.symbol, entry.report} }
         output.puts SARIF.log(reports, outcome.cutoffs, {"file" => path, "exit_code" => code.to_s})
@@ -1304,6 +1519,11 @@ module Tartan
         report_cutoffs(outcome.cutoffs, error, "tartan verify")
       end
       code
+    end
+
+    private def self.verify_source_code(outcome : Verify::Outcome, options : VerifyOptions) : Int32
+      worst = outcome.entries.max_of? { |entry| strict_exit(entry.report, options) || entry.report.exit_code }
+      worst || (outcome.cutoffs.empty? ? EXIT_OK : EXIT_ERROR)
     end
 
     # A false obligation needs no toolchain: two different primitive types are
@@ -1332,6 +1552,9 @@ module Tartan
         return emit_report("tartan.toolchain_error", "lake not found on PATH", options.format, output)
       end
       report = Diagnostics::Verifier.verify(method, lake, Diagnostics::Verifier.project_dir, lean)
+      if observed = options.observed
+        report = report.with_observed(observed.includes?(method.symbol))
+      end
       print_report(report, options.format, output, method.symbol)
       strict_exit(report, options) || report.exit_code
     end
@@ -2096,6 +2319,9 @@ module Tartan
     # Parsed options for the `declarations` command.
     class DeclarationsOptions
       property output_path : String?
+      property manifest_path : String?
+      property gem : String?
+      property gem_version : String?
       getter paths = [] of String
     end
 
@@ -2109,13 +2335,25 @@ module Tartan
         error.puts "tartan declarations: expected at least one .rbs, .rbi or directory path"
         return EXIT_ERROR
       end
-      result = Contracts::Converter.convert_paths(options.paths)
+      result = Contracts::Converter.convert_paths(options.paths, options.gem, options.gem_version)
       result.diagnostics.each { |diagnostic| error.puts diagnostic.to_s }
-      return EXIT_ERROR unless write_declarations(result.document, options.output_path, output, error)
+      return EXIT_ERROR unless write_declarations_outputs(result, options, output, error)
       result.success? ? EXIT_OK : EXIT_REFUTED
     rescue ex : Contracts::Error | File::Error
       error.puts "tartan declarations: #{ex.message}"
       EXIT_ERROR
+    end
+
+    private def self.write_declarations_outputs(
+      result : Contracts::Converter::Result,
+      options : DeclarationsOptions,
+      output : IO,
+      error : IO,
+    ) : Bool
+      return false unless write_declarations(result.document, options.output_path, output, error)
+      path = options.manifest_path
+      return true unless path
+      write_declarations(result.manifest, path, output, error)
     end
 
     private def self.parse_declarations_args(args : Array(String), error : IO) : DeclarationsOptions?
@@ -2136,13 +2374,32 @@ module Tartan
       error : IO,
     ) : Int32?
       arg = args[index]
-      return declaration_output(args[index + 1]?, arg, options, error, 2) if arg == "-o" || arg == "--output"
-      if arg.starts_with?("--output=")
-        return declaration_output(arg["--output=".size..], arg, options, error, 1)
+      if step = declaration_option(arg, args[index + 1]?, options, error)
+        return step
       end
       return unknown_declaration_option(arg, error) if arg.starts_with?("-")
       options.paths << arg
       1
+    end
+
+    private def self.declaration_option(
+      arg : String,
+      next_arg : String?,
+      options : DeclarationsOptions,
+      error : IO,
+    ) : Int32?
+      return declaration_output(next_arg, arg, options, error, 2) if arg == "-o" || arg == "--output"
+      return declaration_output(arg["--output=".size..], arg, options, error, 1) if arg.starts_with?("--output=")
+      return declaration_manifest(next_arg, arg, options, error, 2) if arg == "--manifest"
+      return declaration_manifest(arg["--manifest=".size..], arg, options, error, 1) if arg.starts_with?("--manifest=")
+      if arg == "--gem" || arg == "--gem-version"
+        return declaration_gem(next_arg, arg, options, error, 2)
+      end
+      return declaration_gem(arg["--gem=".size..], "--gem", options, error, 1) if arg.starts_with?("--gem=")
+      if arg.starts_with?("--gem-version=")
+        return declaration_gem(arg["--gem-version=".size..], "--gem-version", options, error, 1)
+      end
+      nil
     end
 
     private def self.declaration_output(
@@ -2160,8 +2417,203 @@ module Tartan
       step
     end
 
+    private def self.declaration_manifest(
+      value : String?,
+      arg : String,
+      options : DeclarationsOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan declarations: #{arg} requires a value"
+        return
+      end
+      options.manifest_path = value
+      step
+    end
+
+    private def self.declaration_gem(
+      value : String?,
+      arg : String,
+      options : DeclarationsOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan declarations: #{arg} requires a value"
+        return
+      end
+      if arg == "--gem"
+        options.gem = value
+      else
+        options.gem_version = value
+      end
+      step
+    end
+
     private def self.unknown_declaration_option(arg : String, error : IO) : Int32?
       error.puts "tartan declarations: unknown option #{arg}"
+    end
+
+    class RuntimeOptions
+      property paths = [] of String
+      property declarations_path : String?
+      property format = "text"
+      property? enforce = false
+      property? fail_fast = false
+      property baseline_path : String?
+      property write_baseline_path : String?
+      property samples = 5
+      property depth = 2
+      property? c_calls = false
+      property? self_test = false
+      property command = [] of String
+    end
+
+    private def self.runtime_command(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print RUNTIME_USAGE
+        return EXIT_OK
+      end
+      options = parse_runtime_args(args, error) || return EXIT_ERROR
+      return Runtime.self_test(error) if options.self_test?
+      if options.command.empty?
+        error.puts "tartan runtime: expected a command after --"
+        return EXIT_ERROR
+      end
+      options.paths << "." if options.paths.empty?
+      request = Runtime::Request.new(
+        options.command, options.paths, options.declarations_path, options.format,
+        options.enforce?, options.fail_fast?, options.baseline_path, options.write_baseline_path,
+        options.samples, options.depth, options.c_calls?,
+      )
+      Runtime.observe(request, output, error, input)
+    end
+
+    private def self.parse_runtime_args(args : Array(String), error : IO) : RuntimeOptions?
+      options = RuntimeOptions.new
+      index = parse_runtime_options(args, options, error)
+      return unless index
+      options.command = args[index..]
+      options.command = options.command[1..] if options.command.first? == "--"
+      validate_runtime_format(options, error)
+    end
+
+    private def self.parse_runtime_options(args : Array(String), options : RuntimeOptions, error : IO) : Int32?
+      index = 0
+      while index < args.size
+        arg = args[index]
+        break unless arg.starts_with?("-")
+        break if arg == "--"
+        value = runtime_inline_value(arg)
+        name = value ? arg.split('=', 2)[0] : arg
+        step = runtime_flag(args, index, name, value, options, error)
+        return unless step
+        index += step
+      end
+      index
+    end
+
+    private def self.runtime_inline_value(arg : String) : String?
+      arg.includes?('=') ? arg.split('=', 2)[1] : nil
+    end
+
+    private def self.runtime_flag(
+      args : Array(String),
+      index : Int32,
+      name : String,
+      inline : String?,
+      options : RuntimeOptions,
+      error : IO,
+    ) : Int32?
+      return runtime_boolean_flag(name, options, error) if BOOLEAN_RUNTIME_FLAGS.includes?(name)
+      runtime_value_flag(args, index, name, inline, options, error)
+    end
+
+    BOOLEAN_RUNTIME_FLAGS = ["--enforce", "--fail-fast", "--c-calls", "--self-test"]
+
+    private def self.runtime_boolean_flag(name : String, options : RuntimeOptions, error : IO) : Int32?
+      case name
+      when "--enforce"   then options.enforce = true
+      when "--fail-fast" then options.fail_fast = true
+      when "--c-calls"   then options.c_calls = true
+      when "--self-test" then options.self_test = true
+      else
+        error.puts "tartan runtime: unknown option #{name}"
+        return
+      end
+      1
+    end
+
+    private def self.runtime_value_flag(
+      args : Array(String),
+      index : Int32,
+      name : String,
+      inline : String?,
+      options : RuntimeOptions,
+      error : IO,
+    ) : Int32?
+      unless VALUE_RUNTIME_FLAGS.includes?(name)
+        error.puts "tartan runtime: unknown option #{name}"
+        return
+      end
+      value = inline || args[index + 1]?
+      if value.nil? || value.empty?
+        error.puts "tartan runtime: #{name} requires a value"
+        return
+      end
+      set_runtime_value(name, value, options, error)
+      return if runtime_value_error?(name, value)
+      inline ? 1 : 2
+    end
+
+    VALUE_RUNTIME_FLAGS = ["--paths", "--declarations", "--format", "--baseline", "--write-baseline", "--samples", "--depth"]
+
+    private def self.set_runtime_value(name : String, value : String, options : RuntimeOptions, error : IO) : Nil
+      case name
+      when "--paths"          then options.paths << value
+      when "--declarations"   then options.declarations_path = value
+      when "--format"         then options.format = value
+      when "--baseline"       then options.baseline_path = value
+      when "--write-baseline" then options.write_baseline_path = value
+      when "--samples"        then options.samples = parse_positive_int(value, name, error)
+      when "--depth"          then options.depth = parse_nonnegative_int(value, name, error)
+      end
+    end
+
+    private def self.runtime_value_error?(name : String, value : String) : Bool
+      if name == "--samples"
+        return value.to_i?.nil? || value.to_i <= 0
+      end
+      if name == "--depth"
+        number = value.to_i?
+        return number.nil? || number < 0
+      end
+      false
+    end
+
+    private def self.parse_positive_int(value : String, name : String, error : IO) : Int32
+      number = value.to_i?
+      if number.nil? || number <= 0
+        error.puts "tartan runtime: #{name} expects a positive integer"
+        return 5
+      end
+      number
+    end
+
+    private def self.parse_nonnegative_int(value : String, name : String, error : IO) : Int32
+      number = value.to_i?
+      if number.nil? || number < 0
+        error.puts "tartan runtime: #{name} expects a non-negative integer"
+        return 2
+      end
+      number
+    end
+
+    private def self.validate_runtime_format(options : RuntimeOptions, error : IO) : RuntimeOptions?
+      return options if options.format == "text" || options.format == "json"
+      error.puts "tartan runtime: unknown format #{options.format}"
+      nil
     end
 
     private def self.write_declarations(document : String, path : String?, output : IO, error : IO) : Bool
@@ -2174,6 +2626,102 @@ module Tartan
     rescue ex : File::Error
       error.puts "tartan declarations: cannot write #{path}: #{ex.message}"
       false
+    end
+
+    # Parsed options for the `callers` command.
+    class CallersOptions
+      property declarations_path : String?
+      property format : String = "text"
+      getter paths = [] of String
+    end
+
+    private def self.callers(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print CALLERS_USAGE
+        return EXIT_OK
+      end
+      options = parse_callers_args(args, error) || return EXIT_ERROR
+      run_callers(options, output, error, input)
+    rescue ex : Callers::Error | Contracts::Error | Frontends::Syntax::Unsupported | Frontends::Syntax::ParseError | Frontends::Syntax::InternalError | File::Error | IO::Error
+      error.puts "tartan callers: #{frontend_failure(ex)}"
+      EXIT_ERROR
+    end
+
+    private def self.run_callers(
+      options : CallersOptions,
+      output : IO,
+      error : IO,
+      input : IO,
+    ) : Int32
+      return callers_error(error, "expected at least one Ruby or Crystal source path") if options.paths.empty?
+      unless {"text", "json"}.includes?(options.format)
+        return callers_error(error, "unknown format #{options.format}")
+      end
+      path = options.declarations_path
+      return callers_error(error, "--declarations PATH is required") unless path
+      declarations = declarations(path, input)
+      return EXIT_ERROR unless declarations
+      report = Callers.analyze(options.paths, declarations)
+      output.print options.format == "json" ? report.to_json + "\n" : report.to_text
+      report.exit_code
+    end
+
+    private def self.callers_error(error : IO, message : String) : Int32
+      error.puts "tartan callers: #{message}"
+      EXIT_ERROR
+    end
+
+    private def self.parse_callers_args(args : Array(String), error : IO) : CallersOptions?
+      options = CallersOptions.new
+      index = 0
+      while index < args.size
+        step = parse_callers_arg(args, index, options, error)
+        return unless step
+        index += step
+      end
+      options
+    end
+
+    private def self.parse_callers_arg(
+      args : Array(String),
+      index : Int32,
+      options : CallersOptions,
+      error : IO,
+    ) : Int32?
+      arg = args[index]
+      return callers_value(args[index + 1]?, arg, options, error, 2) if arg == "--declarations" || arg == "--format"
+      if arg.starts_with?("--declarations=")
+        return callers_value(arg["--declarations=".size..], "--declarations", options, error, 1)
+      end
+      if arg.starts_with?("--format=")
+        return callers_value(arg["--format=".size..], "--format", options, error, 1)
+      end
+      return callers_unknown(arg, error) if arg.starts_with?("-")
+      options.paths << arg
+      1
+    end
+
+    private def self.callers_value(
+      value : String?,
+      arg : String,
+      options : CallersOptions,
+      error : IO,
+      step : Int32,
+    ) : Int32?
+      if value.nil? || value.empty?
+        error.puts "tartan callers: #{arg} requires a value"
+        return
+      end
+      if arg == "--format"
+        options.format = value
+      else
+        options.declarations_path = value
+      end
+      step
+    end
+
+    private def self.callers_unknown(arg : String, error : IO) : Int32?
+      error.puts "tartan callers: unknown option #{arg}"
     end
   end
 end

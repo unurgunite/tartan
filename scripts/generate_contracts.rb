@@ -10,73 +10,6 @@ require 'json'
 ROOT = File.expand_path('..', __dir__)
 LANGUAGES = %w[ruby crystal].freeze
 
-def sha256(text)
-  Digest::SHA256.hexdigest(text)
-end
-
-def parse_source(path)
-  entries = []
-  owner = nil
-  File.read(path).each_line.with_index(1) do |line, number|
-    text = line.strip
-    next if text.empty? || text.start_with?('#')
-    if (match = /\Aclass\s+([A-Za-z_][A-Za-z0-9_:]*)\z/.match(text))
-      owner = match[1]
-    elsif text == 'end'
-      owner = nil
-    elsif (match = /\Adef\s+([^\s:]+):\s*\((.*)\)\s*->\s*(.+)\z/.match(text))
-      raise "#{path}:#{number}: def outside a class" unless owner
-      args = match[2].strip
-      params = args.empty? ? [] : args.split(',').map do |part|
-        type = part.strip.sub(/\s+arg\d+\z/, '')
-        raise "#{path}:#{number}: unnamed parameter type" if type.empty?
-        type
-      end
-      entries << {
-        'receiver' => owner, 'method' => match[1], 'arity' => params.size,
-        'params' => params, 'return_type' => match[3].strip,
-        'purity' => 'pure', 'trust' => 'axiom_tcb'
-      }
-    else
-      raise "#{path}:#{number}: unsupported source line: #{text}"
-    end
-  end
-  entries
-end
-
-def load_overrides(path)
-  return [] unless File.exist?(path)
-  document = JSON.parse(File.read(path))
-  raise "#{path}: schema_version must be 1" unless document['schema_version'] == 1
-  list = document['overrides']
-  raise "#{path}: overrides must be an array" unless list.is_a?(Array)
-  list.each do |item|
-    %w[receiver method arity reason].each do |key|
-      raise "#{path}: override is missing #{key}" if item[key].nil? || item[key].to_s.empty?
-    end
-  end
-  list
-end
-
-def apply_overrides(entries, overrides, path)
-  index = {}
-  entries.each { |entry| index[[entry['receiver'], entry['method'], entry['arity']]] = entry }
-  applied = []
-  overrides.each do |item|
-    key = [item['receiver'], item['method'], item['arity']]
-    entry = index[key]
-    raise "#{path}: override names an unknown entry #{key.join(' ')}" unless entry
-    entry['return_type'] = item['return_type'] if item.key?('return_type')
-    entry['params'] = item['params'] if item.key?('params')
-    entry['arity'] = entry['params'].size if item.key?('params')
-    applied << {
-      'receiver' => item['receiver'], 'method' => item['method'], 'arity' => entry['arity'],
-      'reason' => item['reason']
-    }
-  end
-  applied
-end
-
 def generate(language)
   dir = File.join(ROOT, 'contracts', language)
   core_path = File.join(dir, 'core.json')
@@ -94,10 +27,10 @@ def generate(language)
     'contract_set_version' => existing['contract_set_version'],
     'target_runtime' => existing['target_runtime'], 'entries' => entries
   }
-  json = JSON.pretty_generate(document).gsub(/\[\s*\]/, "[]") + "\n"
+  json = "#{JSON.pretty_generate(document).gsub(/\[\s*\]/, '[]')}\n"
   provenance = {
     'schema_version' => 1, 'language' => language,
-    'source' => 'contracts/' + language + '/core.rbs',
+    'source' => "contracts/#{language}/core.rbs",
     'source_version' => source[/^# source_version: (.+)$/, 1],
     'runtime_tag' => source[/^# runtime_tag: (.+)$/, 1],
     'source_sha256' => sha256(source),
@@ -106,7 +39,85 @@ def generate(language)
     'contract_set_version' => existing['contract_set_version'],
     'generated_sha256' => sha256(json)
   }
-  [core_path, json, File.join(dir, 'provenance.json'), JSON.pretty_generate(provenance) + "\n"]
+  [core_path, json, File.join(dir, 'provenance.json'), "#{JSON.pretty_generate(provenance)}\n"]
+end
+
+def parse_source(path)
+  entries = []
+  owner = nil
+  File.read(path).each_line.with_index(1) do |line, number|
+    text = line.strip
+    next if text.empty? || text.start_with?('#')
+
+    if (match = /\Aclass\s+([A-Za-z_][A-Za-z0-9_:]*)\z/.match(text))
+      owner = match[1]
+    elsif text == 'end'
+      owner = nil
+    elsif (match = /\Adef\s+([^\s:]+):\s*\((.*)\)\s*->\s*(.+)\z/.match(text))
+      raise "#{path}:#{number}: def outside a class" unless owner
+
+      args = match[2].strip
+      params = if args.empty?
+                 []
+               else
+                 args.split(',').map do |part|
+                   type = part.strip.sub(/\s+arg\d+\z/, '')
+                   raise "#{path}:#{number}: unnamed parameter type" if type.empty?
+
+                   type
+                 end
+               end
+      entries << {
+        'receiver' => owner, 'method' => match[1], 'arity' => params.size,
+        'params' => params, 'return_type' => match[3].strip,
+        'purity' => 'pure', 'trust' => 'axiom_tcb'
+      }
+    else
+      raise "#{path}:#{number}: unsupported source line: #{text}"
+    end
+  end
+  entries
+end
+
+def load_overrides(path)
+  return [] unless File.exist?(path)
+
+  document = JSON.parse(File.read(path))
+  raise "#{path}: schema_version must be 1" unless document['schema_version'] == 1
+
+  list = document['overrides']
+  raise "#{path}: overrides must be an array" unless list.is_a?(Array)
+
+  list.each do |item|
+    %w[receiver method arity reason].each do |key|
+      raise "#{path}: override is missing #{key}" if item[key].nil? || item[key].to_s.empty?
+    end
+  end
+  list
+end
+
+def apply_overrides(entries, overrides, path)
+  index = {}
+  entries.each { |entry| index[[entry['receiver'], entry['method'], entry['arity']]] = entry }
+  applied = []
+  overrides.each do |item|
+    key = [item['receiver'], item['method'], item['arity']]
+    entry = index[key]
+    raise "#{path}: override names an unknown entry #{key.join(' ')}" unless entry
+
+    entry['return_type'] = item['return_type'] if item.key?('return_type')
+    entry['params'] = item['params'] if item.key?('params')
+    entry['arity'] = entry['params'].size if item.key?('params')
+    applied << {
+      'receiver' => item['receiver'], 'method' => item['method'], 'arity' => entry['arity'],
+      'reason' => item['reason']
+    }
+  end
+  applied
+end
+
+def sha256(text)
+  Digest::SHA256.hexdigest(text)
 end
 
 check = ARGV.include?('--check')
@@ -120,7 +131,8 @@ LANGUAGES.each do |language|
   core_path, json, provenance_path, provenance = generate(language)
   if check
     if File.read(core_path) != json
-      warn "contracts source drift: #{core_path} does not match contracts/#{language}/core.rbs; run ruby scripts/generate_contracts.rb"
+      warn "contracts source drift: #{core_path} does not match contracts/#{language}/core.rbs; " \
+           'run ruby scripts/generate_contracts.rb'
       status = 1
     end
     if !File.exist?(provenance_path) || File.read(provenance_path) != provenance

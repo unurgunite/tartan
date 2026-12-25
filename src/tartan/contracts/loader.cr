@@ -42,15 +42,32 @@ module Tartan
 
       NILABLE = '?'
       TUPLE   = "Tuple("
+      NAME    = /\A[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*\z/
 
       def parse(text : String) : IR::Type
-        parse_text(text.strip, 0)
+        stripped = text.strip
+        raise Error.new("empty type") if stripped.empty?
+        parse_text(stripped, 0)
       end
 
       private def parse_text(text : String, depth : Int32) : IR::Type
+        text = text.strip
+        raise Error.new("empty type") if text.empty?
+        check_balanced(text)
         members = split_union(text)
         return parse_atom(members.first, depth) if members.size == 1
+        raise Error.new("empty union member in #{text}") if members.any?(&.empty?)
         IR::Type::Union.new(members.map { |member| parse_atom(member, depth) }).normalize
+      end
+
+      private def check_balanced(text : String) : Nil
+        depth = 0
+        text.each_char do |char|
+          depth += 1 if char == '('
+          depth -= 1 if char == ')'
+          raise Error.new("unbalanced parentheses in type #{text}") if depth.negative?
+        end
+        raise Error.new("unbalanced parentheses in type #{text}") unless depth.zero?
       end
 
       private def split_union(text : String) : Array(String)
@@ -80,15 +97,39 @@ module Tartan
       private def parse_atom(text : String, depth : Int32) : IR::Type
         check_depth(depth)
         text = text.strip
+        raise Error.new("empty type") if text.empty?
         return PRIMITIVES[text] if PRIMITIVES.has_key?(text)
         return nilable(text, depth) if text.ends_with?(NILABLE)
-        return tuple(text, depth) if text.starts_with?(TUPLE) && text.ends_with?(')')
-        if (open = text.index('(')) && text.ends_with?(')')
+        return tuple(text, depth) if text.starts_with?(TUPLE)
+        if open = generic_open(text)
           name = text[0, open]
+          raise Error.new("missing type name in #{text}") unless NAME.matches?(name)
           inner = text[(open + 1)..-2]
-          return IR::Type::Nominal.new(name, split_list(inner, ',').map { |arg| parse_text(arg, depth + 1) })
+          raise Error.new("empty type arguments in #{text}") if inner.strip.empty?
+          args = split_list(inner, ',').map do |arg|
+            raise Error.new("empty type argument in #{text}") if arg.empty?
+            parse_text(arg, depth + 1)
+          end
+          return IR::Type::Nominal.new(name, args)
         end
+        raise Error.new("malformed type #{text}") if text.includes?('(') || text.includes?(')')
+        raise Error.new("malformed type #{text}") unless NAME.matches?(text)
         IR::Type::Nominal.new(text)
+      end
+
+      # The first parenthesis must close on the last character; anything else
+      # is a malformed generic rather than a nested type.
+      private def generic_open(text : String) : Int32?
+        open = text.index('(')
+        return unless open && text.ends_with?(')')
+        depth = 0
+        text.each_char_with_index do |char, index|
+          next if index < open
+          depth += 1 if char == '('
+          depth -= 1 if char == ')'
+          return if depth.zero? && index != text.size - 1
+        end
+        open
       end
 
       private def nilable(text : String, depth : Int32) : IR::Type
@@ -99,7 +140,11 @@ module Tartan
 
       private def tuple(text : String, depth : Int32) : IR::Type
         inner = text[TUPLE.size, text.size - TUPLE.size - 1]
-        elems = inner.empty? ? [] of IR::Type : split_list(inner, ',').map { |elem| parse_text(elem, depth + 1) }
+        return IR::Type::Tuple.new([] of IR::Type) if inner.strip.empty?
+        elems = split_list(inner, ',').map do |elem|
+          raise Error.new("empty tuple element in #{text}") if elem.empty?
+          parse_text(elem, depth + 1)
+        end
         IR::Type::Tuple.new(elems)
       end
 

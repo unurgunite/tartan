@@ -1252,6 +1252,15 @@ describe Tartan::Frontends::Ruby::Frontend do
     single_method("def label\n  {}\nend").return_type.to_lean.should eq(%(Tartan.Ty.nominal "Hash" []))
   end
 
+  it "gives a range literal its endpoint type" do
+    single_method("def label\n  1..5\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Range" [Tartan.Ty.intTy]),
+    )
+    single_method("def label\n  \"a\"..\"z\"\nend").return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Range" [Tartan.Ty.stringTy]),
+    )
+  end
+
   # `a, b = 1, 2` binds both names to a part of one value, so each name gets the
   # element type of that value.
   it "binds every name of a multiple assignment" do
@@ -1414,6 +1423,7 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.warnings.size.should eq(1)
     result.warnings.first.should contain("declaration for Calc#label")
     result.warnings.first.should contain("the body yields")
+    result.warnings.first.should contain("expected Tartan.Ty.stringTy, got Tartan.Ty.intTy")
   end
 
   it "translates while and until loops to the loop expression" do
@@ -1466,6 +1476,30 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.cutoffs.map(&.reason).should contain(Tartan::IR::CutoffReason::DeclaredShape)
     result.cutoffs.first.message.should contain("widens declared h")
     result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]))
+  end
+
+  it "uses a declared return type for a known nominal receiver" do
+    source = <<-RUBY
+      class Calc
+      end
+
+      class Uses
+        def run(calc)
+          calc.answer
+        end
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": "Calc", "method": "answer", "class_method": false,
+       "params": [], "return_type": "String"},
+      {"owner": "Uses", "method": "run", "class_method": false,
+       "params": [{"name": "calc", "type": "Calc", "kind": "required"}],
+       "return_type": "untyped"}
+      JSON
+    result = translate_declared(source, declarations)
+    method = result.methods.find!(&.name.==("run"))
+    method.inferred_return_type.should eq(Tartan::IR::Type::StringTy.new)
+    method.assumptions.map(&.source).should contain("declaration")
   end
 
   it "resolves a declared self return type to the owning class" do

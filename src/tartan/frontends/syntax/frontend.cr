@@ -4,6 +4,7 @@ require "../../premises"
 
 require "./unsupported"
 require "./nodes"
+require "./call_site"
 require "./symbol_table"
 require "./translator"
 require "./callee_types"
@@ -37,6 +38,8 @@ module Tartan
         # Non-fatal contradictions noticed while translating, such as a
         # declaration whose promised return type the body cannot produce.
         getter warnings : Array(String)
+        # Call expressions with the types inferred at each site.
+        getter call_sites : Array(CallSite)
 
         def initialize(
           @methods : Array(IR::Method),
@@ -50,6 +53,7 @@ module Tartan
           @missing_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
           @declined_declarations : Array(Contracts::Declarations::Signature) = [] of Contracts::Declarations::Signature,
           @declaration_usage : Contracts::Declarations::Usage? = nil,
+          @call_sites : Array(CallSite) = [] of CallSite,
         )
         end
       end
@@ -114,13 +118,14 @@ module Tartan
           context = build_context(tree, file, contracts, provider, untyped_params, declarations, globals)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
-          used = translate_defs(context, methods, cutoffs)
+          call_sites = [] of CallSite
+          used = translate_defs(context, methods, cutoffs, call_sites)
           leftover = unused(declarations, used)
           missing, declined, usage = classify_declarations(leftover, context)
           Result.new(
             methods, cutoffs, context.file_cutoffs, contracted(context.defs), context.defs.size,
             leftover, premises(methods, context.constants), declaration_warnings(methods, declarations),
-            missing, declined, usage,
+            missing, declined, usage, call_sites,
           )
         end
 
@@ -159,14 +164,20 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
         ) : Array(String)
           return [] of String unless declarations
-          methods.compact_map do |method|
+          warnings = methods.compact_map do |method|
             signature = declarations.lookup(method.owner, method.name, method.class_method?)
             next unless signature && signature.bindable?
             declared = signature.return_type.normalize
             inferred = method.body.static_type.normalize
             next unless IR::Type.refutable?(inferred, declared)
-            "declaration for #{signature.symbol} promises #{declared.to_lean}, the body yields #{inferred.to_lean}"
+            reason = Contracts::DeclCheck.check(declared, inferred)
+            suffix = reason ? " (#{reason})" : ""
+            "declaration for #{signature.symbol} promises #{declared.to_lean}, the body yields #{inferred.to_lean}#{suffix}"
           end
+          declarations.rejected.each do |symbol|
+            warnings << "external signature #{symbol} was rejected: falling back to inferred types"
+          end
+          warnings
         end
 
         # The IR keeps the proposition but not the type it mentions, so the type
@@ -194,10 +205,11 @@ module Tartan
           context : Context,
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
+          call_sites : Array(CallSite),
         ) : Array(Contracts::Declarations::Signature)
           used = [] of Contracts::Declarations::Signature
           context.defs.each do |node, owner|
-            signature = translate_def(context, node, owner, methods, cutoffs)
+            signature = translate_def(context, node, owner, methods, cutoffs, call_sites)
             used << signature if signature
           end
           used
@@ -209,9 +221,11 @@ module Tartan
           owner : String?,
           methods : Array(IR::Method),
           cutoffs : Array(IR::CutoffEvent),
+          call_sites : Array(CallSite),
         ) : Contracts::Declarations::Signature?
           translator = translator_for(context)
           methods << translator.translate(node, owner)
+          call_sites.concat(translator.call_sites)
           cutoffs << translator.cutoffs.first unless translator.cutoffs.empty?
           translator.used_declaration
         rescue ex : Unsupported

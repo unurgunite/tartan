@@ -1,3 +1,4 @@
+require "digest/sha256"
 require "../version"
 require "../limits"
 require "./declarations"
@@ -14,6 +15,11 @@ module Tartan
     module Converter
       extend self
 
+      # One input file and the digest of the bytes that produced the
+      # declarations.  The digest is over the raw source, not the parsed
+      # signatures, so a whitespace or comment edit is visible to a reviewer.
+      record SourceFile, path : String, sha256 : String, kind : String
+
       # The converted signatures plus any constructs that could not be
       # represented.  `document` is still valid when diagnostics are present:
       # unsupported methods are omitted rather than widened to Top.
@@ -22,17 +28,54 @@ module Tartan
         getter source_version : String
         getter signatures : Array(Declarations::Signature)
         getter diagnostics : Array(Diagnostic)
+        getter sources : Array(SourceFile)
+        getter external : Declarations::External?
 
         def initialize(
           @source : String,
           @source_version : String,
-          @signatures : Array(Declarations::Signature),
+          signatures : Array(Declarations::Signature),
           @diagnostics : Array(Diagnostic),
+          @sources : Array(SourceFile) = [] of SourceFile,
+          @external : Declarations::External? = nil,
         )
+          @signatures = signatures.sort_by do |signature|
+            {signature.symbol, signature.class_method? ? 1 : 0, signature.canonical_json}
+          end
         end
 
         def success? : Bool
           @diagnostics.empty?
+        end
+
+        # Digest over the canonical signatures, independent of input order.
+        def canonical_digest : String
+          Declarations::Set.new(@source, @source_version, @signatures).digest
+        end
+
+        # The provenance sidecar: what the converter read, the version that read
+        # it, and the digest of the canonical document it produced.
+        def manifest : String
+          JSON.build do |json|
+            json.object do
+              json.field "schema_version", Declarations::SCHEMA_VERSION
+              json.field "converter_version", @source_version
+              json.field "source", @source
+              json.field "canonical_digest", canonical_digest
+              json.field "signature_count", @signatures.size
+              json.field "sources" do
+                json.array do
+                  @sources.each do |source|
+                    json.object do
+                      json.field "path", source.path
+                      json.field "kind", source.kind
+                      json.field "sha256", source.sha256
+                    end
+                  end
+                end
+              end
+            end
+          end
         end
 
         def document : String
@@ -41,6 +84,11 @@ module Tartan
               json.field "schema_version", Declarations::SCHEMA_VERSION
               json.field "source", @source
               json.field "source_version", @source_version
+              if external = @external
+                json.field "external" do
+                  external.to_json(json)
+                end
+              end
               json.field "methods" do
                 json.array do
                   @signatures.each { |signature| write_signature(json, signature) }
@@ -81,34 +129,88 @@ module Tartan
         end
       end
 
-      def convert_paths(paths : Array(String)) : Result
-        files = collect_files(paths)
-        signatures = [] of Declarations::Signature
-        diagnostics = [] of Diagnostic
-        kinds = [] of String
-        files.each do |path|
-          result = convert_file(path)
-          kinds << result.source
-          signatures.concat(result.signatures)
-          diagnostics.concat(result.diagnostics)
+      def convert_paths(paths : Array(String), gem : String? = nil, gem_version : String? = nil) : Result
+        if gem.nil? != gem_version.nil?
+          raise Contracts::Error.new("--gem and --gem-version must be supplied together")
         end
-        Result.new(source_name(kinds), source_version, signatures, diagnostics)
+        files = collect_files(paths)
+        merged = Merged.new
+        files.each do |path|
+          source = read_file(path)
+          result = convert_source(source, path)
+          merged.add(path, result)
+        end
+        external = gem && gem_version ? external_provenance(gem, gem_version, merged.sources, merged.signatures) : nil
+        Result.new(source_name(merged.kinds), source_version, merged.signatures, merged.diagnostics, merged.sources, external)
+      end
+
+      private def external_provenance(
+        gem : String,
+        version : String,
+        sources : Array(SourceFile),
+        signatures : Array(Declarations::Signature),
+      ) : Declarations::External
+        raise Contracts::Error.new("--gem must not be empty") if gem.empty?
+        raise Contracts::Error.new("--gem-version must not be empty") if version.empty?
+        files = sources.map { |source| Declarations::SourceFile.new(source.path, source.sha256) }
+        Declarations::External.new(gem, version, files, Declarations.digest_for(signatures))
+      end
+
+      # Cross-file merge state: reopened owners contribute once, identical
+      # signatures collapse, and a conflicting signature is diagnosed instead
+      # of the last file silently winning.
+      private class Merged
+        getter signatures = [] of Declarations::Signature
+        getter diagnostics = [] of Diagnostic
+        getter sources = [] of SourceFile
+        getter kinds = [] of String
+
+        def initialize
+          @by_symbol = {} of String => Declarations::Signature
+        end
+
+        def add(path : String, result : Result) : Nil
+          @kinds << result.source
+          @sources << SourceFile.new(path, result.sources.first.sha256, result.source)
+          result.signatures.each { |signature| merge(path, signature) }
+          @diagnostics.concat(result.diagnostics)
+        end
+
+        private def merge(path : String, signature : Declarations::Signature) : Nil
+          existing = @by_symbol[signature.symbol]?
+          if existing
+            return if existing.canonical_json == signature.canonical_json
+            @diagnostics << Diagnostic.new(path, 1, "conflicting declaration for #{signature.symbol}")
+          else
+            @by_symbol[signature.symbol] = signature
+            @signatures << signature
+          end
+        end
       end
 
       def convert_source(source : String, path : String) : Result
         kind = source_kind(path)
         context = Context.new(path)
-        begin
-          parse_into(context, source, kind)
-        rescue ex : Unsupported | Contracts::Error
-          context.add_diagnostic(1, ex.message || "unsupported declaration source")
+        if docscribe_generated?(source)
+          context.add_diagnostic(1, "RBS generated by docscribe is not a proof input; review the signatures by hand")
+        else
+          begin
+            parse_into(context, source, kind)
+          rescue ex : Unsupported | Contracts::Error
+            context.add_diagnostic(1, ex.message || "unsupported declaration source")
+          end
         end
-        Result.new(kind, source_version, context.signatures, context.diagnostics)
+        sources = [SourceFile.new(path, Digest::SHA256.hexdigest(source), kind)]
+        Result.new(kind, source_version, context.signatures, context.diagnostics, sources)
       end
 
-      private def convert_file(path : String) : Result
-        source = read_file(path)
-        convert_source(source, path)
+      # Docscribe writes RBS from YARD heuristics.  Feeding that back into the
+      # declaration loader would close a loop in which a guess becomes proof.
+      private def docscribe_generated?(source : String) : Bool
+        source.lines.first(10).any? do |line|
+          line.includes?("Generated by docscribe-tartan") || line.includes?("TARTAN verified:") ||
+            line.includes?("TARTAN unverified:")
+        end
       end
 
       private def parse_into(context : Context, source : String, kind : String) : Nil

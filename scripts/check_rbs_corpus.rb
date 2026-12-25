@@ -6,7 +6,6 @@ require 'fileutils'
 require 'json'
 require 'net/http'
 require 'open3'
-require 'pathname'
 require 'rubygems/package'
 require 'tmpdir'
 require 'uri'
@@ -17,7 +16,7 @@ require 'uri'
 # and never committed.
 
 TARTAN_BIN = ENV['TARTAN_BIN'] || 'bin/tartan'
-GEM_CACHE = ENV['TARTAN_GEM_CACHE'] || File.join(ENV['HOME'] || Dir.tmpdir, '.cache', 'tartan', 'gems')
+GEM_CACHE = ENV['TARTAN_GEM_CACHE'] || File.join(Dir.home || Dir.tmpdir, '.cache', 'tartan', 'gems')
 BASELINE = File.expand_path('rbs_corpus.txt', __dir__)
 
 CORPUS = [
@@ -61,66 +60,6 @@ CORPUS = [
   }
 ].freeze
 
-def sha256_of(path)
-  Digest::SHA256.file(path).hexdigest
-end
-
-def download(url, destination, redirects = 3)
-  raise "too many redirects fetching #{url}" if redirects < 0
-
-  response = Net::HTTP.get_response(URI(url))
-  case response
-  when Net::HTTPSuccess
-    File.binwrite(destination, response.body)
-  when Net::HTTPRedirection
-    download(response['location'], destination, redirects - 1)
-  else
-    raise "GET #{url} returned #{response.code}"
-  end
-end
-
-def archive_path(gem)
-  File.join(GEM_CACHE, "#{gem[:name]}-#{gem[:version]}.gem")
-end
-
-def unpacked_dir(gem)
-  File.join(GEM_CACHE, "#{gem[:name]}-#{gem[:version]}")
-end
-
-def ensure_gem(gem, fetch)
-  dir = unpacked_dir(gem)
-  archive = archive_path(gem)
-  if File.directory?(dir)
-    if File.file?(archive)
-      actual = sha256_of(archive)
-      unless actual == gem[:sha256]
-        abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
-      end
-    end
-    return
-  end
-
-  unless fetch
-    abort "rbs_corpus: no unpacked #{gem[:name]}-#{gem[:version]} at #{dir}; pass --fetch to download pinned gems"
-  end
-
-  FileUtils.mkdir_p(GEM_CACHE)
-  unless File.file?(archive)
-    url = "https://rubygems.org/gems/#{gem[:name]}-#{gem[:version]}.gem"
-    download(url, archive)
-  end
-  actual = sha256_of(archive)
-  unless actual == gem[:sha256]
-    abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
-  end
-  Gem::Package.new(archive).extract_files(dir)
-end
-
-def run_tartan(bin, source, output)
-  _stdout, stderr, status = Open3.capture3(bin, 'declarations', '-o', output, source)
-  [status.exitstatus, stderr]
-end
-
 def convert_corpus(bin, fetch)
   counters = { gems: 0, files: 0, converted: 0, diagnosed: 0, failed: 0 }
   failures = []
@@ -129,9 +68,7 @@ def convert_corpus(bin, fetch)
     counters[:gems] += 1
     gem[:files].each do |relative|
       source = File.join(unpacked_dir(gem), relative)
-      unless File.file?(source)
-        abort "rbs_corpus: missing #{source} in the unpacked gem"
-      end
+      abort "rbs_corpus: missing #{source} in the unpacked gem" unless File.file?(source)
       counters[:files] += 1
       Dir.mktmpdir('rbs-corpus') do |tmp|
         output = File.join(tmp, 'declarations.json')
@@ -164,45 +101,64 @@ def convert_corpus(bin, fetch)
   [counters, failures]
 end
 
-def read_baseline(path)
-  rows = {}
-  File.readlines(path).each do |line|
-    stripped = line.strip
-    next if stripped.empty? || stripped.start_with?('#')
-
-    key, value = stripped.split("\t", 2)
-    rows[key] = value.to_i if key && value
+def ensure_gem(gem, fetch)
+  dir = unpacked_dir(gem)
+  archive = archive_path(gem)
+  if File.directory?(dir)
+    if File.file?(archive)
+      actual = sha256_of(archive)
+      unless actual == gem[:sha256]
+        abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
+      end
+    end
+    return
   end
-  rows
+
+  unless fetch
+    abort "rbs_corpus: no unpacked #{gem[:name]}-#{gem[:version]} at #{dir}; pass --fetch to download pinned gems"
+  end
+
+  FileUtils.mkdir_p(GEM_CACHE)
+  unless File.file?(archive)
+    url = "https://rubygems.org/gems/#{gem[:name]}-#{gem[:version]}.gem"
+    download(url, archive)
+  end
+  actual = sha256_of(archive)
+  unless actual == gem[:sha256]
+    abort "rbs_corpus: #{gem[:name]}-#{gem[:version]}.gem has sha256 #{actual}, expected #{gem[:sha256]}"
+  end
+  Gem::Package.new(archive).extract_files(dir)
 end
 
-def write_baseline(path, counters)
-  lines = [
-    '# RBS/RBI corpus agreement baseline: pinned gem signatures converted by scripts/check_rbs_corpus.rb.',
-    '# The gems are fetched into ~/.cache/tartan/gems and never committed.',
-    '# converted may not fall; diagnosed, failed and files may not rise or change.'
-  ]
-  %w[gems files converted diagnosed failed].each do |key|
-    lines << "#{key}\t#{counters[key.to_sym]}"
-  end
-  File.write(path, lines.join("\n") + "\n")
+def sha256_of(path)
+  Digest::SHA256.file(path).hexdigest
 end
 
-def regressions(baseline, counters)
-  problems = []
-  if baseline.key?('files') && baseline['files'] != counters[:files]
-    problems << "files changed from #{baseline['files']} to #{counters[:files]}"
+def download(url, destination, redirects = 3)
+  raise "too many redirects fetching #{url}" if redirects.negative?
+
+  response = Net::HTTP.get_response(URI(url))
+  case response
+  when Net::HTTPSuccess
+    File.binwrite(destination, response.body)
+  when Net::HTTPRedirection
+    download(response['location'], destination, redirects - 1)
+  else
+    raise "GET #{url} returned #{response.code}"
   end
-  if baseline.key?('converted') && counters[:converted] < baseline['converted']
-    problems << "converted fell from #{baseline['converted']} to #{counters[:converted]}"
-  end
-  if baseline.key?('diagnosed') && counters[:diagnosed] > baseline['diagnosed']
-    problems << "diagnosed rose from #{baseline['diagnosed']} to #{counters[:diagnosed]}"
-  end
-  if baseline.key?('failed') && counters[:failed] > baseline['failed']
-    problems << "failed rose from #{baseline['failed']} to #{counters[:failed]}"
-  end
-  problems
+end
+
+def archive_path(gem)
+  File.join(GEM_CACHE, "#{gem[:name]}-#{gem[:version]}.gem")
+end
+
+def unpacked_dir(gem)
+  File.join(GEM_CACHE, "#{gem[:name]}-#{gem[:version]}")
+end
+
+def run_tartan(bin, source, output)
+  _stdout, stderr, status = Open3.capture3(bin, 'declarations', '-o', output, source)
+  [status.exitstatus, stderr]
 end
 
 def self_test
@@ -224,6 +180,47 @@ def self_test
     exit 1
   end
   puts 'rbs_corpus self-test: converted drop, diagnosed rise and failure rise caught'
+end
+
+def regressions(baseline, counters)
+  problems = []
+  if baseline.key?('files') && baseline['files'] != counters[:files]
+    problems << "files changed from #{baseline['files']} to #{counters[:files]}"
+  end
+  if baseline.key?('converted') && counters[:converted] < baseline['converted']
+    problems << "converted fell from #{baseline['converted']} to #{counters[:converted]}"
+  end
+  if baseline.key?('diagnosed') && counters[:diagnosed] > baseline['diagnosed']
+    problems << "diagnosed rose from #{baseline['diagnosed']} to #{counters[:diagnosed]}"
+  end
+  if baseline.key?('failed') && counters[:failed] > baseline['failed']
+    problems << "failed rose from #{baseline['failed']} to #{counters[:failed]}"
+  end
+  problems
+end
+
+def write_baseline(path, counters)
+  lines = [
+    '# RBS/RBI corpus agreement baseline: pinned gem signatures converted by scripts/check_rbs_corpus.rb.',
+    '# The gems are fetched into ~/.cache/tartan/gems and never committed.',
+    '# converted may not fall; diagnosed, failed and files may not rise or change.'
+  ]
+  %w[gems files converted diagnosed failed].each do |key|
+    lines << "#{key}\t#{counters[key.to_sym]}"
+  end
+  File.write(path, "#{lines.join("\n")}\n")
+end
+
+def read_baseline(path)
+  rows = {}
+  File.readlines(path).each do |line|
+    stripped = line.strip
+    next if stripped.empty? || stripped.start_with?('#')
+
+    key, value = stripped.split("\t", 2)
+    rows[key] = value.to_i if key && value
+  end
+  rows
 end
 
 options = { fetch: false, check: false, write: false, json: false }
@@ -266,9 +263,7 @@ else
        "converted=#{counters[:converted]} diagnosed=#{counters[:diagnosed]} failed=#{counters[:failed]}"
 end
 
-if !failures.empty?
-  failures.each { |line| warn "rbs_corpus: failed #{line}" }
-end
+failures.each { |line| warn "rbs_corpus: failed #{line}" } unless failures.empty?
 
 if options[:write]
   write_baseline(BASELINE, counters)

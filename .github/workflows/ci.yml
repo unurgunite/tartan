@@ -221,6 +221,11 @@ jobs:
           build: true
           lint: false
 
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+
       - name: Build tartan
         run: shards build tartan
 
@@ -241,6 +246,12 @@ jobs:
 
       - name: Keep TARTAN's own coverage above the recorded floor
         run: ruby scripts/check_self_coverage.rb
+
+      - name: Check premise digests and conformance evidence
+        run: ruby scripts/check_premise_digests.rb --self-test && ruby scripts/check_premise_digests.rb --check
+
+      - name: Exercise the runtime observer and enforcement path
+        run: ./bin/tartan runtime --self-test
 
       - name: Check emitter agreement on TARTAN and the source fixtures
         run: ruby scripts/check_agrees.rb src spec/fixtures/agrees
@@ -397,6 +408,9 @@ jobs:
 
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test
+
+      - name: Measure helper script coverage
+        run: ruby scripts/check_script_coverage.rb
   rbs-corpus:
     name: RBS corpus
     runs-on: ubuntu-latest
@@ -450,6 +464,9 @@ jobs:
 
       - name: Convert real gem signatures
         run: ruby scripts/check_rbs_corpus.rb --fetch --check
+
+      - name: Check gem RBS conformance harness
+        run: ruby scripts/check_gem_rbs.rb --self-test
 
   c-tooling:
     name: C tooling
@@ -525,6 +542,27 @@ jobs:
           fi
           echo "Version $shard_version"
 
+  lint-helpers:
+    name: Helper lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Install the pinned helper linters
+        run: ./scripts/install_helper_tools.sh
+
+      - name: Self-test the helper linters
+        run: ./scripts/lint_helpers.sh --self-test
+
+      - name: Lint the helper scripts and workflows
+        run: ./scripts/lint_helpers.sh
+
   ci:
     name: ci
     if: always()
@@ -538,6 +576,7 @@ jobs:
       - cruby-corpus
       - rbs-corpus
       - c-tooling
+      - lint-helpers
       - versions
     runs-on: ubuntu-latest
     steps:
@@ -552,4 +591,5 @@ jobs:
           test "${{ needs.cruby-corpus.result }}" = "success"
           test "${{ needs.rbs-corpus.result }}" = "success"
           test "${{ needs.c-tooling.result }}" = "success"
+          test "${{ needs.lint-helpers.result }}" = "success"
           test "${{ needs.versions.result }}" = "success"

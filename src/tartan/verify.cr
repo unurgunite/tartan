@@ -62,8 +62,9 @@ module Tartan
       declarations : Contracts::Declarations::Set? = nil,
       lake : String? = Process.find_executable("lake"),
       workspace : String = Diagnostics::Verifier.project_dir,
+      observed : Set(String)? = nil,
     ) : Outcome
-      verify_result(Frontends.translate_file(path, declarations), path, lake, workspace)
+      verify_result(Frontends.translate_file(path, declarations), path, lake, workspace, observed)
     end
 
     def source(
@@ -72,8 +73,9 @@ module Tartan
       declarations : Contracts::Declarations::Set? = nil,
       lake : String? = Process.find_executable("lake"),
       workspace : String = Diagnostics::Verifier.project_dir,
+      observed : Set(String)? = nil,
     ) : Outcome
-      verify_result(Frontends.translate(text, path, declarations), path, lake, workspace)
+      verify_result(Frontends.translate(text, path, declarations), path, lake, workspace, observed)
     end
 
     # A method whose obligation the emitter cannot write a proof for is a
@@ -152,11 +154,14 @@ module Tartan
       file : String,
       lake : String?,
       workspace : String,
+      observed : Set(String)? = nil,
     ) : Outcome
       usage = result.declaration_usage
       entries = result.methods.map do |method|
         report = method_report(method, lake, workspace).with_assumptions(Diagnostics::Verifier.assumptions_for(method))
-        Entry.new(method.symbol, usage ? report.with_declarations(usage) : report, method)
+        report = report.with_declarations(usage) if usage
+        report = report.with_observed(observed.includes?(method.symbol)) if observed
+        Entry.new(method.symbol, report, method)
       end
       add_declaration_entry(entries, result.missing_declarations, usage, file)
       Outcome.new(

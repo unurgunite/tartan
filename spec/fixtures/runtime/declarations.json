@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan 0.3.0",
+  "methods": [
+    {"owner": "Calc", "method": "echo", "class_method": false,
+     "params": [{"name": "x", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Calc", "method": "build", "class_method": false,
+     "params": [],
+     "return_type": "Array(String)"},
+    {"owner": "Calc", "method": "mixed", "class_method": false,
+     "params": [],
+     "return_type": "Array(String)"},
+    {"owner": "Calc", "method": "widened", "class_method": false,
+     "params": [],
+     "return_type": "Integer | String"},
+    {"owner": "Calc", "method": "empty", "class_method": false,
+     "params": [],
+     "return_type": "Array(String)"},
+    {"owner": "Calc", "method": "labeled", "class_method": false,
+     "params": [
+       {"name": "x", "type": "String", "kind": "keyword"},
+       {"name": "prefix", "type": "String", "kind": "keyword"}
+     ],
+     "return_type": "String"},
+    {"owner": "Calc", "method": "collect", "class_method": false,
+     "params": [
+       {"name": "items", "type": "String", "kind": "rest"}
+     ],
+     "return_type": "String"},
+    {"owner": "Calc", "method": "with_block", "class_method": false,
+     "params": [
+       {"name": "block", "type": "untyped", "kind": "block"}
+     ],
+     "return_type": "String"},
+    {"owner": "Calc", "method": "custom", "class_method": false,
+     "params": [],
+     "return_type": "Set(String)"}
+  ]
+}

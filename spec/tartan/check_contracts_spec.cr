@@ -28,6 +28,16 @@ describe "scripts/check_contracts.rb" do
     text.should contain("nondeterministic=0")
   end
 
+  it "reports observed runtime classes and values as json" do
+    code, text = check_contracts_run(["--language", "ruby", "--json"])
+    code.should eq(0)
+    document = JSON.parse(text)
+    document["summary"]["entries"].as_i.should eq(67)
+    entry = document["entries"].as_a.find { |item| item["key"] == "Array#any?/0" } || raise "Array#any?/0 missing"
+    entry["observed"]["classes"].as_a.map(&.as_s).should contain("TrueClass")
+    entry["observed"]["values"].as_a.should_not be_empty
+  end
+
   it "rejects an unknown language" do
     code, text = check_contracts_run(["--language", "elixir"])
     code.should eq(2)

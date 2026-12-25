@@ -47,6 +47,7 @@ module Tartan
       getter verdict : Verdict
       getter declarations : Contracts::Declarations::Usage?
       getter assumptions : Array(Assumption)
+      getter observed : Bool?
 
       def initialize(
         @diagnostics : Array(Diagnostic) = [] of Diagnostic,
@@ -54,16 +55,21 @@ module Tartan
         verdict : Verdict? = nil,
         @declarations : Contracts::Declarations::Usage? = nil,
         @assumptions : Array(Assumption) = [] of Assumption,
+        @observed : Bool? = nil,
       )
         @verdict = verdict || derive
       end
 
       def with_declarations(usage : Contracts::Declarations::Usage) : Report
-        Report.new(@diagnostics, @hypotheses, @verdict, usage, @assumptions)
+        Report.new(@diagnostics, @hypotheses, @verdict, usage, @assumptions, @observed)
       end
 
       def with_assumptions(list : Array(Assumption)) : Report
-        Report.new(@diagnostics, @hypotheses, @verdict, @declarations, list)
+        Report.new(@diagnostics, @hypotheses, @verdict, @declarations, list, @observed)
+      end
+
+      def with_observed(value : Bool?) : Report
+        Report.new(@diagnostics, @hypotheses, @verdict, @declarations, @assumptions, value)
       end
 
       def error? : Bool
@@ -80,12 +86,24 @@ module Tartan
         end
       end
 
+      def external_assumptions : Array(Assumption)
+        @assumptions.select(&.external?)
+      end
+
+      # A proof that leans on a gem signature is never an unconditional proof.
+      def verdict_text : String
+        return "proven assuming external signature" if @verdict.proven? && !external_assumptions.empty?
+        @verdict.to_token
+      end
+
       def to_json : String
         String.build do |io|
           JSON.build(io) do |json|
             json.object do
               json.field "version", SCHEMA_VERSION
               json.field "verdict", @verdict.to_token
+              json.field "verdict_text", verdict_text if verdict_text != @verdict.to_token
+              json.field "observed", @observed unless @observed.nil?
               write_diagnostics(json)
               write_hypotheses(json)
               write_declarations(json)
@@ -120,7 +138,13 @@ module Tartan
       end
 
       def to_text : String
-        return "No diagnostics.\nVerdict: #{@verdict.to_token}.\n" if @diagnostics.empty? && @hypotheses.empty? && @assumptions.empty?
+        if @diagnostics.empty? && @hypotheses.empty? && @assumptions.empty?
+          io = String.build do |builder|
+            builder << "No diagnostics.\nVerdict: " << @verdict.to_token << ".\n"
+            write_observed(builder)
+          end
+          return io
+        end
         String.build do |io|
           @diagnostics.each { |diagnostic| write_text(io, diagnostic) }
           write_verdict(io)
@@ -142,15 +166,31 @@ module Tartan
       end
 
       private def write_verdict(io : IO) : Nil
-        io << "Verdict: " << @verdict.to_token
+        io << "Verdict: " << verdict_text
         io << " (" << @hypotheses.size << " open " << (@hypotheses.size == 1 ? "premise" : "premises") << ')' unless @hypotheses.empty?
         io << ".\n"
         @hypotheses.each do |hypothesis|
           io << "  assumes " << hypothesis.symbol << " : " << hypothesis.lean_prop << '\n'
         end
         @assumptions.each do |assumption|
-          io << "  assuming: " << assumption.source << " " << assumption.reference << '\n'
+          io << "  assuming: " << assumption.source << " " << assumption.reference
+          write_assumption_provenance(io, assumption) if assumption.external?
+          io << '\n'
         end
+        write_observed(io)
+      end
+
+      private def write_observed(io : IO) : Nil
+        return if @observed.nil?
+        io << "Observed in tests: " << (@observed ? "yes" : "no") << '\n'
+      end
+
+      private def write_assumption_provenance(io : IO, assumption : Assumption) : Nil
+        io << " (gem=" << assumption.gem
+        io << ", version=" << assumption.version
+        io << ", file=" << assumption.file
+        io << ", digest=" << assumption.digest
+        io << ", status=" << assumption.status << ')'
       end
 
       private def write_hypothesis(json : JSON::Builder, hypothesis : IR::Hypothesis) : Nil

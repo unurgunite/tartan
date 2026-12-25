@@ -44,7 +44,7 @@ RUBY_VALUES = {
 }.freeze
 
 CRYSTAL_CLASS_PREFIXES = {
-  'Int' => ['Int32', 'Int64'],
+  'Int' => %w[Int32 Int64],
   'Float' => ['Float64'],
   'String' => ['String'],
   'Bool' => ['Bool'],
@@ -56,7 +56,7 @@ CRYSTAL_VALUES = {
   'Int' => ['0', '1', '2', '-1'],
   'Float' => ['0.0', '1.0', '2.5', '-1.0'],
   'String' => ['""', '"a"', '"abc"'],
-  'Bool' => ['true', 'false'],
+  'Bool' => %w[true false],
   'Array' => ['[1, 2, 3]', '([] of Int32)'],
   'Hash' => ['{"a" => 1}'],
   'Object' => ['"a"', '"z"']
@@ -64,46 +64,49 @@ CRYSTAL_VALUES = {
 
 OPERATORS = %w[+ - * / // % ** < <= == != > >= & | ^].freeze
 
-def type_names(type)
-  type.to_s.split('|').map(&:strip).reject(&:empty?)
-end
-
-def expected_ruby_classes(type)
-  classes = type_names(type).flat_map { |name| RUBY_CLASSES.fetch(name) { raise "unknown Ruby type #{name}" } }
-  classes.uniq
-end
-
-def expected_crystal_prefixes(type)
-  prefixes = type_names(type).flat_map { |name| CRYSTAL_CLASS_PREFIXES.fetch(name) { raise "unknown Crystal type #{name}" } }
-  prefixes.uniq
-end
-
 def load_entries(path)
   document = JSON.parse(File.read(path))
   entries = document['entries']
   raise "#{path}: entries is not an array" unless entries.is_a?(Array)
+
   entries
 end
 
-def key_for(entry)
-  "#{entry['receiver']}##{entry['method']}/#{entry['arity']}"
+def check_ruby?(entries, label = 'ruby', report: true, json: false)
+  counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
+  failures = []
+  observations = {}
+  entries.each { |entry| check_ruby_entry(entry, counters, failures, observations) }
+  print_summary(label, entries, counters, failures) if report && !json
+  write_json(label, entries, counters, failures, observations) if json
+  failures.empty?
 end
 
-def values_for(type, table)
-  type_names(type).flat_map { |name| table.fetch(name) { raise "unknown type #{name}" } }
+def self_test(_entries_ruby, entries_crystal, languages)
+  ok = true
+  if languages.include?('ruby')
+    failures = []
+    counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
+    check_ruby_entry(bad_entry, counters, failures)
+    if failures.empty?
+      warn 'contracts: ruby self-test did not catch a wrong return type'
+      ok = false
+    else
+      puts 'contracts: ruby self-test caught the wrong return type'
+    end
+  end
+  if languages.include?('crystal')
+    if check_crystal?(entries_crystal + [bad_entry], 'crystal self-test', report: false)
+      warn 'contracts: crystal self-test did not catch a wrong return type'
+      ok = false
+    else
+      puts 'contracts: crystal self-test caught the wrong return type'
+    end
+  end
+  ok
 end
 
-def ruby_call(entry, receiver, arguments)
-  receiver.__send__(entry['method'], *arguments)
-end
-
-def ruby_snapshot(value)
-  Marshal.dump(value)
-rescue TypeError
-  value.inspect
-end
-
-def check_ruby_entry(entry, counters, failures)
+def check_ruby_entry(entry, counters, failures, observations = nil)
   method_name = entry['method']
   receiver_values = RUBY_VALUES.fetch(entry['receiver']) { raise "unknown receiver #{entry['receiver']}" }
   params = entry['params'] || []
@@ -132,6 +135,7 @@ def check_ruby_entry(entry, counters, failures)
       after = [ruby_snapshot(receiver_copy), ruby_snapshot(argument_copies)]
       counters[:successes] += 1
       entry_successes += 1
+      record_observation(observations, entry, result) if observations
       if before != after
         counters[:mutations] += 1
         failures << "#{key_for(entry)}: mutated its input for #{receiver.inspect}, #{arguments.inspect}"
@@ -139,7 +143,8 @@ def check_ruby_entry(entry, counters, failures)
       expected = expected_ruby_classes(entry['return_type'])
       unless expected.any? { |klass| result.is_a?(klass) }
         counters[:mismatches] += 1
-        failures << "#{key_for(entry)}: #{receiver.inspect} #{method_name} #{arguments.inspect} returned #{result.class}, expected #{expected.join(' or ')}"
+        failures << "#{key_for(entry)}: #{receiver.inspect} #{method_name} #{arguments.inspect} " \
+                    "returned #{result.class}, expected #{expected.join(' or ')}"
       end
       begin
         again = ruby_call(entry, Marshal.load(Marshal.dump(receiver)), Marshal.load(Marshal.dump(arguments)))
@@ -155,33 +160,134 @@ def check_ruby_entry(entry, counters, failures)
   failures << "#{key_for(entry)}: every call raised or was skipped" if entry_successes.zero?
 end
 
-def check_ruby(entries, label = 'ruby')
-  counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
-  failures = []
-  entries.each { |entry| check_ruby_entry(entry, counters, failures) }
-  puts format('contracts: %s entries=%d calls=%d successes=%d raises=%d mismatches=%d mutations=%d nondeterministic=%d failures=%d',
-              label, entries.size, counters[:calls], counters[:successes], counters[:raises],
-              counters[:mismatches], counters[:mutations], counters[:nondeterministic], failures.size)
-  failures.each { |failure| warn "contracts: #{failure}" }
-  failures.empty?
+def record_observation(observations, entry, result)
+  key = key_for(entry)
+  observed = (observations[key] ||= { 'classes' => [], 'values' => [] })
+  observed['classes'] << result.class.name unless observed['classes'].include?(result.class.name)
+  value = render_value(result)
+  observed['values'] << value if observed['values'].size < 5 && !observed['values'].include?(value)
 end
 
-def crystal_expression(entry, receiver = 'rv', argument = 'a0')
-  method_name = entry['method']
-  arity = entry['arity']
-  if method_name == '!'
-    "(!#{receiver})"
-  elsif OPERATORS.include?(method_name)
-    "(#{receiver} #{method_name} #{argument})"
-  elsif arity.zero?
-    "#{receiver}.#{method_name}"
-  else
-    "#{receiver}.#{method_name}(#{argument})"
+def render_value(value)
+  case value
+  when nil, true, false, Numeric, String, Symbol then value.inspect
+  when Array then "Array(#{value.size})"
+  when Hash then "Hash(#{value.size})"
+  else value.class.name
   end
 end
 
-def crystal_literal_list(type)
-  values_for(type, CRYSTAL_VALUES)
+def expected_ruby_classes(type)
+  classes = type_names(type).flat_map { |name| RUBY_CLASSES.fetch(name) { raise "unknown Ruby type #{name}" } }
+  classes.uniq
+end
+
+def ruby_call(entry, receiver, arguments)
+  receiver.__send__(entry['method'], *arguments)
+end
+
+def ruby_snapshot(value)
+  Marshal.dump(value)
+rescue TypeError
+  value.inspect
+end
+
+def bad_entry
+  {
+    'receiver' => 'Int', 'method' => '+', 'arity' => 1, 'params' => ['Int'],
+    'return_type' => 'String', 'purity' => 'pure', 'trust' => 'axiom_tcb'
+  }
+end
+
+def check_crystal?(entries, label = 'crystal', report: true, json: false)
+  failures = []
+  counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
+  collected = {}
+  output = run_crystal_program(crystal_program(entries))
+  rows = output.lines.map(&:strip).reject(&:empty?)
+  by_entry = Hash.new { |hash, key| hash[key] = [] }
+  rows.each do |row|
+    index, status, class_name, mutated, same = row.split("\t", 5)
+    raise "unexpected crystal row #{row.inspect}" unless index && status && class_name && mutated && same
+
+    by_entry[index.to_i] << [status, class_name, mutated == 'true', same == 'true']
+  end
+  entries.each_with_index do |entry, index|
+    entry_observations = by_entry[index]
+    if entry_observations.empty?
+      failures << "#{key_for(entry)}: no observations"
+      next
+    end
+    entry_observations.each do |status, class_name, mutated, same|
+      counters[:calls] += 1
+      if status == 'ERR'
+        counters[:raises] += 1
+        next
+      end
+      counters[:successes] += 1
+      if mutated
+        counters[:mutations] += 1
+        failures << "#{key_for(entry)}: mutated its input"
+      end
+      unless same
+        counters[:nondeterministic] += 1
+        failures << "#{key_for(entry)}: returned a different class on a repeated call"
+      end
+      record_crystal_observation(collected, entry, class_name)
+      expected = expected_crystal_prefixes(entry['return_type'])
+      unless expected.any? { |prefix| class_name == prefix || class_name.start_with?(prefix) }
+        counters[:mismatches] += 1
+        failures << "#{key_for(entry)}: returned #{class_name}, expected #{expected.join(' or ')}"
+      end
+    end
+    failures << "#{key_for(entry)}: every call raised" if entry_observations.all? { |status, _, _, _| status == 'ERR' }
+  end
+  print_summary(label, entries, counters, failures) if report && !json
+  write_json(label, entries, counters, failures, collected) if json
+  failures.empty?
+end
+
+def record_crystal_observation(observations, entry, class_name)
+  observed = (observations[key_for(entry)] ||= { 'classes' => [], 'values' => [] })
+  observed['classes'] << class_name unless observed['classes'].include?(class_name)
+end
+
+def print_summary(label, entries, counters, failures)
+  puts format('contracts: %s entries=%d calls=%d successes=%d raises=%d mismatches=%d mutations=%d ' \
+              'nondeterministic=%d failures=%d',
+              label, entries.size, counters[:calls], counters[:successes], counters[:raises],
+              counters[:mismatches], counters[:mutations], counters[:nondeterministic], failures.size)
+  failures.each { |failure| warn "contracts: #{failure}" }
+end
+
+def write_json(label, entries, counters, failures, observations)
+  payload = {
+    'schema_version' => 1,
+    'language' => label,
+    'summary' => counters.merge(entries: entries.size, failures: failures.size),
+    'entries' => entries.map do |entry|
+      observed = observations[key_for(entry)] || { 'classes' => [], 'values' => [] }
+      {
+        'key' => key_for(entry), 'receiver' => entry['receiver'], 'method' => entry['method'],
+        'arity' => entry['arity'],
+        'observed' => { 'classes' => observed['classes'].sort, 'values' => observed['values'] }
+      }
+    end
+  }
+  puts JSON.generate(payload)
+end
+
+def expected_crystal_prefixes(type)
+  prefixes = type_names(type).flat_map do |name|
+    CRYSTAL_CLASS_PREFIXES.fetch(name) do
+      raise "unknown Crystal type #{name}"
+    end
+  end
+  prefixes.uniq
+end
+
+def key_for(entry)
+  "#{entry['receiver']}##{entry['method']}/#{entry['arity']}"
 end
 
 def crystal_program(entries)
@@ -216,7 +322,33 @@ def crystal_program(entries)
     end
   end
   lines << 'results.each { |row| puts row }'
-  lines.join("\n") + "\n"
+  "#{lines.join("\n")}\n"
+end
+
+def crystal_expression(entry, receiver = 'rv', argument = 'a0')
+  method_name = entry['method']
+  arity = entry['arity']
+  if method_name == '!'
+    "(!#{receiver})"
+  elsif OPERATORS.include?(method_name)
+    "(#{receiver} #{method_name} #{argument})"
+  elsif arity.zero?
+    "#{receiver}.#{method_name}"
+  else
+    "#{receiver}.#{method_name}(#{argument})"
+  end
+end
+
+def crystal_literal_list(type)
+  values_for(type, CRYSTAL_VALUES)
+end
+
+def values_for(type, table)
+  type_names(type).flat_map { |name| table.fetch(name) { raise "unknown type #{name}" } }
+end
+
+def type_names(type)
+  type.to_s.split('|').map(&:strip).reject(&:empty?)
 end
 
 def run_crystal_program(program)
@@ -232,107 +364,30 @@ def run_crystal_program(program)
     stdout
   end
 rescue Errno::ENOENT
-  raise "crystal binary not found (set CRYSTAL)"
-end
-
-def check_crystal(entries, label = 'crystal', report = true)
-  failures = []
-  counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
-  output = run_crystal_program(crystal_program(entries))
-  rows = output.lines.map(&:strip).reject(&:empty?)
-  by_entry = Hash.new { |hash, key| hash[key] = [] }
-  rows.each do |row|
-    index, status, class_name, mutated, same = row.split("\t", 5)
-    raise "unexpected crystal row #{row.inspect}" unless index && status && class_name && mutated && same
-    by_entry[index.to_i] << [status, class_name, mutated == 'true', same == 'true']
-  end
-  entries.each_with_index do |entry, index|
-    observations = by_entry[index]
-    if observations.empty?
-      failures << "#{key_for(entry)}: no observations"
-      next
-    end
-    observations.each do |status, class_name, mutated, same|
-      counters[:calls] += 1
-      if status == 'ERR'
-        counters[:raises] += 1
-        next
-      end
-      counters[:successes] += 1
-      if mutated
-        counters[:mutations] += 1
-        failures << "#{key_for(entry)}: mutated its input"
-      end
-      unless same
-        counters[:nondeterministic] += 1
-        failures << "#{key_for(entry)}: returned a different class on a repeated call"
-      end
-      expected = expected_crystal_prefixes(entry['return_type'])
-      unless expected.any? { |prefix| class_name == prefix || class_name.start_with?(prefix) }
-        counters[:mismatches] += 1
-        failures << "#{key_for(entry)}: returned #{class_name}, expected #{expected.join(' or ')}"
-      end
-    end
-    if observations.all? { |status, _, _, _| status == 'ERR' }
-      failures << "#{key_for(entry)}: every call raised"
-    end
-  end
-  if report
-    puts format('contracts: %s entries=%d calls=%d successes=%d raises=%d mismatches=%d mutations=%d nondeterministic=%d failures=%d',
-                label, entries.size, counters[:calls], counters[:successes], counters[:raises],
-                counters[:mismatches], counters[:mutations], counters[:nondeterministic], failures.size)
-    failures.each { |failure| warn "contracts: #{failure}" }
-  end
-  failures.empty?
-end
-
-def bad_entry
-  {
-    'receiver' => 'Int', 'method' => '+', 'arity' => 1, 'params' => ['Int'],
-    'return_type' => 'String', 'purity' => 'pure', 'trust' => 'axiom_tcb'
-  }
-end
-
-def self_test(entries_ruby, entries_crystal, languages)
-  ok = true
-  if languages.include?('ruby')
-    failures = []
-    counters = { calls: 0, successes: 0, raises: 0, mismatches: 0, mutations: 0, nondeterministic: 0 }
-    check_ruby_entry(bad_entry, counters, failures)
-    if failures.empty?
-      warn 'contracts: ruby self-test did not catch a wrong return type'
-      ok = false
-    else
-      puts 'contracts: ruby self-test caught the wrong return type'
-    end
-  end
-  if languages.include?('crystal')
-    if check_crystal(entries_crystal + [bad_entry], 'crystal self-test', false)
-      warn 'contracts: crystal self-test did not catch a wrong return type'
-      ok = false
-    else
-      puts 'contracts: crystal self-test caught the wrong return type'
-    end
-  end
-  ok
+  raise 'crystal binary not found (set CRYSTAL)'
 end
 
 def parse_options(argv)
-  options = { languages: %w[ruby crystal], self_test: false }
+  options = { languages: %w[ruby crystal], self_test: false, json: false }
   index = 0
   while index < argv.length
     case argv[index]
     when '--language'
       value = argv[index + 1]
       raise OptionError, '--language requires ruby, crystal or all' if value.nil?
+
       options[:languages] = value == 'all' ? %w[ruby crystal] : [value]
       raise OptionError, "unknown language #{value}" unless %w[ruby crystal].include?(value) || value == 'all'
+
       index += 2
     when '--self-test'
       options[:self_test] = true
       index += 1
+    when '--json'
+      options[:json] = true
+      index += 1
     when '-h', '--help'
-      puts 'Usage: ruby scripts/check_contracts.rb [--language ruby|crystal|all] [--self-test]'
+      puts 'Usage: ruby scripts/check_contracts.rb [--language ruby|crystal|all] [--json] [--self-test]'
       exit 0
     else
       raise OptionError, "unknown option #{argv[index]}"
@@ -348,14 +403,13 @@ begin
   entries_ruby = options[:languages].include?('ruby') ? load_entries(RUBY_CONTRACTS) : []
   entries_crystal = options[:languages].include?('crystal') ? load_entries(CRYSTAL_CONTRACTS) : []
   ok = true
-  if options[:self_test]
-    ok = self_test(entries_ruby, entries_crystal, options[:languages]) && ok
-  end
+  ok = self_test(entries_ruby, entries_crystal, options[:languages]) && ok if options[:self_test]
   if options[:languages].include?('ruby') && !options[:self_test]
-    ok = check_ruby(entries_ruby) && ok
+    ok = check_ruby?(entries_ruby,
+                     json: options[:json]) && ok
   end
   if options[:languages].include?('crystal') && !options[:self_test]
-    ok = check_crystal(entries_crystal) && ok
+    ok = check_crystal?(entries_crystal, json: options[:json]) && ok
   end
   exit(ok ? 0 : 1)
 rescue OptionError, RuntimeError, JSON::ParserError => error

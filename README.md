@@ -19,6 +19,7 @@ See GitHub Releases for the current scope and release notes.
     * [What a proof covers](#what-a-proof-covers)
     * [IR to EvalM](#ir-to-evalm)
 * [Trust and limits](TRUST.md)
+* [Experiment protocol](EXPERIMENTS.md)
 * [Requirements](#requirements)
 * [Changelog](#changelog)
 * [Build](#build)
@@ -359,6 +360,9 @@ and every error carries the branch trace of the walked IR. Use `-` as the input 
 one object per line, and sarif one log with every method and cutoff of the run.
 
 `--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md).
+`--runtime-report PATH` reads a `tartan runtime --format json` report and marks each method `observed` or not
+(`Observed in tests: yes` or `no` in text output, and an `observed` boolean in JSON), so a proof can be read together
+with the evidence that the method actually ran in a test.
 
 The report carries a four-valued verdict. `proven` means every obligation in the translated IR holds with nothing
 assumed, `conditional` means it holds under the listed premises, `refuted` means the obligation is false, and `cutoff`
@@ -402,11 +406,43 @@ Reads a canonical method JSON payload and prints a self-contained Lean module. A
 ### declarations
 
 ```shell
-tartan declarations lib/ --output declarations.json
+tartan declarations lib/ --output declarations.json --manifest declarations.manifest.json
 ```
 
 Converts `.rbs` and `.rbi` files, or directories walked recursively, into a declarations JSON document. Unsupported
-constructs are reported as diagnostics instead of being widened to `untyped`.
+constructs are reported as diagnostics instead of being widened to `untyped`. `--manifest PATH` writes a sidecar with
+each input file's raw SHA-256, the converter version and the canonical digest of the produced document. Add
+`--gem NAME --gem-version VERSION` to pin an unpacked gem's RBS signatures as external assumptions with source digests;
+`tartan verify --declarations` prints `proven assuming external signature` with their provenance,
+`--strict`/`--deny-assumptions` lists them, and `--trust-gem-rbs` or an allowlist entry marks them verified (see
+[CONTRACTS.md](CONTRACTS.md)).
+
+### callers
+
+```shell
+tartan callers --declarations declarations.json lib/
+tartan callers --declarations declarations.json --format json lib/
+```
+
+Checks call sites across Ruby and Crystal files, or directories walked recursively, against a declarations document.
+The receiver and argument types come from the inferred IR: a call is `proven` when every argument type is a subtype
+of the declared parameter type, `refuted` with a witness when an argument is visibly outside it, and a `cutoff` when
+the receiver is ambiguous or the declaration is missing. The report is ordered by file, line and column and exits
+`1` when any call site is refuted.
+
+### runtime
+
+```shell
+tartan runtime --paths lib --declarations declarations.json -- ruby test/run.rb
+tartan runtime --paths lib --declarations declarations.json --enforce --fail-fast -- ruby test/run.rb
+```
+
+Runs a Ruby command under a TracePoint collector and compares observed argument and return classes with declared or
+inferred types. Reports use `matches`, `narrower`, `violated`, `unobserved` and `observed_only`; Array and Hash
+elements are sampled to a bounded depth with `observed_matches`, `narrower`, `violated`, `unsampled` and `unsupported`
+statuses. `--enforce` checks calls in the child, `--fail-fast` stops on the first violation, `--c-calls` counts C calls
+made from watched paths, and `--baseline` / `--write-baseline` ratchet the observed-method count.
+[RUNTIME.md](RUNTIME.md) records the options, measured overhead and limits.
 
 ### coverage
 
@@ -969,14 +1005,20 @@ ruby scripts/check_contracts.rb
 ./scripts/check_ci_parity.sh
 ./scripts/check_generated.sh
 ruby scripts/check_self_coverage.rb
+ruby scripts/check_premise_digests.rb --check
+ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
+ruby scripts/check_gem_rbs.rb --self-test
+./bin/tartan runtime --self-test
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
 ruby scripts/check_workflows.rb
 ./scripts/install_lean.sh
 ./scripts/check_lean_tests.sh --self-test
+./scripts/install_helper_tools.sh
+./scripts/lint_helpers.sh --self-test
 cd lean && lake build && lake lint
 ```
 
@@ -984,23 +1026,50 @@ The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the bu
 `ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
 the built binary, `ruby`, `crystal` and Lean. `ruby scripts/check_rbs_corpus.rb --fetch --check` converts pinned gem
 signature files into declarations documents and fails when conversion drops or a diagnostic appears; `--write-baseline`
-refreshes `scripts/rbs_corpus.txt`.
+refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
+`--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
+proves a deliberately wrong gem signature is caught and rejected.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
+`./bin/tartan runtime --self-test` exercises the runtime observer and enforcement path with a deliberately wrong declaration; `./bin/tartan runtime --paths lib --declarations declarations.json -- ruby test/run.rb` observes a real test command, and `./bin/tartan runtime --paths samples/ruby --format json -- ruby -I samples/ruby -r demo -e 'p Demo.new.counter'` runs the Ruby sample shipped in `samples/ruby/demo.rb`. The static container-element pass, runtime sampling, `tartan verify --runtime-report` observed marks and the measured run on docscribe-tartan are described in [RUNTIME.md](RUNTIME.md).
+
+The repository pins Ruby in `.ruby-version` and its development gems in `Gemfile` (`rubocop`, `rubocop-sorted_methods_by_call` and `irb-autosuggestions`). `./scripts/install_helper_tools.sh` installs the shellcheck and actionlint versions pinned in `.helper-tool-versions` and runs Bundler for the Gemfile gems, and `./scripts/lint_helpers.sh` runs shellcheck, actionlint and `bundle exec rubocop` over `scripts/`, `.github/workflows/` and the helper Ruby scripts; `--self-test` confirms each linter catches a deliberately bad file.
+
 `ruby scripts/check_contracts.rb` drives every bundled contract through Ruby and Crystal, checking the returned class,
-input mutation and repeated-call stability while counting domain exceptions separately. `--self-test` confirms the
-harness catches a deliberately wrong contract.
+input mutation and repeated-call stability while counting domain exceptions separately. `--json` emits per-entry
+observed classes and sample values as runtime reads, which the premise ledger stores as conformance evidence. `--self-test`
+confirms the harness catches a deliberately wrong contract.
 
 `ruby scripts/check_self_coverage.rb` runs `tartan coverage src` against `scripts/self_coverage.txt` and fails when the
 proven count falls, a cutoff disappears from the record, or a refutation appears. The figure exists because TARTAN's own
 source is the largest Crystal program the frontend meets, and every release that reads more of it raises the floor with
 `--write-baseline`. It is a floor rather than a target: a release does not have to move it.
 
+`ruby scripts/check_premise_digests.rb --check` verifies that every contract premise in `scripts/premise_digests.json`
+still points at an unchanged source definition. `tartan premise-digests PATH...` prints the active Ruby definition
+(last definition in load order) and a Prism tree digest that ignores comments, whitespace and locations; a body change
+invalidates the premise while formatting does not. The ledger also records conformance evidence per premise, including
+the observed runtime classes and values, and a gem version without matching evidence is not treated as proof.
+`--declarations PATH` binds external declarations signatures to their Ruby bodies, `--driver COMMAND` runs that command
+under `scripts/check_gem_rbs.rb` to collect the runtime observation, `--save` refreshes the ledger and prints the commit
+command, and `--self-test` covers reopened definitions, formatting-only edits, body edits and signature changes.
+
+`ruby scripts/check_script_coverage.rb` runs each helper Ruby script's `--self-test` under the built-in `Coverage`
+module and ratchets line and branch counts against `scripts/script_coverage.json`; a new script without a self-test must
+be added to the exclusion map with a reason, and `--save` refreshes the baseline after the numbers rise.
+
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict
 file pins which methods must stay proven while a known-holes file may only shrink; [CRUBY-CORPUS.md](CRUBY-CORPUS.md)
 records the categories, the registries and what the check cannot see.
+
+`ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
+(gem 0.3.3, installed with `gem install` on demand) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
+elapsed time per target and keeping agreement/conversion/proven floors and disagreement/unsupported/cutoff ceilings
+separate; elapsed time is reported for information and never ratcheted. The scheduled and manually dispatched External
+targets workflow uploads its JSON report as an artifact.
 
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
