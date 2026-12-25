@@ -405,6 +405,9 @@ jobs:
 
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test
+
+      - name: Measure helper script coverage
+        run: ruby scripts/check_script_coverage.rb
   rbs-corpus:
     name: RBS corpus
     runs-on: ubuntu-latest
