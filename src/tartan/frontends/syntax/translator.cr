@@ -1214,7 +1214,7 @@ module Tartan
         # `self` is the object the method was called on, so its type is the
         # class the method belongs to.
         private def self_value(node : SelfNode) : IR::Expr
-          IR::Var.new("self", IR::Type::Nominal.new(@owner || "Object")).with_span(node.span)
+          IR::Var.new("self", owner_type).with_span(node.span)
         end
 
         private def call_return_type(
@@ -1396,9 +1396,24 @@ module Tartan
 
         # `self` means the class the method belongs to, which is known once
         # the method is in hand; a top-level method has no receiver class.
+        OWNER_PRIMITIVES = {
+          "Integer"    => IR::Type::IntTy.new,
+          "Float"      => IR::Type::FloatTy.new,
+          "String"     => IR::Type::StringTy.new,
+          "Symbol"     => IR::Type::SymbolTy.new,
+          "NilClass"   => IR::Type::NilTy.new,
+          "TrueClass"  => IR::Type::BoolTy.new,
+          "FalseClass" => IR::Type::BoolTy.new,
+        }
+
+        private def owner_type : IR::Type
+          owner = @owner || "Object"
+          OWNER_PRIMITIVES[owner]? || IR::Type::Nominal.new(owner)
+        end
+
         private def resolve_self(type : IR::Type) : IR::Type
           return type unless type.is_a?(IR::Type::SelfTy)
-          IR::Type::Nominal.new(@owner || "Object")
+          owner_type
         end
 
         # Resolution order: the declarative contract set, then the structural
