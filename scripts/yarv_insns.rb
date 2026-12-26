@@ -176,6 +176,9 @@ end
 # Applies pops/pushes from the instruction table to a dump.
 class StackCheck
   Candidate = Struct.new(:file, :line, :iseq, :depth, :opcode, :message, keyword_init: true)
+  SP_INC_PRECEDENCE = {
+    '|' => 1, '&' => 2, '==' => 3, '<' => 3, '>' => 3, '<=' => 3, '>=' => 3, '+' => 4, '-' => 4, '*' => 5
+  }.freeze
 
   attr_reader :files, :candidates, :unknown
 
@@ -360,9 +363,73 @@ class StackCheck
     end
     raise "unsupported sp_inc #{expr}" if ruby.match?(/[^\d\s+\-*()?:<>&|=]/)
 
-    Integer(eval(ruby)) # rubocop:disable Security/Eval
+    evaluate_sp_inc(ruby)
   rescue StandardError
     nil
+  end
+
+  # Evaluates the arithmetic expression left after operand substitution.
+  # Only integer literals, parentheses and the operators used in sp_inc
+  # pragmas are accepted; there is no Ruby evaluation.
+  def evaluate_sp_inc(source)
+    tokens = source.scan(/\d+|==|<=|>=|[+\-*()&|<>?:]/)
+    raise "unsupported sp_inc #{source}" unless tokens.join == source.gsub(/\s+/, '')
+
+    value, index = parse_sp_inc(tokens, 0, 0)
+    raise "unsupported sp_inc #{source}" unless index == tokens.size
+
+    value
+  end
+
+  def parse_sp_inc(tokens, index, min_precedence)
+    token = tokens[index]
+    if token == '('
+      value, index = parse_sp_inc(tokens, index + 1, 0)
+      raise 'unsupported sp_inc' unless tokens[index] == ')'
+
+      index += 1
+    elsif token == '-'
+      value, index = parse_sp_inc(tokens, index + 1, 6)
+      value = -value
+    elsif token&.match?(/\A\d+\z/)
+      value = token.to_i
+      index += 1
+    else
+      raise 'unsupported sp_inc'
+    end
+
+    while (operator = tokens[index])
+      if operator == '?'
+        break if min_precedence.positive?
+
+        left, index = parse_sp_inc(tokens, index + 1, 0)
+        raise 'unsupported sp_inc' unless tokens[index] == ':'
+
+        right, index = parse_sp_inc(tokens, index + 1, 0)
+        value = value.zero? ? right : left
+        next
+      end
+
+      precedence = SP_INC_PRECEDENCE[operator]
+      break if precedence.nil? || precedence < min_precedence
+
+      right, index = parse_sp_inc(tokens, index + 1, precedence + 1)
+      value = case operator
+              when '|' then value | right
+              when '&' then value & right
+              when '==' then value == right ? 1 : 0
+              when '<' then value < right ? 1 : 0
+              when '>' then value > right ? 1 : 0
+              when '<=' then value <= right ? 1 : 0
+              when '>=' then value >= right ? 1 : 0
+              when '+' then value + right
+              when '-' then value - right
+              when '*' then value * right
+              else raise 'unsupported sp_inc'
+              end
+    end
+
+    [value, index]
   end
 
   # send-ish instructions pop the block argument (if any), `argc` positional
