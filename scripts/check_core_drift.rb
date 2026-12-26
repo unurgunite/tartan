@@ -305,7 +305,7 @@ def child_main(job_path, result_path)
       end
     rescue Timeout::Error
       { 'id' => job['id'], 'status' => 'error', 'error' => 'Timeout::Error' }
-    rescue Exception => error # rubocop:disable Lint/RescueException
+    rescue StandardError, ScriptError, SystemExit => error
       { 'id' => job['id'], 'status' => 'error', 'error' => error.class.name }
     ensure
       close_values(created)
