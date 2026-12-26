@@ -55,6 +55,26 @@ positional `Tuple(...)` types, Ruby and Crystal range literals carry their endpo
 observer samples the first K elements of observed Array/Hash values with explicit `observed_matches`, `narrower`,
 `violated` and `unsampled` statuses; see [RUNTIME.md](RUNTIME.md).
 
+## Crystal compiler type differential
+
+`scripts/check_crystal_types.rb` treats the Crystal compiler as a second opinion on the types the frontend infers. For
+every method in `corpus/crystal` and in the pinned `shards 0.19.0` shard (`--fetch` downloads both tarballs into
+`~/.cache/tartan/crystal-corpus`), it asks `crystal tool context -c FILE:LINE:COL -f json` for the compiler's type of
+each local, parameter and instance variable visible at a position, and compares that with the type TARTAN's IR node at
+the same position. A generated driver calls every method so the compiler instantiates it; calls the compiler rejects
+are dropped and the driver is rebuilt until it compiles.
+
+Each compared position is classified as a match, a frontend gap (TARTAN says `top` while the compiler knows a
+concrete type), a compiler surprise (both concrete but different, after normalizing primitive widths, unions, array and
+hash generics and namespace prefixes) or a limit (the compiler's type narrows a TARTAN union, which is expected because
+`tool context` is specialized to the call site). `scripts/crystal_types.json` pins the counts; `--check` fails when a
+gap or surprise rises or the number of compared positions falls, and `--save` refreshes the baseline. The same script
+runs in the Crystal corpus CI job.
+
+The comparison sees only positions the compiler emits a context for: a method the driver never calls, an abstract
+method, a position inside a file the driver cannot compile, or a type in a macro expansion does not appear. A gap is a
+disagreement about one variable, not a theorem about the method's return type, and the check does not run Lean.
+
 ## Limits
 
 - This is a testing strategy, not a verified translator. A full source-to-IR metatheory proof is out of scope.

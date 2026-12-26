@@ -1019,6 +1019,7 @@ ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ./bin/tartan runtime --self-test
+ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
 ruby scripts/check_workflows.rb
@@ -1066,6 +1067,13 @@ command, and `--self-test` covers reopened definitions, formatting-only edits, b
 `ruby scripts/check_script_coverage.rb` runs each helper Ruby script's `--self-test` under the built-in `Coverage`
 module and ratchets line and branch counts against `scripts/script_coverage.json`; a new script without a self-test must
 be added to the exclusion map with a reason, and `--save` refreshes the baseline after the numbers rise.
+
+`ruby scripts/check_crystal_types.rb --fetch --check` asks the Crystal compiler for the type of every local it has a
+context for (`crystal tool context -f json`) and compares it with the type TARTAN's Crystal frontend assigned to the
+same variable. Positions where TARTAN says `top` while the compiler knows a concrete type count as frontend gaps, two
+concrete but different types count as compiler surprises, and a compiler type that narrows a TARTAN union counts as a
+limit. The corpus is `corpus/crystal` plus the pinned `shards 0.19.0` shard fetched into a cache; the baseline
+`scripts/crystal_types.json` is grow-only for matched positions and fails when a gap or surprise rises.
 
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict

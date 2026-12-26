@@ -172,6 +172,9 @@ jobs:
       - name: Run the soundness corpus
         run: ./bin/tartan corpus corpus/crystal && ./bin/tartan corpus corpus/ruby
 
+      - name: Compare Crystal compiler types with the frontend
+        run: ruby scripts/check_crystal_types.rb --fetch --check
+
       - name: Certificate round trip
         run: |
           ./bin/tartan ir samples/crystal/demo.cr > "$RUNNER_TEMP/methods.json"
