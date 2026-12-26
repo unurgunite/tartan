@@ -231,8 +231,11 @@ behavior unchanged.
 
 The converter maps primitives, unions, optionals, generics and tuples into the type language below. RBS method types
 use the same parameter kinds as the document, and `def self?.foo` emits both the singleton and instance signatures.
-Sorbet `sig` blocks provide parameter and return types, while the following `def` line provides parameter names and
-kinds; `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and `T::Boolean` are understood.
+The lowercase RBS names `string` and `int` map to `String` and `Integer`; other lowercase names (`boolish`, `path`,
+`io`, `interned`, `real`, `double`, `_ToS`) are RBS type aliases resolved outside this converter and stay nominal
+types rather than being guessed. Sorbet `sig` blocks provide parameter and return types, while the following
+`def` line provides parameter names and kinds; `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and
+`T::Boolean` are understood.
 
 Unsupported constructs are reported as `file:line: message` on stderr and the command exits `1`, while supported
 methods still produce a usable document. Overloaded methods, block and procedure types, intersections (`A & B`,
@@ -321,7 +324,8 @@ signature is never presented as an unconditional proof.
 
 Trust is explicit. An external document is `assumed` by default. Passing `--trust-gem-rbs` to `tartan verify` marks it
 `verified`, and a document whose gem, version and digest match an entry in `contracts/gem_rbs_allowlist.json` (or the
-file named by `TARTAN_GEM_RBS_ALLOWLIST`) is also `verified`. `--strict` and `--deny-assumptions` list these assumptions
+file named by `TARTAN_GEM_RBS_ALLOWLIST`) is also `verified`. A measured drift hunt over five pinned gems, with the
+reproduction recipe and the fixed and remaining converter limitations, is in [RBS-DRIFT.md](RBS-DRIFT.md). `--strict` and `--deny-assumptions` list these assumptions
 and exit 3 while any remain open.
 
 `ruby scripts/check_gem_rbs.rb --declarations PATH -- COMMAND...` runs a Ruby command under TracePoint and compares the

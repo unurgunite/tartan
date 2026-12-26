@@ -42,6 +42,52 @@ describe Tartan::Frontends::CrubyC do
     report.findings.map(&.operation).sort!.should eq(["RARRAY_LEN", "RARRAY_PTR", "RSTRING_LEN", "RSTRING_PTR"])
   end
 
+  it "keeps rb_check_type and StringValue guards and RSTRING_GETMEM accesses" do
+    report = cruby_audit("real_guards.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"unguarded_getmem", "RSTRING_PTR", "value"},
+      {"unguarded_getmem", "RSTRING_LEN", "value"},
+      {"non_string_result", "RSTRING_LEN", "length"},
+      {"wrong_string_guard", "RSTRING_LEN", "value"},
+      {"wrong_array_guard", "RARRAY_LEN", "value"},
+    ])
+    wrong = report.findings.find! { |finding| finding.function == "wrong_string_guard" }
+    wrong.message.should contain("guarded as array, not string")
+    [
+      "guarded_after_check", "guarded_after_string_value", "rb_type_equality", "ternary_guard",
+      "constant_p_guard", "factory_assignment", "factory_declaration", "statement_guard_in_switch",
+      "factory_family",
+    ].each do |name|
+      report.files.first.functions.find!(&.name.==(name)).findings.should be_empty
+    end
+  end
+
+  it "classifies Ruby C API string families and rejects other VALUE results" do
+    parser = Tartan::Frontends::CrubyC::Parser
+    %w[
+      rb_str_new rb_str_new_cstr rb_str_buf_new rb_str_dup rb_str_substr rb_str_plus
+      rb_str_times rb_str_format rb_str_to_str rb_str_to_interned_str rb_str_drop_bytes
+      rb_str_inspect rb_str_dump rb_str_succ rb_str_tmp_new rb_str_resurrect rb_str_scrub
+      rb_str_encode rb_str_export rb_str_conv_enc rb_str_ellipsize rb_str_cat rb_str_buf_cat
+      rb_str_buf_append rb_str_append rb_str_concat rb_str_replace rb_str_resize rb_str_freeze
+      rb_str_locktmp rb_str_unlocktmp rb_str_vcatf rb_usascii_str_new rb_utf8_str_new
+      rb_enc_str_new rb_enc_str_buf_cat rb_enc_uint_chr rb_external_str_new rb_locale_str_new
+      rb_filesystem_str_new rb_sprintf rb_vsprintf rb_enc_sprintf rb_enc_vsprintf rb_f_sprintf
+      rb_obj_as_string rb_any_to_s rb_id2str rb_sym2str rb_sym_to_s rb_interned_str
+      rb_enc_interned_str rb_inspect rb_ary_to_s rb_big2str rb_fix2str rb_econv_str_convert
+    ].each do |name|
+      parser.string_factory?(name).should be_true, "#{name} should be a string factory"
+    end
+    %w[
+      rb_str_equal rb_str_intern rb_str_length rb_str_split rb_str_to_inum rb_str2inum
+      rb_check_string_type rb_string_value rb_check_symbol_cstr rb_eval_string rb_exc_new_str
+      rb_reg_new_str rb_require_string rb_to_symbol rb_str_capacity rb_str_cmp rb_str_set_len
+    ].each do |name|
+      parser.string_factory?(name).should be_false, "#{name} should not be a string factory"
+    end
+  end
+
   it "reports a file with no readable function as a cutoff" do
     path = File.join(Dir.tempdir, "tartan-cruby-empty-#{Process.pid}.c")
     File.write(path, "int only_a_prototype(long value);\n")

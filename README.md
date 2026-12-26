@@ -872,23 +872,30 @@ node type, and the list is explicit in `src/tartan/frontends/ruby/subset.cr`: `m
 can produce is either translated by the adapter or listed with a reason, so a new prism release fails a test instead of
 quietly shrinking what the frontend reads, and a node that gains support has to lose its stale entry.
 
-Ranking those cutoffs over 1,497 gem `lib` directories (91,037 files) gives the work order. The frontend reached 92,949
-methods there and recorded 145,264 cutoffs; the largest groups were:
+Ranking those cutoffs over 65 pinned gem `lib` directories (4,622 files) gives the current work order. The frontend
+reached 39,909 methods there and recorded 42,478 cutoffs (121 at file level); the largest method groups were:
 
 | Cutoffs |                                                                        Construct |
 |---------|---------------------------------------------------------------------------------:|
-| 16,049  |                                    a constant path (`File::SEPARATOR`, `Gem::X`) |
-| 10,289  | a call whose return type nothing declares (`[]`, `[]=`, `attributes`, `options`) |
-| 6,463   |                                                              multiple assignment |
-| 4,315   |                                                        `super` without arguments |
-| 4,216   |                                                                     `@x \|\|= v` |
-| 3,698   |                                                                `self` as a value |
-| 3,337   |                                                                   method aliases |
-| 3,156   |                                                                 a splat argument |
-| 2,792   |                                                           `super` with arguments |
-| 2,156   |                                                                  `class << self` |
-| 2,033   |                                                           `new` with no contract |
-| 2,017   |                                                                          `yield` |
+| 34,892  | a call whose return type nothing declares (`[]` 7,200, `class` 454, `to_s` 411) |
+| 1,566   |                                                                 a splat argument |
+| 1,531   |                                                        `super` without arguments |
+| 885     |                                                                          `yield` |
+| 842     |                                                           `super` with arguments |
+| 545     |                                                                           `next` |
+| 341     |                                                an abstract method without a body |
+| 334     |                                                                   `x[i] \|\|= v` |
+| 194     |                             a multiple assignment with more than plain names |
+| 158     |                                                                          `break` |
+| 153     |                                                          an interpolated regexp |
+| 148     |                                                                class variables |
+
+The sample is pinned in `scripts/ruby_gem_corpus.txt`, the full breakdown is in `scripts/ruby_cutoffs.json`, and
+`ruby scripts/check_ruby_cutoffs.rb [--fetch] [--check] [--save]` refreshes or checks it without running Lean; the
+gem archives live in a cache outside the repository. This replaces the earlier 1,497-gem snapshot, which predated
+support for constant paths, plain multiple assignment, `@x ||= v` and `class << self`. The run recorded 10 parse
+errors: nine ERB generator templates under devise and one integer literal in Active Record that hit a serializer
+overflow, so none of them contributes a construct below.
 
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
@@ -1154,7 +1161,12 @@ of being claimed as proved.
 
 Guard tracking follows negated conditions, early-return guards and loop conditions:
 `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`, a `while` or `for` condition protects its
-body, and a `do` body is checked before its condition. The C fixtures are also checked with
+body, and a `do` body is checked before its condition. The recognized guards are `RB_TYPE_P` (including the
+`__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
+`rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
+a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
+records the type it checks, and an access is cleared only by a guard of the matching type, so
+`RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; unsupported statements such as `goto` and switches become per-function cutoffs instead
@@ -1164,8 +1176,9 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
-[AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json and msgpack
-extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
+[AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
+openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
+remaining limits.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off

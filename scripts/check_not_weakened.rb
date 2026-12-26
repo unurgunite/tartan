@@ -49,7 +49,8 @@ REQUIRED_ROOT_DOCS = [
   'CRUBY-CORPUS.md',
   'TOOLCHAIN.md',
   'TRUST.md',
-  'EXPERIMENTS.md'
+  'EXPERIMENTS.md',
+  'RBS-DRIFT.md'
 ].freeze
 
 class CheckFailed < StandardError; end
