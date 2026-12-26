@@ -80,6 +80,9 @@ fi
 if [[ -f "$root/scripts/check_crystal_types.rb" ]]; then
   require_both "Crystal type differential" "ruby scripts/check_crystal_types.rb"
 fi
+if [[ -f "$root/scripts/check_core_drift.rb" ]]; then
+  require_both "core drift" "ruby scripts/check_core_drift.rb"
+fi
 if [[ -f "$root/scripts/check_external_targets.rb" ]]; then
   require_readme "external targets" "ruby scripts/check_external_targets.rb"
 fi

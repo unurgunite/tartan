@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "gem": "rbs",
+  "version": "4.3.0",
+  "signatures_converted": 1582,
+  "diagnostics": 788,
+  "signatures_checked": 982,
+  "calls": 2047,
+  "raises": 465,
+  "mismatches": 11,
+  "documented": 0,
+  "limitations": 11,
+  "limitations_by_reason": {
+    "alias": 6,
+    "generic": 5
+  },
+  "drift": 0,
+  "drift_cases": [],
+  "excluded": {
+    "unsafe method": 137,
+    "setter or initialize": 55,
+    "no receiver family": 185,
+    "module method that mutates global state": 21,
+    "too many parameters": 1,
+    "unbuildable arguments": 4
+  }
+}

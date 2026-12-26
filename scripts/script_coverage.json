@@ -21,6 +21,16 @@
         100
       ]
     },
+    "check_core_drift.rb": {
+      "lines": [
+        131,
+        607
+      ],
+      "branches": [
+        33,
+        357
+      ]
+    },
     "check_corpus_fixtures.rb": {
       "lines": [
         93,

@@ -51,7 +51,8 @@ REQUIRED_ROOT_DOCS = [
   'TRUST.md',
   'EXPERIMENTS.md',
   'RBS-DRIFT.md',
-  'YARV.md'
+  'YARV.md',
+  'CRUBY-DRIFT.md'
 ].freeze
 
 class CheckFailed < StandardError; end
