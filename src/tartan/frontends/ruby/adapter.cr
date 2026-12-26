@@ -250,13 +250,24 @@ module Tartan
 
         private def literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?
           case node.name
-          when "IntegerNode" then Syntax::LitNode.new(node.int?("value"), span)
+          when "IntegerNode" then integer_literal(node, span)
           when "FloatNode"   then Syntax::LitNode.new(node.float?("value"), span)
           when "StringNode"  then Syntax::LitNode.new(node.string?("unescaped"), span)
           when "SymbolNode"  then symbol(node, span)
           when "TrueNode"    then Syntax::LitNode.new(true, span)
           when "FalseNode"   then Syntax::LitNode.new(false, span)
           when "NilNode"     then Syntax::LitNode.new(nil, span)
+          end
+        end
+
+        private def integer_literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+          value = node.fields["value"]?
+          case value
+          when Int32, Int64 then Syntax::LitNode.new(value.to_i64, span)
+          when BigInt
+            unsupported("an integer literal outside Int64 is not modelled", span)
+          else
+            unsupported("an integer literal without a value is not modelled", span)
           end
         end
 

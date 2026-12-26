@@ -873,18 +873,18 @@ can produce is either translated by the adapter or listed with a reason, so a ne
 quietly shrinking what the frontend reads, and a node that gains support has to lose its stale entry.
 
 Ranking those cutoffs over 65 pinned gem `lib` directories (4,622 files) gives the current work order. The frontend
-reached 39,909 methods there and recorded 42,478 cutoffs (121 at file level); the largest method groups were:
+reached 39,924 methods there and recorded 42,499 cutoffs (121 at file level); the largest method groups were:
 
 | Cutoffs |                                                                        Construct |
 |---------|---------------------------------------------------------------------------------:|
-| 34,892  | a call whose return type nothing declares (`[]` 7,200, `class` 454, `to_s` 411) |
+| 34,904  | a call whose return type nothing declares (`[]` 7,200, `class` 454, `to_s` 411) |
 | 1,566   |                                                                 a splat argument |
-| 1,531   |                                                        `super` without arguments |
+| 1,534   |                                                        `super` without arguments |
 | 885     |                                                                          `yield` |
-| 842     |                                                           `super` with arguments |
+| 844     |                                                           `super` with arguments |
 | 545     |                                                                           `next` |
 | 341     |                                                an abstract method without a body |
-| 334     |                                                                   `x[i] \|\|= v` |
+| 336     |                                                                   `x[i] \|\|= v` |
 | 194     |                             a multiple assignment with more than plain names |
 | 158     |                                                                          `break` |
 | 153     |                                                          an interpolated regexp |
@@ -893,9 +893,8 @@ reached 39,909 methods there and recorded 42,478 cutoffs (121 at file level); th
 The sample is pinned in `scripts/ruby_gem_corpus.txt`, the full breakdown is in `scripts/ruby_cutoffs.json`, and
 `ruby scripts/check_ruby_cutoffs.rb [--fetch] [--check] [--save]` refreshes or checks it without running Lean; the
 gem archives live in a cache outside the repository. This replaces the earlier 1,497-gem snapshot, which predated
-support for constant paths, plain multiple assignment, `@x ||= v` and `class << self`. The run recorded 10 parse
-errors: nine ERB generator templates under devise and one integer literal in Active Record that hit a serializer
-overflow, so none of them contributes a construct below.
+support for constant paths, plain multiple assignment, `@x ||= v` and `class << self`. The run recorded 9 parse
+errors, all ERB generator templates under devise, so none of them contributes a construct below.
 
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.

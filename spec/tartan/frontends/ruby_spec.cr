@@ -137,6 +137,24 @@ describe Tartan::Frontends::Ruby::Frontend do
     cutoff.message.should contain("internal error: unknown local variable: old")
   end
 
+  it "translates Int64 bounds and cuts off a literal outside Int64" do
+    result = translate_source(<<-RUBY)
+      def smallest
+        -9223372036854775808
+      end
+
+      def huge
+        9223372036854775808
+      end
+      RUBY
+    result.methods.map(&.name).should eq(["smallest"])
+    result.methods.first.return_type.should eq(int_type)
+    result.cutoffs.size.should eq(1)
+    result.cutoffs.first.symbol.should eq("huge")
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    result.cutoffs.first.message.should contain("integer literal outside Int64")
+  end
+
   it "records a cutoff for a construct outside the subset" do
     result = translate_source(<<-RUBY)
       def split_up
