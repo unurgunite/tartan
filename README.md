@@ -1164,7 +1164,9 @@ Guard tracking follows negated conditions, early-return guards and loop conditio
 body, and a `do` body is checked before its condition. The recognized guards are `RB_TYPE_P` (including the
 `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
 `rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
-a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. The C fixtures are also checked with
+a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
+records the type it checks, and an access is cleared only by a guard of the matching type, so
+`RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; unsupported statements such as `goto` and switches become per-function cutoffs instead

@@ -72,3 +72,29 @@ long statement_guard_in_switch(int mode, VALUE value) {
     return 0;
   }
 }
+
+long factory_family(VALUE value) {
+  VALUE copy = rb_str_dup(value);
+  VALUE out = rb_str_encode(copy, 0, 0, 0);
+  rb_str_cat(out, "x", 1);
+  return RSTRING_LEN(out);
+}
+
+long non_string_result(VALUE value) {
+  VALUE length = rb_str_length(value);
+  return RSTRING_LEN(length);
+}
+
+long wrong_string_guard(VALUE value) {
+  if (RB_TYPE_P(value, T_ARRAY)) {
+    return RSTRING_LEN(value);
+  }
+  return 0;
+}
+
+long wrong_array_guard(VALUE value) {
+  if (rb_type(value) == T_STRING) {
+    return (long)RARRAY_LEN(value);
+  }
+  return 0;
+}

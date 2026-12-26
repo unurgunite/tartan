@@ -1,11 +1,14 @@
 typedef unsigned long VALUE;
-typedef int ruby_value_type;
 
-#define T_ARRAY 1
-#define T_STRING 2
-#define T_CLASS 3
-#define T_MODULE 4
-#define T_HASH 5
+/* Enum constants, like the real ruby_value_type, so the AST names the type a
+ * guard checks instead of collapsing it to an integer literal. */
+typedef enum ruby_value_type {
+  T_ARRAY = 1,
+  T_STRING = 2,
+  T_CLASS = 3,
+  T_MODULE = 4,
+  T_HASH = 5
+} ruby_value_type;
 #define RUBY_T_ARRAY T_ARRAY
 #define RUBY_T_STRING T_STRING
 
@@ -47,6 +50,11 @@ long rb_big2long(VALUE v);
 VALUE rb_to_int(VALUE v);
 VALUE rb_str_new(const char *ptr, long len);
 VALUE rb_str_new_cstr(const char *ptr);
+VALUE rb_str_dup(VALUE str);
+VALUE rb_str_cat(VALUE str, const char *ptr, long len);
+VALUE rb_str_encode(VALUE str, VALUE to, int ecflags, VALUE ecopts);
+VALUE rb_str_length(VALUE str);
+VALUE rb_str_split(VALUE str, const char *sep);
 
 /* Mirrors the shipped Ruby 4.0 headers, where RB_TYPE_P expands through
  * __builtin_constant_p and a ternary. */
