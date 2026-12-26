@@ -67,6 +67,10 @@ fi
 if [[ -f "$root/scripts/check_rbs_corpus.rb" ]]; then
   require_both "RBS corpus" "ruby scripts/check_rbs_corpus.rb"
 fi
+# Same for the pinned CRuby instruction table and stack-effect check.
+if [[ -f "$root/scripts/yarv_insns.rb" ]]; then
+  require_both "YARV insns" "ruby scripts/yarv_insns.rb --check"
+fi
 if [[ -f "$root/scripts/check_premise_digests.rb" ]]; then
   require_both "premise digests" "ruby scripts/check_premise_digests.rb"
 fi

@@ -1,0 +1,938 @@
+{
+  "schema_version": 1,
+  "source": "insns.def",
+  "corpus": "ruby-4.0.3",
+  "instructions": [
+    {
+      "name": "adjuststack",
+      "operands": [
+        "rb_num_t n"
+      ],
+      "pops": "...",
+      "pushes": "...",
+      "sp_inc": "-(rb_snum_t)n"
+    },
+    {
+      "name": "answer",
+      "operands": [],
+      "pops": "",
+      "pushes": "VALUE ret",
+      "condition": "SUPPORT_JOKE"
+    },
+    {
+      "name": "anytostring",
+      "operands": [],
+      "pops": "VALUE val, VALUE str",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "bitblt",
+      "operands": [],
+      "pops": "",
+      "pushes": "VALUE ret",
+      "condition": "SUPPORT_JOKE"
+    },
+    {
+      "name": "branchif",
+      "operands": [
+        "OFFSET dst"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "branchnil",
+      "operands": [
+        "OFFSET dst"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "branchunless",
+      "operands": [
+        "OFFSET dst"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "checkkeyword",
+      "operands": [
+        "lindex_t kw_bits_index",
+        "lindex_t keyword_index"
+      ],
+      "pops": "",
+      "pushes": "VALUE ret"
+    },
+    {
+      "name": "checkmatch",
+      "operands": [
+        "rb_num_t flag"
+      ],
+      "pops": "VALUE target, VALUE pattern",
+      "pushes": "VALUE result"
+    },
+    {
+      "name": "checktype",
+      "operands": [
+        "rb_num_t type"
+      ],
+      "pops": "VALUE val",
+      "pushes": "VALUE ret"
+    },
+    {
+      "name": "concatarray",
+      "operands": [],
+      "pops": "VALUE ary1, VALUE ary2",
+      "pushes": "VALUE ary"
+    },
+    {
+      "name": "concatstrings",
+      "operands": [
+        "rb_num_t num"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - (rb_snum_t)num"
+    },
+    {
+      "name": "concattoarray",
+      "operands": [],
+      "pops": "VALUE ary1, VALUE ary2",
+      "pushes": "VALUE ary"
+    },
+    {
+      "name": "defineclass",
+      "operands": [
+        "ID id",
+        "ISEQ class_iseq",
+        "rb_num_t flags"
+      ],
+      "pops": "VALUE cbase, VALUE super",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "defined",
+      "operands": [
+        "rb_num_t op_type",
+        "VALUE obj",
+        "VALUE pushval"
+      ],
+      "pops": "VALUE v",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "definedivar",
+      "operands": [
+        "ID id",
+        "IVC ic",
+        "VALUE pushval"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "definemethod",
+      "operands": [
+        "ID id",
+        "ISEQ iseq"
+      ],
+      "pops": "",
+      "pushes": ""
+    },
+    {
+      "name": "definesmethod",
+      "operands": [
+        "ID id",
+        "ISEQ iseq"
+      ],
+      "pops": "VALUE obj",
+      "pushes": ""
+    },
+    {
+      "name": "dup",
+      "operands": [],
+      "pops": "VALUE val",
+      "pushes": "VALUE val1, VALUE val2"
+    },
+    {
+      "name": "duparray",
+      "operands": [
+        "VALUE ary"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "duphash",
+      "operands": [
+        "VALUE hash"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "dupn",
+      "operands": [
+        "rb_num_t n"
+      ],
+      "pops": "...",
+      "pushes": "...",
+      "sp_inc": "n"
+    },
+    {
+      "name": "expandarray",
+      "operands": [
+        "rb_num_t num",
+        "rb_num_t flag"
+      ],
+      "pops": "..., VALUE ary",
+      "pushes": "...",
+      "sp_inc": "(rb_snum_t)num - 1 + (flag & 1 ? 1 : 0)"
+    },
+    {
+      "name": "getblockparam",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getblockparamproxy",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getclassvariable",
+      "operands": [
+        "ID id",
+        "ICVARC ic"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getconstant",
+      "operands": [
+        "ID id"
+      ],
+      "pops": "VALUE klass, VALUE allow_nil",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getglobal",
+      "operands": [
+        "ID gid"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getinstancevariable",
+      "operands": [
+        "ID id",
+        "IVC ic"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getlocal",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getlocal_WC_0",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getlocal_WC_1",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "getspecial",
+      "operands": [
+        "rb_num_t key",
+        "rb_num_t type"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "intern",
+      "operands": [],
+      "pops": "VALUE str",
+      "pushes": "VALUE sym"
+    },
+    {
+      "name": "invokeblock",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "sp_inc_of_invokeblock(cd->ci)"
+    },
+    {
+      "name": "invokebuiltin",
+      "operands": [
+        "RB_BUILTIN bf"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - bf->argc"
+    },
+    {
+      "name": "invokesuper",
+      "operands": [
+        "CALL_DATA cd",
+        "ISEQ blockiseq"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "sp_inc_of_sendish(cd->ci)"
+    },
+    {
+      "name": "invokesuperforward",
+      "operands": [
+        "CALL_DATA cd",
+        "ISEQ blockiseq"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "sp_inc_of_sendish(cd->ci)"
+    },
+    {
+      "name": "jump",
+      "operands": [
+        "OFFSET dst"
+      ],
+      "pops": "",
+      "pushes": ""
+    },
+    {
+      "name": "leave",
+      "operands": [],
+      "pops": "VALUE val",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "newarray",
+      "operands": [
+        "rb_num_t num"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - (rb_snum_t)num"
+    },
+    {
+      "name": "newhash",
+      "operands": [
+        "rb_num_t num"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - (rb_snum_t)num"
+    },
+    {
+      "name": "newrange",
+      "operands": [
+        "rb_num_t flag"
+      ],
+      "pops": "VALUE low, VALUE high",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "nop",
+      "operands": [],
+      "pops": "",
+      "pushes": ""
+    },
+    {
+      "name": "objtostring",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "once",
+      "operands": [
+        "ISEQ iseq",
+        "ISE ise"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_and",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_aref",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_ary_freeze",
+      "operands": [
+        "VALUE ary",
+        "CALL_DATA cd"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_aset",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj, VALUE set",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_case_dispatch",
+      "operands": [
+        "CDHASH hash",
+        "OFFSET else_offset"
+      ],
+      "pops": "..., VALUE key",
+      "pushes": "",
+      "sp_inc": "-1"
+    },
+    {
+      "name": "opt_div",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_duparray_send",
+      "operands": [
+        "VALUE ary",
+        "ID method",
+        "rb_num_t argc"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - (rb_snum_t)argc"
+    },
+    {
+      "name": "opt_empty_p",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_eq",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_ge",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_getconstant_path",
+      "operands": [
+        "IC ic"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_gt",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_hash_freeze",
+      "operands": [
+        "VALUE hash",
+        "CALL_DATA cd"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_invokebuiltin_delegate",
+      "operands": [
+        "RB_BUILTIN bf",
+        "rb_num_t index"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_invokebuiltin_delegate_leave",
+      "operands": [
+        "RB_BUILTIN bf",
+        "rb_num_t index"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_le",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_length",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_lt",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_ltlt",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_minus",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_mod",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_mult",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_neq",
+      "operands": [
+        "CALL_DATA cd_eq",
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_new",
+      "operands": [
+        "CALL_DATA cd",
+        "OFFSET dst"
+      ],
+      "pops": "",
+      "pushes": ""
+    },
+    {
+      "name": "opt_newarray_send",
+      "operands": [
+        "rb_num_t num",
+        "rb_num_t method"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - (rb_snum_t)num"
+    },
+    {
+      "name": "opt_nil_p",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_not",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_or",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_plus",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv, VALUE obj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_regexpmatch2",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE obj2, VALUE obj1",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_reverse",
+      "operands": [
+        "rb_num_t n"
+      ],
+      "pops": "...",
+      "pushes": "...",
+      "sp_inc": "0"
+    },
+    {
+      "name": "opt_send_without_block",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "sp_inc_of_sendish(cd->ci)"
+    },
+    {
+      "name": "opt_size",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_str_freeze",
+      "operands": [
+        "VALUE str",
+        "CALL_DATA cd"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_str_uminus",
+      "operands": [
+        "VALUE str",
+        "CALL_DATA cd"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "opt_succ",
+      "operands": [
+        "CALL_DATA cd"
+      ],
+      "pops": "VALUE recv",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "pop",
+      "operands": [],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "pushtoarray",
+      "operands": [
+        "rb_num_t num"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "-(rb_snum_t)num"
+    },
+    {
+      "name": "pushtoarraykwsplat",
+      "operands": [],
+      "pops": "VALUE ary, VALUE hash",
+      "pushes": "VALUE ary"
+    },
+    {
+      "name": "putchilledstring",
+      "operands": [
+        "VALUE str"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putnil",
+      "operands": [],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putobject",
+      "operands": [
+        "VALUE val"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putobject_INT2FIX_0_",
+      "operands": [
+        "VALUE val"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putobject_INT2FIX_1_",
+      "operands": [
+        "VALUE val"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putself",
+      "operands": [],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putspecialobject",
+      "operands": [
+        "rb_num_t value_type"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "putstring",
+      "operands": [
+        "VALUE str"
+      ],
+      "pops": "",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "reput",
+      "operands": [],
+      "pops": "..., VALUE val",
+      "pushes": "VALUE val",
+      "sp_inc": "0",
+      "condition": "STACK_CACHING"
+    },
+    {
+      "name": "send",
+      "operands": [
+        "CALL_DATA cd",
+        "ISEQ blockiseq"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "sp_inc_of_sendish(cd->ci)"
+    },
+    {
+      "name": "sendforward",
+      "operands": [
+        "CALL_DATA cd",
+        "ISEQ blockiseq"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "sp_inc_of_sendish(cd->ci)"
+    },
+    {
+      "name": "setblockparam",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setclassvariable",
+      "operands": [
+        "ID id",
+        "ICVARC ic"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setconstant",
+      "operands": [
+        "ID id"
+      ],
+      "pops": "VALUE val, VALUE cbase",
+      "pushes": ""
+    },
+    {
+      "name": "setglobal",
+      "operands": [
+        "ID gid"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setinstancevariable",
+      "operands": [
+        "ID id",
+        "IVC ic"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setlocal",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setlocal_WC_0",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setlocal_WC_1",
+      "operands": [
+        "lindex_t idx",
+        "rb_num_t level"
+      ],
+      "pops": "VALUE val",
+      "pushes": ""
+    },
+    {
+      "name": "setn",
+      "operands": [
+        "rb_num_t n"
+      ],
+      "pops": "..., VALUE val",
+      "pushes": "VALUE val",
+      "sp_inc": "0"
+    },
+    {
+      "name": "setspecial",
+      "operands": [
+        "rb_num_t key"
+      ],
+      "pops": "VALUE obj",
+      "pushes": ""
+    },
+    {
+      "name": "splatarray",
+      "operands": [
+        "VALUE flag"
+      ],
+      "pops": "VALUE ary",
+      "pushes": "VALUE obj"
+    },
+    {
+      "name": "splatkw",
+      "operands": [],
+      "pops": "VALUE hash, VALUE block",
+      "pushes": "VALUE obj, VALUE block"
+    },
+    {
+      "name": "swap",
+      "operands": [],
+      "pops": "VALUE val, VALUE obj",
+      "pushes": "VALUE obj, VALUE val"
+    },
+    {
+      "name": "throw",
+      "operands": [
+        "rb_num_t throw_state"
+      ],
+      "pops": "VALUE throwobj",
+      "pushes": "VALUE val"
+    },
+    {
+      "name": "topn",
+      "operands": [
+        "rb_num_t n"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1"
+    },
+    {
+      "name": "toregexp",
+      "operands": [
+        "rb_num_t opt",
+        "rb_num_t cnt"
+      ],
+      "pops": "...",
+      "pushes": "VALUE val",
+      "sp_inc": "1 - (rb_snum_t)cnt"
+    }
+  ]
+}
