@@ -54,23 +54,39 @@ The cutoffs are mostly `cutoff.unsupported_syntax` from `switch` and `goto` stat
 
 ## v0.3.1 pilot on installed C extension gems
 
-Second pass on the gems installed with Ruby 4.0.10 (`json-3.3.2`, `msgpack-1.8.7`, `oj-3.17.8`) using the same
-`Apple clang 21.0.0` driver and the headers under `$(ruby -rrbconfig -e 'print RbConfig::CONFIG["rubyhdrdir"]')`
-and `rubyarchhdrdir`. No gem sources are committed; the cache stays outside the repository.
+First pass on `json-3.3.2`, `msgpack-1.8.7` and `oj-3.17.8`; second pass adds `openssl-4.1.0`, `nio4r-2.7.5`
+and `pg-1.7.1-arm64-darwin`, all from the gems installed with Ruby 4.0.10. Every run uses the same
+`Apple clang 21.0.0` driver with `--include` for the Ruby headers (`rubyhdrdir`, `rubyarchhdrdir`), plus the
+OpenSSL 3.5 headers for `openssl` and `libpq` for `pg`. No gem sources are committed; the cache stays outside
+the repository.
 
-| Input | Functions | Findings | Cutoffs |
-| --- | ---: | ---: | ---: |
-| `json-3.3.2` `parser.c generator.c` | 418 | 28 | 60 |
-| `msgpack-1.8.7` `ext/msgpack/*.c` | 1548 | 79 | 25 |
-| `oj-3.17.8` `ext/oj/*.c` | 45030 | 117 | 228 |
+| Input | Functions | Findings | Cutoffs | Before model changes |
+| --- | ---: | ---: | ---: | ---: |
+| `json-3.3.2` `parser.c generator.c` | 418 | 24 | 60 | 30 |
+| `msgpack-1.8.7` `ext/msgpack/*.c` | 1548 | 78 | 25 | 91 |
+| `oj-3.17.8` `ext/oj/*.c` | 45030 | 80 | 228 | 177 |
+| `openssl-4.1.0` `ext/openssl/*.c` | 14394 | 42 | 101 | 231 |
+| `nio4r-2.7.5` `ext/**/*.c` | 882 | 4 | 10 | 4 |
+| `pg-1.7.1-arm64-darwin` `ext/*.c` | 2086 | 44 | 71 | 44 |
 
-The remaining findings are constructor and converter results (`rb_str_buf_new`, `rb_str_new`,
-`oj_safe_string_convert`), `switch (rb_type(v))` dispatch, and kernel conversions (`StringValuePtr`,
-`rb_check_string_type`). No finding looked like a confirmed
-gem bug in this pass; the strongest candidate for a later check is the `oj` `custom.c`/`dump.c` wrapper
-`oj_safe_string_convert`, which calls `StringValue(rstr)` in `oj.h` and then hands `rstr` to `RSTRING_PTR`/`RSTRING_LEN`.
+The findings left after the second pass fall into four shapes, none of which looked like a confirmed gem bug:
 
-Model changes from this pilot:
+- Constructor and factory results: `rb_str_new`, `rb_str_buf_new`, `rb_str_new_cstr` and friends now clear the
+  guard, so what remains are results of local helpers and library calls (`ossl_str_new`, `ossl_to_der`,
+  `rb_protect`, `rb_convert_type`, `rb_funcall(... inspect ...)`, `rb_attr_get`). Following them needs
+  interprocedural summaries or runtime type knowledge that c-audit does not have.
+- Struct fields: `RSTRING_PTR(this->null_string)` in `pg` is reported against the struct, not a local, because
+  field accesses are not typed. The reported variable is the first name inside the access expression.
+- Guards established inside a conditional branch, such as `if (!NIL_P(str)) StringValue(str);` followed by a
+  later use after a second `if (NIL_P(str)) str = ...` factory branch. The branch-local guard does not survive
+  the join.
+- `switch (rb_type(v))` dispatch and `switch` statements themselves stay unsupported cutoffs, so guards written
+  inside a `case` are only tracked when the `case` body calls the guard directly.
+
+The strongest candidate for a later check is still the `oj` `custom.c`/`dump.c` wrapper `oj_safe_string_convert`,
+which calls `StringValue(rstr)` in `oj.h` and then hands `rstr` to `RSTRING_PTR`/`RSTRING_LEN`.
+
+Model changes from these pilots:
 
 - `rb_check_type` and `StringValue` are recognized as guards alongside `Check_Type` and `RB_TYPE_P`.
 - `rb_type(x) == T_ARRAY` (and the negated `!=` form) narrows like `RB_TYPE_P`. The type constant is a macro for
@@ -81,8 +97,21 @@ Model changes from this pilot:
   calls `rbimpl_RB_TYPE_P_fastpath`. Both that name and a `ConditionalOperator` condition are followed, which
   removes the `rb_num2char_inline` false positives (40 in `oj`, 1 each in `json` and `msgpack`).
 - `RSTRING_GETMEM(str, ptr, len)` is audited as a payload access on its first argument (it expands to
-  `RSTRING_PTR` and `RSTRING_LEN` in real CRuby headers). `spec/fixtures/cruby_c/real_guards.c` pins all of the
-  above.
+  `RSTRING_PTR` and `RSTRING_LEN` in real CRuby headers).
+- The `rb_string_value`, `rb_string_value_ptr` and `rb_string_value_cstr` calls behind the `StringValue` macros
+  are guards. Because Ruby 4.0 defines `StringValue(v)` as `rb_string_value(&(v))`, the `&` and the cast are
+  read through.
+- A variable assigned from a string factory (`rb_str_new`, `rb_str_new_cstr`, `rb_usascii_str_new`,
+  `rb_str_buf_new`, `rb_str_dup`, `rb_sprintf`, `rb_sym2str` and the rest of the `STRING_FACTORIES` list)
+  carries a string guard from the assignment to the next write. The factory macros expand to a
+  `__builtin_constant_p` ternary whose branches call `rb_str_new_static`/`rb_str_new` or
+  `rbimpl_str_new_cstr`/`rb_str_new_cstr`, so only callee names are read from the ternary and the `rbimpl_`
+  prefix is folded onto `rb_`.
+- A bare guard call statement (`Check_Type(x, T_STRING);`, `StringValue(x);`) guards the rest of the block, and
+  statements inside `case` bodies and other generic statement children now go through the same post-statement
+  guard step as top-level compound statements.
+- `spec/fixtures/cruby_c/real_guards.c` pins all of the above, including a factory assignment and a factory
+  declaration inside `switch` cases and a statement guard inside a `case`.
 
 ## ZJIT audit
 
@@ -164,7 +193,7 @@ Results: sample one parsed 5 functions and reported 0 candidates; sample two par
 
 ## Documented limits
 
-- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` guards in local control flow. It does not infer types from constructors, class-equality checks, caller dispatch, or `switch` branches, so real code produces both false negatives and false positives.
+- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` guards in local control flow, and string factory results assigned to a local (`rb_str_new`, `rb_str_new_cstr`, `rb_str_buf_new`, `rb_str_dup`, `rb_sprintf`, `rb_sym2str` and others). It does not infer types from local helper return values, struct fields, class-equality checks, caller dispatch, or `switch (rb_type(v))` branches, so real code produces both false negatives and false positives.
 - `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements are recorded as cutoffs.
 - `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.

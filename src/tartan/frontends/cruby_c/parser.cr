@@ -124,7 +124,7 @@ module Tartan
           when "CompoundStmt"                               then visit_compound(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "ForStmt", "WhileStmt", "DoStmt"             then visit_loop(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "SwitchStmt", "GotoStmt", "IndirectGotoStmt" then visit_unsupported(node, object, function, path, calls, checks, accesses, findings, cutoffs, guards)
-          else                                                   each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+          else                                                   each_child(object) { |child| visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
           end
         end
 
@@ -481,7 +481,16 @@ module Tartan
         # rest of the function.
         private def post_guard(node : JSON::Any) : {String, String, Bool}?
           object = node.as_h? || return
-          return unless object["kind"]?.try(&.as_s?) == "IfStmt"
+          case object["kind"]?.try(&.as_s?)
+          when "IfStmt"         then if_post_guard(object)
+          when "VarDecl"        then declaration_guard(object)
+          when "DeclStmt"       then decl_stmt_guard(object)
+          when "BinaryOperator" then assignment_guard(object)
+          when "CallExpr"       then call_guard(object, true)
+          end
+        end
+
+        private def if_post_guard(object : Hash(String, JSON::Any)) : {String, String, Bool}?
           children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
           guard = children[0]?.try { |child| guard_for(child) }
           return unless guard
@@ -490,6 +499,95 @@ module Tartan
           elsif children[2]?.try { |child| terminates?(child) }
             guard
           end
+        end
+
+        private def decl_stmt_guard(object : Hash(String, JSON::Any)) : {String, String, Bool}?
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            child_object = child.as_h?
+            next unless child_object && child_object["kind"]?.try(&.as_s?) == "VarDecl"
+            found = declaration_guard(child_object)
+            return found if found
+          end
+        end
+
+        private def declaration_guard(object : Hash(String, JSON::Any)) : {String, String, Bool}?
+          name = object["name"]?.try(&.as_s?)
+          return unless name
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            found = factory_guard(child, name)
+            return found if found
+          end
+        end
+
+        private def assignment_guard(object : Hash(String, JSON::Any)) : {String, String, Bool}?
+          return unless object["opcode"]?.try(&.as_s?) == "="
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          return unless children.size == 2
+          factory_guard(children[1], children[0].try { |child| referenced_name(child) })
+        end
+
+        # `str = rb_str_new(...)` and friends leave the variable holding a String.
+        # Header macros wrap the call in a constant-p ternary, so descend through
+        # wrappers and accept the guard when every branch is a factory.
+        private def factory_guard(node : JSON::Any, variable : String?) : {String, String, Bool}?
+          return unless variable
+          names = factory_names(node)
+          return if names.empty?
+          return unless names.all? { |name| STRING_FACTORIES.includes?(name) }
+          {names.first, variable, true}
+        end
+
+        private def factory_names(node : JSON::Any) : Array(String)
+          object = node.as_h? || return [] of String
+          case object["kind"]?.try(&.as_s?)
+          when "CallExpr"
+            callee = object["inner"]?.try(&.as_a?).try(&.first?)
+            callee ? factory_callee_names(callee) : [] of String
+          when "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr", "ConditionalOperator"
+            names = [] of String
+            each_child(object) { |child| names.concat(factory_names(child)) }
+            names.uniq
+          else
+            [] of String
+          end
+        end
+
+        # A header macro like rb_str_new() expands to a constant-p ternary whose
+        # branches call the real factory, so read only callee names, not arguments.
+        private def factory_callee_names(node : JSON::Any) : Array(String)
+          object = node.as_h? || return [] of String
+          case object["kind"]?.try(&.as_s?)
+          when "DeclRefExpr"
+            name = referenced_name(node)
+            return [] of String unless name
+            return [] of String if name.starts_with?("__builtin_")
+            [name.starts_with?("rbimpl_") ? "rb_#{name.lchop("rbimpl_")}" : name]
+          when "CallExpr"
+            callee = object["inner"]?.try(&.as_a?).try(&.first?)
+            callee ? factory_callee_names(callee) : [] of String
+          when "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr", "ConditionalOperator", "BinaryOperator"
+            names = [] of String
+            each_child(object) { |child| names.concat(factory_callee_names(child)) }
+            names.uniq
+          else
+            [] of String
+          end
+        end
+
+        private def referenced_names(node : JSON::Any) : Array(String)
+          names = [] of String
+          collect_referenced_names(node, names)
+          names
+        end
+
+        private def collect_referenced_names(node : JSON::Any, names : Array(String)) : Nil
+          return unless object = node.as_h?
+          if name = object["referencedDecl"]?.try(&.as_h?).try(&.["name"]?).try(&.as_s?)
+            names << name
+          end
+          each_child(object) { |child| collect_referenced_names(child, names) }
         end
 
         private def terminates?(node : JSON::Any) : Bool
@@ -506,6 +604,27 @@ module Tartan
         GUARDS = {
           "rb_type_p", "rb_check_type", "check_type", "rbimpl_RB_TYPE_P_fastpath",
           "RB_TYPE_P", "Check_Type", "StringValue",
+          # `StringValue` and friends are macros over these calls in the
+          # shipped headers, so the guard is the expansion, not the spelling.
+          "rb_string_value", "rb_string_value_ptr", "rb_string_value_cstr",
+        }
+
+        # A local assigned from one of these holds a String, so its payload is
+        # safe to read without a type guard.
+        STRING_FACTORIES = {
+          "rb_str_new", "rb_str_new_cstr", "rb_str_new_static", "rb_str_new_frozen",
+          "rb_str_new_shared", "rb_str_new_with_class", "rb_str_new2", "rb_str_new4",
+          "rb_usascii_str_new", "rb_usascii_str_new_cstr", "rb_usascii_str_new_static",
+          "rb_utf8_str_new", "rb_utf8_str_new_cstr", "rb_utf8_str_new_static",
+          "rb_enc_str_new", "rb_enc_str_new_cstr", "rb_enc_str_new_static",
+          "rb_str_buf_new", "rb_str_buf_new2", "rb_str_buf_new_cstr",
+          "rb_str_dup", "rb_str_dup_frozen", "rb_str_resurrect", "rb_str_plus",
+          "rb_str_substr", "rb_str_subseq", "rb_str_times", "rb_str_format",
+          "rb_str_to_str", "rb_str_drop_bytes", "rb_str_inspect", "rb_str_dump",
+          "rb_str_succ", "rb_str_tmp_new", "rb_obj_as_string", "rb_id2str",
+          "rb_sym2str", "rb_sprintf", "rb_vsprintf", "rb_enc_sprintf",
+          "rb_enc_vsprintf", "rb_interned_str", "rb_interned_str_cstr",
+          "rb_enc_interned_str", "rb_enc_interned_str_cstr",
         }
         ACCESSES = {
           "rarray_len"   => "RARRAY_LEN",

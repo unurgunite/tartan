@@ -49,7 +49,10 @@ describe Tartan::Frontends::CrubyC do
       {"unguarded_getmem", "RSTRING_PTR", "value"},
       {"unguarded_getmem", "RSTRING_LEN", "value"},
     ])
-    ["guarded_after_check", "guarded_after_string_value", "rb_type_equality", "ternary_guard", "constant_p_guard"].each do |name|
+    [
+      "guarded_after_check", "guarded_after_string_value", "rb_type_equality", "ternary_guard",
+      "constant_p_guard", "factory_assignment", "factory_declaration", "statement_guard_in_switch",
+    ].each do |name|
       report.files.first.functions.find!(&.name.==(name)).findings.should be_empty
     end
   end
