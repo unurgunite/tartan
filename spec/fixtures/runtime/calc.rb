@@ -34,6 +34,15 @@ class Calc
   def custom
     Set.new(["a"])
   end
+
+  def early(x)
+    return if x
+    1
+  end
+
+  def failing
+    raise "boom"
+  end
 end
 
 class Dynamic

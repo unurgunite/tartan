@@ -185,6 +185,11 @@ describe Tartan::Frontends::Crystal::Frontend do
     nil_body.return_type.should eq(Tartan::IR::Type::NilTy.new)
   end
 
+  it "keeps the nil path of a bare return in the inferred return type" do
+    method = single_method("def early(x : Int32)\n  return if x\n  1\nend")
+    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]))
+  end
+
   it "reports a parse error instead of crashing" do
     expect_raises(Tartan::Frontends::Syntax::ParseError) do
       translate_source("def f(")
