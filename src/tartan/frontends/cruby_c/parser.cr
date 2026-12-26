@@ -373,15 +373,17 @@ module Tartan
 
         # A guard is {check name, variable, holds when the condition is true}.
         # Negation flips the holds flag so `if (!RB_TYPE_P(x, T_ARRAY))` only
-        # protects the else branch, and `&&` keeps a guard that is true in both
-        # operands.
+        # protects the else branch, `&&` keeps a guard that is true in both
+        # operands, and a `?:` (RB_TYPE_P's __builtin_constant_p fastpath in
+        # real headers) keeps the guard only when both arms agree on it.
         private def guard_for(node : JSON::Any, positive : Bool = true) : {String, String, Bool}?
           object = node.as_h? || return
           case object["kind"]?.try(&.as_s?)
-          when "UnaryOperator"  then negated_guard(object, positive)
-          when "ParenExpr"      then first_guard(object, positive)
-          when "BinaryOperator" then conjunction_guard(object, positive)
-          when "CallExpr"       then call_guard(object, positive)
+          when "UnaryOperator"                 then negated_guard(object, positive)
+          when "ParenExpr", "ImplicitCastExpr" then first_guard(object, positive)
+          when "BinaryOperator"                then binary_guard(object, positive)
+          when "ConditionalOperator"           then conditional_guard(object, positive)
+          when "CallExpr"                      then call_guard(object, positive)
           end
         end
 
@@ -389,6 +391,13 @@ module Tartan
           return unless object["opcode"]?.try(&.as_s?) == "!"
           child = object["inner"]?.try(&.as_a?).try(&.first?)
           child.try { |value| guard_for(value, !positive) }
+        end
+
+        private def binary_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          opcode = object["opcode"]?.try(&.as_s?)
+          return conjunction_guard(object, positive) if opcode == "&&"
+          return equality_guard(object, positive) if opcode.in?({"==", "!="})
+          nil
         end
 
         private def first_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
@@ -405,10 +414,58 @@ module Tartan
           nil
         end
 
+        # `rb_type(x) == T_ARRAY` narrows just like RB_TYPE_P; `!=` narrows the
+        # else branch, which positive=false already encodes.
+        private def equality_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          opcode = object["opcode"]?.try(&.as_s?)
+          return unless opcode.in?({"==", "!="})
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            next unless child_object = child.as_h?
+            name, variable = call_shape(child_object) || next
+            next unless name == "rb_type" && variable
+            next unless children.any? { |other| type_constant?(other) }
+            return {"rb_type_p", variable, positive != (opcode == "!=")}
+          end
+          nil
+        end
+
+        # The callee name and the first argument's declared name, without the
+        # source span `call_for` requires: macro-expanded nodes from a header
+        # carry offsets but no line, and guard detection must still see them.
+        private def call_shape(object : Hash(String, JSON::Any)) : {String, String?}?
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          name = children.first?.try { |child| referenced_name(child) } || return
+          variable = children[1]?.try { |child| referenced_name(child) }
+          {name, variable}
+        end
+
+        # `rb_type(x) == T_ARRAY` compares against a type constant, which is a
+        # macro for an integer literal by the time Clang prints the AST.
+        private def type_constant?(node : JSON::Any) : Bool
+          object = node.as_h? || return false
+          return true if object["kind"]?.try(&.as_s?).try(&.in?({"IntegerLiteral", "CharacterLiteral"}))
+          children = object["inner"]?.try(&.as_a?)
+          return false unless children
+          # An implicit cast around a literal still names the type constant.
+          children.any? { |child| type_constant?(child) }
+        end
+
+        # RB_TYPE_P under Clang expands to a __builtin_constant_p ternary; both
+        # arms still check the type, so the guard holds either way.
+        private def conditional_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            found = guard_for(child, positive)
+            return found if found
+          end
+          nil
+        end
+
         private def call_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
-          call = call_for(object, "")
-          return unless call && guard_name?(call.name) && (variable = call.variable)
-          {call.name, variable, positive}
+          name, variable = call_shape(object) || return
+          return unless guard_name?(name) && variable
+          {name, variable, positive}
         end
 
         private def apply_guard(guards : Hash(String, String), guard : {String, String, Bool}) : Nil
@@ -444,7 +501,12 @@ module Tartan
           children.last?.try { |child| terminates?(child) } || false
         end
 
-        GUARDS   = {"rb_type_p", "rb_check_type", "check_type", "RB_TYPE_P", "Check_Type", "StringValue"}
+        # `rbimpl_RB_TYPE_P_fastpath` is the constant-folded arm of RB_TYPE_P in
+        # the shipped Ruby 4.0 headers, so the guard name has to include it.
+        GUARDS = {
+          "rb_type_p", "rb_check_type", "check_type", "rbimpl_RB_TYPE_P_fastpath",
+          "RB_TYPE_P", "Check_Type", "StringValue",
+        }
         ACCESSES = {
           "rarray_len"   => "RARRAY_LEN",
           "rb_array_len" => "RARRAY_LEN",

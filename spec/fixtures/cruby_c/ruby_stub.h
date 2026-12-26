@@ -45,3 +45,9 @@ long str_strlen(VALUE str, void *enc);
 void rb_raise(VALUE klass, const char *fmt, ...);
 long rb_big2long(VALUE v);
 VALUE rb_to_int(VALUE v);
+
+/* Mirrors the shipped Ruby 4.0 headers, where RB_TYPE_P expands through
+ * __builtin_constant_p and a ternary. */
+#define RB_TYPE_P_CONSTP(v, t)                                                                     \
+  (__builtin_constant_p(t) ? rb_type_p((VALUE)(v), (ruby_value_type)(t))                           \
+                           : rb_type_p((VALUE)(v), (ruby_value_type)(t)))

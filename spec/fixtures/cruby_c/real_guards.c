@@ -10,9 +10,26 @@ long guarded_after_string_value(VALUE value) {
   return RSTRING_LEN(value);
 }
 
-long rb_type_compare(VALUE value) {
-  if (rb_type(value) == RUBY_T_ARRAY) {
+long rb_type_equality(VALUE value) {
+  if (rb_type(value) == T_ARRAY) {
     return (long)RARRAY_LEN(value);
+  }
+  if (rb_type(value) != T_STRING) {
+    return 0;
+  }
+  return RSTRING_LEN(value);
+}
+
+long ternary_guard(VALUE value) {
+  if (1 ? RB_TYPE_P(value, T_ARRAY) : RB_TYPE_P(value, T_ARRAY)) {
+    return (long)RARRAY_LEN(value);
+  }
+  return 0;
+}
+
+long constant_p_guard(VALUE value) {
+  if (RB_TYPE_P_CONSTP(value, T_STRING)) {
+    return RSTRING_LEN(value);
   }
   return 0;
 }

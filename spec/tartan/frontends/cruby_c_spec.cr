@@ -46,12 +46,12 @@ describe Tartan::Frontends::CrubyC do
     report = cruby_audit("real_guards.c")
     findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
     findings.should eq([
-      {"rb_type_compare", "RARRAY_LEN", "value"},
       {"unguarded_getmem", "RSTRING_PTR", "value"},
       {"unguarded_getmem", "RSTRING_LEN", "value"},
     ])
-    report.files.first.functions.find!(&.name.==("guarded_after_check")).findings.should be_empty
-    report.files.first.functions.find!(&.name.==("guarded_after_string_value")).findings.should be_empty
+    ["guarded_after_check", "guarded_after_string_value", "rb_type_equality", "ternary_guard", "constant_p_guard"].each do |name|
+      report.files.first.functions.find!(&.name.==(name)).findings.should be_empty
+    end
   end
 
   it "reports a file with no readable function as a cutoff" do
