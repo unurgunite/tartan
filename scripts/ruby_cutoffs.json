@@ -1,0 +1,336 @@
+{
+  "schema_version": 1,
+  "corpus": {
+    "gems": 65,
+    "files": 4622,
+    "translated_files": 4612,
+    "parse_errors": 10,
+    "methods": 39909,
+    "cutoffs": 42478,
+    "file_cutoffs": 121
+  },
+  "reasons": {
+    "cutoff.declared_shape": 11,
+    "cutoff.dynamic_dispatch": 18822,
+    "cutoff.missing_contract": 16070,
+    "cutoff.unsupported_syntax": 7575
+  },
+  "constructs": [
+    {
+      "label": "a call whose return type nothing declares",
+      "reason": "cutoff.dynamic_dispatch,cutoff.missing_contract",
+      "count": 34892
+    },
+    {
+      "label": "a splat argument is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1566
+    },
+    {
+      "label": "`super` without arguments is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1531
+    },
+    {
+      "label": "`yield` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 885
+    },
+    {
+      "label": "`super` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 842
+    },
+    {
+      "label": "`next` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 545
+    },
+    {
+      "label": "an abstract method without a body",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 341
+    },
+    {
+      "label": "`x[i] ||= v` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 334
+    },
+    {
+      "label": "a multiple assignment with more than plain names",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 194
+    },
+    {
+      "label": "`break` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 158
+    },
+    {
+      "label": "an interpolated regexp is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 153
+    },
+    {
+      "label": "class variables are not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 148
+    },
+    {
+      "label": "regexp back-references are not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 108
+    },
+    {
+      "label": "`->` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 100
+    },
+    {
+      "label": "argument forwarding is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 76
+    },
+    {
+      "label": "`__FILE__` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 75
+    },
+    {
+      "label": "`x.foo += v` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 70
+    },
+    {
+      "label": "a constant path that is not all constants",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 49
+    },
+    {
+      "label": "`expr rescue fallback` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 46
+    },
+    {
+      "label": "`x[i] += v` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 42
+    },
+    {
+      "label": "unsupported expression: Tartan::Frontends::Syntax::DefNode",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 37
+    },
+    {
+      "label": "`x.foo ||= v` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 33
+    },
+    {
+      "label": "an internal frontend error",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 32
+    },
+    {
+      "label": "an implicit value is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 22
+    },
+    {
+      "label": "`retry` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 20
+    },
+    {
+      "label": "a command string is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 16
+    },
+    {
+      "label": "`class << object` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 15
+    },
+    {
+      "label": "`undef` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 5
+    },
+    {
+      "label": "pattern matching is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 4
+    },
+    {
+      "label": "write widens declared options from Tartan.Ty.nominal \"Hash\" [] to Tartan.Ty.nominal \"Hash\" [Tartan.Ty.symbolTy, Tartan.Ty.boolTy]",
+      "reason": "cutoff.declared_shape",
+      "count": 4
+    },
+    {
+      "label": "`for` loops are not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 3
+    },
+    {
+      "label": "write widens declared args from Tartan.Ty.nominal \"Array\" [] to Tartan.Ty.nominal \"Array\" [Tartan.Ty.nominal \"Hash\" []]",
+      "reason": "cutoff.declared_shape",
+      "count": 2
+    },
+    {
+      "label": "write widens declared options from Tartan.Ty.nominal \"Hash\" [] to Tartan.Ty.nominal \"Hash\" [Tartan.Ty.top, Tartan.Ty.boolTy]",
+      "reason": "cutoff.declared_shape",
+      "count": 2
+    },
+    {
+      "label": "`__LINE__` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1
+    },
+    {
+      "label": "`x.foo &&= v` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1
+    },
+    {
+      "label": "a rational number is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1
+    },
+    {
+      "label": "an imaginary number is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1
+    },
+    {
+      "label": "write widens declared filenames from Tartan.Ty.nominal \"Array\" [] to Tartan.Ty.nominal \"Array\" [Tartan.Ty.stringTy]",
+      "reason": "cutoff.declared_shape",
+      "count": 1
+    },
+    {
+      "label": "write widens declared find_options from Tartan.Ty.nominal \"Hash\" [] to Tartan.Ty.nominal \"Hash\" [Tartan.Ty.symbolTy, Tartan.Ty.boolTy]",
+      "reason": "cutoff.declared_shape",
+      "count": 1
+    },
+    {
+      "label": "write widens declared options from Tartan.Ty.nominal \"Hash\" [] to Tartan.Ty.nominal \"Hash\" [Tartan.Ty.symbolTy, Tartan.Ty.nominal \"UNIXServer\" []]",
+      "reason": "cutoff.declared_shape",
+      "count": 1
+    }
+  ],
+  "file_constructs": [
+    {
+      "label": "class variables are not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 94
+    },
+    {
+      "label": "`undef` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 19
+    },
+    {
+      "label": "`class << object` is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 7
+    },
+    {
+      "label": "a multiple assignment with more than plain names",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 1
+    }
+  ],
+  "callees": [
+    {
+      "name": "[]",
+      "count": 7200
+    },
+    {
+      "name": "class",
+      "count": 454
+    },
+    {
+      "name": "to_s",
+      "count": 411
+    },
+    {
+      "name": "respond_to?",
+      "count": 364
+    },
+    {
+      "name": "==",
+      "count": 354
+    },
+    {
+      "name": "options",
+      "count": 335
+    },
+    {
+      "name": "loc",
+      "count": 322
+    },
+    {
+      "name": "parent",
+      "count": 293
+    },
+    {
+      "name": "dup",
+      "count": 258
+    },
+    {
+      "name": "type",
+      "count": 258
+    },
+    {
+      "name": "cop_config",
+      "count": 242
+    },
+    {
+      "name": "processed_source",
+      "count": 220
+    },
+    {
+      "name": "name",
+      "count": 205
+    },
+    {
+      "name": "empty?",
+      "count": 190
+    },
+    {
+      "name": "state=",
+      "count": 179
+    },
+    {
+      "name": "value",
+      "count": 171
+    },
+    {
+      "name": "children",
+      "count": 165
+    },
+    {
+      "name": "is_a?",
+      "count": 152
+    },
+    {
+      "name": "style",
+      "count": 151
+    },
+    {
+      "name": "source_range",
+      "count": 141
+    }
+  ],
+  "parse_error_files": [
+    "activerecord-8.1.4.1/lib/active_record/connection_adapters/postgresql/quoting.rb",
+    "devise-5.0.4/lib/generators/active_record/templates/migration.rb",
+    "devise-5.0.4/lib/generators/active_record/templates/migration_existing.rb",
+    "devise-5.0.4/lib/generators/templates/controllers/confirmations_controller.rb",
+    "devise-5.0.4/lib/generators/templates/controllers/omniauth_callbacks_controller.rb",
+    "devise-5.0.4/lib/generators/templates/controllers/passwords_controller.rb",
+    "devise-5.0.4/lib/generators/templates/controllers/registrations_controller.rb",
+    "devise-5.0.4/lib/generators/templates/controllers/sessions_controller.rb",
+    "devise-5.0.4/lib/generators/templates/controllers/unlocks_controller.rb",
+    "devise-5.0.4/lib/generators/templates/devise.rb"
+  ]
+}

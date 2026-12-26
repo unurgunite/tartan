@@ -43,12 +43,12 @@
     },
     "check_external_targets.rb": {
       "lines": [
-        64,
-        146
+        62,
+        138
       ],
       "branches": [
         17,
-        71
+        69
       ]
     },
     "check_gem_rbs.rb": {
@@ -99,6 +99,16 @@
       "branches": [
         4,
         103
+      ]
+    },
+    "check_ruby_cutoffs.rb": {
+      "lines": [
+        109,
+        195
+      ],
+      "branches": [
+        26,
+        88
       ]
     },
     "check_script_coverage.rb": {
