@@ -60,27 +60,29 @@ and `rubyarchhdrdir`. No gem sources are committed; the cache stays outside the 
 
 | Input | Functions | Findings | Cutoffs |
 | --- | ---: | ---: | ---: |
-| `json-3.3.2` `parser.c generator.c` | 418 | 30 | 60 |
-| `msgpack-1.8.7` `ext/msgpack/*.c` | 1548 | 91 | 25 |
-| `oj-3.17.8` `ext/oj/*.c` | 45030 | 157 | 228 |
+| `json-3.3.2` `parser.c generator.c` | 418 | 28 | 60 |
+| `msgpack-1.8.7` `ext/msgpack/*.c` | 1548 | 79 | 25 |
+| `oj-3.17.8` `ext/oj/*.c` | 45030 | 117 | 228 |
 
-The CRuby header inline helper `rb_num2char_inline` (40 findings in the `oj` text dump and 1 each in `json` and
-`msgpack`) is a false positive in the same shape as `RB_TYPE_P`: the access sits after `RB_TYPE_P(x, RUBY_T_STRING)`
-through the header's own constant-folding branch, and the audit only keeps `if`/loop guards from the audited file.
-Most of the remaining findings are the same classes as before: constructor and converter results (`rb_str_buf_new`,
-`rb_str_new`, `oj_safe_string_convert`), `switch (rb_type(v))` dispatch, and kernel conversions
-(`StringValue`, `StringValuePtr`, `rb_check_type`). No finding looked like a confirmed
+The remaining findings are constructor and converter results (`rb_str_buf_new`, `rb_str_new`,
+`oj_safe_string_convert`), `switch (rb_type(v))` dispatch, and kernel conversions (`StringValuePtr`,
+`rb_check_string_type`). No finding looked like a confirmed
 gem bug in this pass; the strongest candidate for a later check is the `oj` `custom.c`/`dump.c` wrapper
 `oj_safe_string_convert`, which calls `StringValue(rstr)` in `oj.h` and then hands `rstr` to `RSTRING_PTR`/`RSTRING_LEN`.
 
 Model changes from this pilot:
 
-- `rb_check_type` and `StringValue` are now recognized as guards alongside `Check_Type` and `RB_TYPE_P`.
+- `rb_check_type` and `StringValue` are recognized as guards alongside `Check_Type` and `RB_TYPE_P`.
+- `rb_type(x) == T_ARRAY` (and the negated `!=` form) narrows like `RB_TYPE_P`. The type constant is a macro for
+  an integer literal by the time Clang prints the AST, so the comparison is matched on the literal rather than on
+  a name; guard matching also works without a source span, because macro expansions from a header carry offsets
+  but no line.
+- `RB_TYPE_P` in the shipped Ruby 4.0 headers expands to a `__builtin_constant_p` ternary whose constant arm
+  calls `rbimpl_RB_TYPE_P_fastpath`. Both that name and a `ConditionalOperator` condition are followed, which
+  removes the `rb_num2char_inline` false positives (40 in `oj`, 1 each in `json` and `msgpack`).
 - `RSTRING_GETMEM(str, ptr, len)` is audited as a payload access on its first argument (it expands to
-  `RSTRING_PTR` and `RSTRING_LEN` in real CRuby headers); `spec/fixtures/cruby_c/real_guards.c` pins both.
-- The `RB_TYPE_P` macro expansion in real headers is a comma expression over `RSTRING_PTR`/`RSTRING_LEN`, which the
-  AST walker still visits as ordinary calls; findings inside `rb_num2char_inline` stay visible rather than being
-  filtered, so a reviewer can classify them.
+  `RSTRING_PTR` and `RSTRING_LEN` in real CRuby headers). `spec/fixtures/cruby_c/real_guards.c` pins all of the
+  above.
 
 ## ZJIT audit
 
@@ -162,7 +164,7 @@ Results: sample one parsed 5 functions and reported 0 candidates; sample two par
 
 ## Documented limits
 
-- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type` and `StringValue` guards in local control flow. It does not infer types from constructors, class-equality checks, caller dispatch, or `switch` branches, so real code produces both false negatives and false positives. The `RB_TYPE_P` constant-folding branch in Ruby 4.0 headers means `rb_num2char_inline` is reported as unguarded.
-- `c-audit` follows functions defined in the audited translation unit; header inline helpers can be reported with their header span, and unsupported statements are recorded as cutoffs.
+- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` guards in local control flow. It does not infer types from constructors, class-equality checks, caller dispatch, or `switch` branches, so real code produces both false negatives and false positives.
+- `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements are recorded as cutoffs.
 - `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.
