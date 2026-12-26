@@ -41,6 +41,16 @@
         143
       ]
     },
+    "check_cve_audit.rb": {
+      "lines": [
+        73,
+        146
+      ],
+      "branches": [
+        22,
+        70
+      ]
+    },
     "check_external_targets.rb": {
       "lines": [
         62,

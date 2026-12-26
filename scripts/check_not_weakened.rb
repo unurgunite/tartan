@@ -50,7 +50,8 @@ REQUIRED_ROOT_DOCS = [
   'TOOLCHAIN.md',
   'TRUST.md',
   'EXPERIMENTS.md',
-  'RBS-DRIFT.md'
+  'RBS-DRIFT.md',
+  'CVE-AUDIT.md'
 ].freeze
 
 class CheckFailed < StandardError; end

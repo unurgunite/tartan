@@ -62,6 +62,9 @@ jobs:
         with:
           ruby-version: '4.0'
 
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
       - name: Cache the CRuby corpus
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -93,3 +96,23 @@ jobs:
         with:
           name: external-targets
           path: external-targets.json
+
+      - name: Run the CVE audit self-test
+        run: ruby scripts/check_cve_audit.rb --self-test
+
+      - name: Measure pinned CVE gem releases
+        id: cve
+        run: |
+          set +e
+          ruby scripts/check_cve_audit.rb --fetch --check --json > cve-audit.json
+          code=$?
+          cat cve-audit.json
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Upload the CVE audit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cve-audit
+          path: cve-audit.json

@@ -76,6 +76,9 @@ fi
 if [[ -f "$root/scripts/check_external_targets.rb" ]]; then
   require_readme "external targets" "ruby scripts/check_external_targets.rb"
 fi
+if [[ -f "$root/scripts/check_cve_audit.rb" ]]; then
+  require_readme "CVE audit" "ruby scripts/check_cve_audit.rb"
+fi
 require_both "runtime observer" "./bin/tartan runtime --self-test"
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
