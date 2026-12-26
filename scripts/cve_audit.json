@@ -1,0 +1,285 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "oj-3.16.9": {
+      "gem": "oj",
+      "version": "3.16.9",
+      "patched_version": "3.17.3",
+      "functions": 3690,
+      "findings": 80,
+      "cutoffs": 215,
+      "patched_findings": 81,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 11,
+      "cves": [
+        {
+          "cve": "CVE-2026-54500",
+          "class": "uninitialized stack read",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54900",
+          "class": "negative-size memcpy",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54592",
+          "class": "stack buffer overflow",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54896",
+          "class": "heap buffer overflow",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54502",
+          "class": "stack buffer overflow",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54903",
+          "class": "integer overflow",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54898",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54899",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54901",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54902",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        },
+        {
+          "cve": "CVE-2026-54897",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "json-2.19.8": {
+      "gem": "json",
+      "version": "2.19.8",
+      "patched_version": "2.19.9",
+      "functions": 356,
+      "findings": 14,
+      "cutoffs": 28,
+      "patched_findings": 14,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2026-54696",
+          "class": "heap buffer overflow",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "json-2.19.2": {
+      "gem": "json",
+      "version": "2.19.2",
+      "patched_version": "2.19.3",
+      "functions": 353,
+      "findings": 12,
+      "cutoffs": 28,
+      "patched_findings": 12,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2026-141523",
+          "class": "out-of-bounds write",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "msgpack-1.8.0": {
+      "gem": "msgpack",
+      "version": "1.8.0",
+      "patched_version": "1.8.2",
+      "functions": 1544,
+      "findings": 67,
+      "cutoffs": 26,
+      "patched_findings": 67,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2026-54522",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "zlib-3.2.2": {
+      "gem": "zlib",
+      "version": "3.2.2",
+      "patched_version": "3.2.3",
+      "functions": 260,
+      "findings": 122,
+      "cutoffs": 4,
+      "patched_findings": 121,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2026-27820",
+          "class": "buffer overflow",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "ox-2.8.1": {
+      "gem": "ox",
+      "version": "2.8.1",
+      "patched_version": "2.8.2",
+      "functions": 974,
+      "findings": 11,
+      "cutoffs": 82,
+      "patched_findings": 11,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2017-16229",
+          "class": "stack buffer over-read",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "redcarpet-3.3.1": {
+      "gem": "redcarpet",
+      "version": "3.3.1",
+      "patched_version": "3.3.2",
+      "functions": 347,
+      "findings": 0,
+      "cutoffs": 19,
+      "patched_findings": 0,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2015-5147",
+          "class": "stack overflow",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "yajl-ruby-1.4.1": {
+      "gem": "yajl-ruby",
+      "version": "1.4.1",
+      "patched_version": "1.4.2",
+      "functions": 200,
+      "findings": 25,
+      "cutoffs": 80,
+      "patched_findings": 25,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2022-24795",
+          "class": "integer overflow",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "cgi-0.3.0": {
+      "gem": "cgi",
+      "version": "0.3.0",
+      "patched_version": "0.3.1",
+      "functions": 83,
+      "findings": 12,
+      "cutoffs": 3,
+      "patched_findings": 12,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2021-41816",
+          "class": "buffer overrun",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "graphql-c_parser-1.1.3": {
+      "gem": "graphql-c_parser",
+      "version": "1.1.3",
+      "patched_version": "1.1.4",
+      "functions": 194,
+      "findings": 0,
+      "cutoffs": 38,
+      "patched_findings": 0,
+      "fixed_findings": 0,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "GHSA-52mm-32rv-3rpg",
+          "class": "use-after-free",
+          "detected": false,
+          "site": null
+        }
+      ]
+    },
+    "ccsv-1.1.0": {
+      "gem": "ccsv",
+      "version": "1.1.0",
+      "patched_version": null,
+      "functions": 39,
+      "findings": 0,
+      "cutoffs": 1,
+      "patched_findings": null,
+      "fixed_findings": null,
+      "detected": 0,
+      "cve_total": 1,
+      "cves": [
+        {
+          "cve": "CVE-2017-15364",
+          "class": "double free",
+          "detected": false,
+          "site": null
+        }
+      ]
+    }
+  }
+}

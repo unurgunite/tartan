@@ -1078,6 +1078,11 @@ elapsed time per target and keeping agreement/conversion/proven floors and disag
 separate; elapsed time is reported for information and never ratcheted. The scheduled and manually dispatched External
 targets workflow uploads its JSON report as an artifact.
 
+`ruby scripts/check_cve_audit.rb --fetch --check` runs the audit over old gem releases with published CVEs, comparing
+each vulnerable release with the one that fixed the CVE; a CVE counts as detected only when a finding at the fix
+function is present in the vulnerable release and gone from the fixed one. None of the 21 entries in 11 releases was
+flagged; [CVE-AUDIT.md](CVE-AUDIT.md) explains which bug classes the audit does not model yet.
+
 The commands below are checked by `scripts/check_docs.sh`, which also verifies that `COVERAGE.md` has a table row
 for every cutoff reason; CI runs it after the binary is built, so documentation cannot rot silently.
 
@@ -1178,7 +1183,11 @@ types onto the wrong arguments. The access table recognizes both the lowercase s
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
 openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
-remaining limits.
+remaining limits. [CVE-AUDIT.md](CVE-AUDIT.md) tests the audit against old gem releases with published CVEs:
+`ruby scripts/check_cve_audit.rb --fetch --check` compares each vulnerable release with the release that fixed the CVE
+and keeps a detection only when a finding on the fix function is present in the vulnerable one and gone from the fixed
+one. None of the 21 CVE entries in 11 releases was flagged, and the page explains which bug classes the audit does
+not model yet.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
