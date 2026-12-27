@@ -6,10 +6,13 @@
 #
 # The stack effect of every instruction is CRuby's own contract: the
 # `(operands) (pops) (rets)` header plus the `// attr rb_snum_t sp_inc = ...`
-# pragma in insns.def. This script parses that file into a table, prints it as
-# JSON or text, and applies the pops/pushes to a bytecode dump to check that
-# the stack depth never goes below zero and matches the entry depth at every
-# `leave`. Unknown instructions are counted, never silently dropped.
+# pragma in insns.def. Headers using `...` in pops or pushes are variadic and
+# follow the declared `sp_inc` (send-like opcodes compute it from the calldata
+# `argc` and the `BLOCKARG`/`FORWARDING` flags). This script parses that file
+# into a table, prints it as JSON or text, and applies the pops/pushes to a
+# bytecode dump to check that the stack depth never goes below zero and
+# matches the entry depth at every `leave`. Unknown instructions are counted,
+# never silently dropped.
 #
 # Exit codes: 0 every dump balances, 1 a stack candidate was found or the table
 # differs from the baseline, 2 setup or option error.
@@ -68,7 +71,7 @@ class YarvInstruction
 
   # Header pops/pushes are literal counts unless the header uses `...`.
   def variadic?
-    @pops == '...' || @pushes == '...'
+    @pops.include?('...') || @pushes.include?('...')
   end
 
   def to_h
@@ -246,6 +249,7 @@ class StackCheck
     entries.each do |entry|
       if entry[:opcode] == 'leave'
         report_leave(file, iseq, entry, depth)
+        break
       else
         depth = apply(file, iseq, format_offset(entry[:offset]), entry[:opcode], entry[:operands], entry[:line], depth)
         break unless depth
@@ -330,6 +334,9 @@ class StackCheck
   end
 
   # Difference between the stack depth after and before the instruction.
+  # Fixed-arity instructions use `pushes - pops`. Variadic ones use their
+  # declared `sp_inc`: send-like opcodes are computed from the calldata, the
+  # rest from the operand numbers and the small arithmetic grammar.
   def delta_for(opcode, operands)
     instruction = @table[opcode]
     unless instruction
@@ -435,17 +442,21 @@ class StackCheck
   # send-ish instructions pop the block argument (if any), `argc` positional
   # arguments and the receiver, then push the return value. When an inline
   # block follows, its body is a separate iseq whose frame starts at zero.
+  # The flags are scanned over the whole operand text: a keyword argument list
+  # prints as `kw:[#<Symbol:0x...>]`, whose own `>` would cut a `<calldata!...>`
+  # match short.
   def variadic_delta(opcode, operands)
     argc = operands[/\bargc:(\d+)/, 1].to_i
-    flags = operands[/<calldata!([^>]*)>/, 1].to_s
-    block = flags.include?('BLOCKARG') ? 1 : 0
+    block = operands.include?('BLOCKARG') || operands.include?('FORWARDING') ? 1 : 0
     return 1 - argc - block if opcode == 'invokeblock'
 
     1 - argc - 1 - block
   end
 
   def sendish?(opcode)
-    %w[send opt_send_without_block invokesuper invokeblock opt_duparray_send sendforward].include?(opcode)
+    %w[
+      send opt_send_without_block invokesuper invokesuperforward invokeblock opt_duparray_send sendforward
+    ].include?(opcode)
   end
 end
 
@@ -674,7 +685,7 @@ module YarvInsnsCLI
     problems.each { |problem| warn "yarv_insns self-test: #{problem}" }
     return 1 unless problems.empty?
 
-    puts 'yarv_insns self-test: table count, substituted push and extra pop caught'
+    puts 'yarv_insns self-test: table count, substituted push, extra pop and stack edge cases caught'
     0
   end
 
@@ -687,6 +698,9 @@ module YarvInsnsCLI
     expanded = YarvInsns.expand_unified(table.dup)
     problems.concat(substituted_push_problems(expanded))
     problems.concat(extra_pop_problems(expanded))
+    problems.concat(keyword_blockarg_problems(expanded))
+    problems.concat(dead_after_leave_problems(expanded))
+    problems.concat(variadic_prefix_problems(expanded))
     problems
   end
 
@@ -707,6 +721,33 @@ module YarvInsnsCLI
     dump = "== disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>\n0000 putobject 1\n0002 pop\n0003 pop\n0004 leave\n"
     check = StackCheck.new(table).check_dump('t.rb', dump)
     check.candidates.size == 1 ? [] : ['extra pop was not caught with one candidate']
+  end
+
+  # A keyword call prints its keyword list as `kw:[#<Symbol:0x...>]`; the `>`
+  # inside must not hide the `BLOCKARG` flag that follows it.
+  def keyword_blockarg_problems(table)
+    dump = "== disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>\n0000 putself\n0001 putobject 1\n" \
+           "0003 getblockparamproxy b@0, 0\n0006 send <calldata!mid:g, argc:1, " \
+           "kw:[#<Symbol:0x1>], ARGS_BLOCKARG|KWARG>, nil\n0009 leave\n"
+    check = StackCheck.new(table).check_dump('t.rb', dump)
+    check.candidates.empty? ? [] : ['keyword block argument was not subtracted']
+  end
+
+  # The compiler leaves a `putnil; leave` after an explicit `return`; a
+  # straight-line walk must stop at the first `leave`.
+  def dead_after_leave_problems(table)
+    dump = "== disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>\n0000 putobject 1\n0002 leave\n0003 putnil\n0004 leave\n"
+    check = StackCheck.new(table).check_dump('t.rb', dump)
+    check.candidates.empty? ? [] : ['dead code after leave was reported']
+  end
+
+  # `opt_case_dispatch` pops `..., VALUE key` and pushes nothing: its header
+  # alone gives -2, while the declared `sp_inc` is -1.
+  def variadic_prefix_problems(table)
+    dump = "== disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>\n0000 putobject 1\n0002 dup\n" \
+           "0003 opt_case_dispatch <cdhash>, 7\n0006 leave\n"
+    check = StackCheck.new(table).check_dump('t.rb', dump)
+    check.candidates.empty? ? [] : ['variadic prefix instruction was miscounted']
   end
 end
 
