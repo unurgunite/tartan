@@ -41,6 +41,16 @@
         143
       ]
     },
+    "check_crystal_types.rb": {
+      "lines": [
+        137,
+        407
+      ],
+      "branches": [
+        62,
+        255
+      ]
+    },
     "check_external_targets.rb": {
       "lines": [
         62,
