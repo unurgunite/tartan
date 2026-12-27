@@ -1018,6 +1018,7 @@ ruby scripts/yarv_insns.rb --check
 ruby scripts/yarv_insns.rb
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
+ruby scripts/check_core_drift.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
@@ -1035,7 +1036,9 @@ The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the bu
 `ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
 the built binary, `ruby`, `crystal` and Lean. `ruby scripts/check_rbs_corpus.rb --fetch --check` converts pinned gem
 signature files into declarations documents and fails when conversion drops or a diagnostic appears; `--write-baseline`
-refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_core_drift.rb --check` drives the 1,582 converted rbs 4.3.0
+core signatures against real CRuby, classifies mismatches as documented overrides, converter limitations or drift, and
+keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
