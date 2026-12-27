@@ -406,6 +406,11 @@ jobs:
       - name: Compare proven types with CRuby
         run: ruby scripts/check_cruby_corpus.rb --fetch --check
 
+      - name: Check the YARV instruction table and stack effects
+        run: |
+          ruby scripts/yarv_insns.rb --check
+          ruby scripts/yarv_insns.rb
+
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test
 

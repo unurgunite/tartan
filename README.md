@@ -1015,6 +1015,8 @@ ruby scripts/check_self_coverage.rb
 ruby scripts/check_premise_digests.rb --check
 ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
+ruby scripts/yarv_insns.rb --check
+ruby scripts/yarv_insns.rb
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
@@ -1071,6 +1073,11 @@ be added to the exclusion map with a reason, and `--save` refreshes the baseline
 pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict
 file pins which methods must stay proven while a known-holes file may only shrink; [CRUBY-CORPUS.md](CRUBY-CORPUS.md)
 records the categories, the registries and what the check cannot see.
+
+`ruby scripts/yarv_insns.rb --check` compares the YARV instruction table parsed from CRuby's `insns.def` with
+`scripts/yarv_insns.json`, and `ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
+`samples/ruby` to check stack depth at every `leave`; `--table` (with `--json`), `--dump`, `--save` and
+`--self-test` print and refresh the table. [YARV.md](YARV.md) records the pinned source, exit codes and the limits.
 
 `ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
 (gem 0.3.3, installed with `gem install` on demand) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
