@@ -3,23 +3,23 @@
   "corpus": {
     "gems": 65,
     "files": 4622,
-    "translated_files": 4612,
-    "parse_errors": 10,
-    "methods": 39909,
-    "cutoffs": 42478,
+    "translated_files": 4613,
+    "parse_errors": 9,
+    "methods": 39924,
+    "cutoffs": 42499,
     "file_cutoffs": 121
   },
   "reasons": {
     "cutoff.declared_shape": 11,
-    "cutoff.dynamic_dispatch": 18822,
-    "cutoff.missing_contract": 16070,
-    "cutoff.unsupported_syntax": 7575
+    "cutoff.dynamic_dispatch": 18828,
+    "cutoff.missing_contract": 16076,
+    "cutoff.unsupported_syntax": 7584
   },
   "constructs": [
     {
       "label": "a call whose return type nothing declares",
       "reason": "cutoff.dynamic_dispatch,cutoff.missing_contract",
-      "count": 34892
+      "count": 34904
     },
     {
       "label": "a splat argument is not modelled",
@@ -29,7 +29,7 @@
     {
       "label": "`super` without arguments is not modelled",
       "reason": "cutoff.unsupported_syntax",
-      "count": 1531
+      "count": 1534
     },
     {
       "label": "`yield` is not modelled",
@@ -39,7 +39,7 @@
     {
       "label": "`super` is not modelled",
       "reason": "cutoff.unsupported_syntax",
-      "count": 842
+      "count": 844
     },
     {
       "label": "`next` is not modelled",
@@ -54,7 +54,7 @@
     {
       "label": "`x[i] ||= v` is not modelled",
       "reason": "cutoff.unsupported_syntax",
-      "count": 334
+      "count": 336
     },
     {
       "label": "a multiple assignment with more than plain names",
@@ -172,6 +172,11 @@
       "count": 3
     },
     {
+      "label": "an integer literal outside Int64 is not modelled",
+      "reason": "cutoff.unsupported_syntax",
+      "count": 2
+    },
+    {
       "label": "write widens declared args from Tartan.Ty.nominal \"Array\" [] to Tartan.Ty.nominal \"Array\" [Tartan.Ty.nominal \"Hash\" []]",
       "reason": "cutoff.declared_shape",
       "count": 2
@@ -254,7 +259,7 @@
     },
     {
       "name": "respond_to?",
-      "count": 364
+      "count": 365
     },
     {
       "name": "==",
@@ -322,7 +327,6 @@
     }
   ],
   "parse_error_files": [
-    "activerecord-8.1.4.1/lib/active_record/connection_adapters/postgresql/quoting.rb",
     "devise-5.0.4/lib/generators/active_record/templates/migration.rb",
     "devise-5.0.4/lib/generators/active_record/templates/migration_existing.rb",
     "devise-5.0.4/lib/generators/templates/controllers/confirmations_controller.rb",

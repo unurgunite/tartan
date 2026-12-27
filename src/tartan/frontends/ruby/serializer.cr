@@ -1,3 +1,4 @@
+require "big"
 require "./prism"
 require "./node_table"
 
@@ -64,6 +65,12 @@ module Tartan::Frontends::Ruby
         end
       end
 
+      # An integer field that does not fit Int64, kept as a big integer so
+      # the decoder does not overflow on literals like Int64::MIN or 2**63.
+      def big_int?(name : String) : BigInt?
+        @fields[name]?.as?(BigInt)
+      end
+
       def float?(name : String) : Float64?
         @fields[name]?.as?(Float64)
       end
@@ -83,7 +90,7 @@ module Tartan::Frontends::Ruby
       end
     end
 
-    alias Present = Bool | Int32 | Int64 | Float64 | String | Location | Node | Array(Node?) | Array(String)
+    alias Present = Bool | Int32 | Int64 | BigInt | Float64 | String | Location | Node | Array(Node?) | Array(String)
     alias Value = Present?
 
     # Header fields TARTAN cares about. The rest is validated and skipped.
@@ -325,6 +332,22 @@ module Tartan::Frontends::Ruby
       end
     end
 
+    # A varuint whose value can use all 32 bits (an Integer's words).
+    private def read_varuint32 : UInt32
+      value = read_byte
+      return value.to_u32 if value < 128
+
+      value -= 128
+      shift = 0
+      loop do
+        byte = read_byte
+        return value.to_u32 + (byte.to_u32 << (shift + 7)) if byte < 128
+
+        shift += 7
+        value += (byte - 128) << shift
+      end
+    end
+
     private def read_varsint : Int32
       value = read_varuint
       (value >> 1) ^ -(value & 1)
@@ -338,14 +361,20 @@ module Tartan::Frontends::Ruby
       take(8).to_unsafe.as(Float64*).value
     end
 
-    private def read_integer : Int64
+    # Prism stores an Integer as a sign byte and 32-bit words. Decoding in
+    # Int64 overflows on Int64::MIN and larger literals, so out-of-range
+    # values are kept as BigInt for the adapter to report as unsupported.
+    private def read_integer : Int64 | BigInt
       negative = read_byte != 0
       words = read_varuint
-      value = 0_i64
+      value = BigInt.new(0)
       words.times do |index|
-        value |= read_varuint.to_i64 << (index * 32)
+        value += BigInt.new(read_varuint32) << (index * 32)
       end
-      negative ? -value : value
+      value = -value if negative
+      return value.to_i64 if value >= Int64::MIN && value <= Int64::MAX
+
+      value
     end
 
     private def read_string : String
