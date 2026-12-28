@@ -38,6 +38,7 @@ See GitHub Releases for the current scope and release notes.
 * [Development](#development)
 * [CI and releases](#ci-and-releases)
 * [ZJIT HIR audit](#zjit-hir-audit)
+* [YARV bytecode audit](#yarv-bytecode-audit)
 * [YJIT abstract types](#yjit-abstract-types)
 * [CRuby C audit](#cruby-c-audit)
 * [Static tooling](#static-tooling)
@@ -537,6 +538,19 @@ Reads a ZJIT `--zjit-dump-hir` text dump and reports declared-type mismatches as
 Exit `0` means no candidates, `1` means a candidate was found, and `2` is a parse or option error. See
 [ZJIT HIR audit](#zjit-hir-audit).
 
+### yarv-audit
+
+```shell
+tartan yarv-audit --declarations spec/fixtures/yarv/declarations.json spec/fixtures/yarv/correct.rb
+tartan yarv-audit --declarations decls.json --format json corpus/ruby
+```
+
+Reads YARV bytecode through `scripts/yarv_dump.rb`, translates the supported subset into IR and checks each call site
+against declarations. A call whose arguments contradict a declaration is refuted with a witness, and an
+`ARGS_SIMPLE` call whose receiver is a user class or whose argument is a Float is reported as a candidate. Exit `0`
+means no refuted call and no candidate, `1` a refuted call or a candidate, and `2` a parse, option or tool error. See
+[YARV bytecode audit](#yarv-bytecode-audit).
+
 ### cache
 
 ```shell
@@ -1019,6 +1033,8 @@ ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/yarv_insns.rb --check
 ruby scripts/yarv_insns.rb
+ruby scripts/yarv_dump.rb --self-test
+./bin/tartan yarv-audit samples/ruby
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
@@ -1092,6 +1108,13 @@ records the categories, the registries and what the check cannot see.
 `samples/ruby` to check stack depth at every `leave`; `--table` (with `--json`), `--dump`, `--save` and
 `--self-test` print and refresh the table. [YARV.md](YARV.md) records the pinned source, exit codes and the limits.
 
+`ruby scripts/yarv_dump.rb --cross-check FILE.rb` writes the flattened YARV dump and compares every iseq's opcode
+list with `ruby --dump=insns`; `./bin/tartan yarv-audit --declarations decls.json corpus/ruby` translates the
+straight-line subset into IR and checks each call site, reporting refuted arguments with a witness and `ARGS_SIMPLE`
+assumptions as candidates. A wrong calldata arity is refuted rather than cut off, while loops, rescue/ensure tables,
+blocks and splat calls are per-method cutoffs. [YARV.md](YARV.md) has the modelled subset, the limits and the exit
+codes.
+
 `ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
 (gem 0.3.3, installed with `gem install` on demand) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
 elapsed time per target and keeping agreement/conversion/proven floors and disagreement/unsupported/cutoff ceilings
@@ -1150,6 +1173,29 @@ ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
 ./bin/tartan zjit-audit dump.hir
 ./bin/tartan zjit-audit --format json dump.hir
 ```
+
+## YARV bytecode audit
+
+`tartan yarv-audit` reads the JSON written by `scripts/yarv_dump.rb` (a flattened
+`RubyVM::InstructionSequence#to_a` tree) and translates the straight-line subset into IR: locals, literals,
+assignments, calls with their calldata `mid`/`argc`, simple if/else diamonds as `IR::Branch`, and `leave` as
+`IR::Return`. Every method is checked with `IR::Validator`, and each call site is checked against a declarations
+document with the same proven/refuted/cutoff comparison as `tartan callers`, including a witness for a refutation.
+A call whose calldata arity disagrees with the declaration is refuted rather than cut off. When CRuby's `opt_*`
+instruction carries `ARGS_SIMPLE`, a receiver declared as a user class (for example `Money#+`) or an Integer receiver
+with a Float argument is reported as an `args_simple` candidate with a repro command.
+
+```shell
+ruby scripts/yarv_dump.rb --cross-check my_script.rb > dump.json
+./bin/tartan yarv-audit --declarations decls.json my_script.rb
+./bin/tartan yarv-audit --declarations decls.json --dump dump.json
+./bin/tartan yarv-audit --declarations decls.json --format json corpus/ruby
+```
+
+`scripts/yarv_dump.rb --cross-check` compares every iseq's opcode list with `ruby --dump=insns` and exits 1 on a
+mismatch. Loops, rescue/ensure tables, blocks, yield, splat calls and `opt_*` instructions outside the documented
+call list are cut off per method instead of guessed. The limits, exit codes and per-field JSON shape live in
+[YARV.md](YARV.md).
 
 ## YJIT abstract types
 
