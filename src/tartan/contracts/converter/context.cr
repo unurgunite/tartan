@@ -14,8 +14,9 @@ module Tartan
         getter path : String
         getter signatures : Array(Declarations::Signature)
         getter diagnostics : Array(Diagnostic)
+        getter symbols : RbsSymbols
 
-        def initialize(@path : String)
+        def initialize(@path : String, @symbols : RbsSymbols = RbsSymbols.new)
           @signatures = [] of Declarations::Signature
           @diagnostics = [] of Diagnostic
           @by_symbol = {} of String => Declarations::Signature

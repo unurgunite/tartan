@@ -73,12 +73,12 @@
     },
     "check_gem_rbs.rb": {
       "lines": [
-        104,
-        258
+        106,
+        275
       ],
       "branches": [
         21,
-        135
+        147
       ]
     },
     "check_not_weakened.rb": {
