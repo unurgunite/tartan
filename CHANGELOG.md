@@ -8,6 +8,37 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.3.1] — 2026-12-28
+
+This release opens the Ruby side to real CRuby behaviour and the Crystal side to the compiler: it ranks the Ruby frontend cutoffs on a pinned gem sample, drives core RBS signatures and Crystal inference against the real runtime and compiler, reads CRuby's YARV instruction table into a stack-effect check, and tightens the C extension audit.
+
+### Added
+
+- `scripts/check_ruby_cutoffs.rb` measures the Ruby frontend over 65 pinned gem `lib` directories (4,622 files, 39,924 methods, 42,499 cutoffs with 121 at file level), writes the construct ranking to `scripts/ruby_cutoffs.json`, pins the sample in `scripts/ruby_gem_corpus.txt`, and runs with `--fetch`, `--check`, `--save`, `--json` and `--self-test` without Lean; `scripts/measure_ruby_cutoffs.cr` produces the report. The README ranking now shows the current top constructs (undeclared call returns 34,904, splat 1,566, bare `super` 1,534, `yield` 885) instead of the pre-v0.1.9 snapshot.
+- `scripts/check_core_drift.rb` drives the 1,582 converted rbs 4.3.0 core signatures against real CRuby, observes their argument and return classes, and classifies every mismatch as a documented override, a converter limitation or new drift; `scripts/core_drift.json` records 11 documented limitations and 0 drift, and [CRUBY-DRIFT.md](CRUBY-DRIFT.md) reports the covered and unchecked signatures with their reasons.
+- `scripts/check_crystal_types.rb` compares `crystal tool context -f json` types with the TARTAN Crystal frontend for `corpus/crystal` and a pinned shards 0.19.0 checkout, classifies positions as matched, frontend gap, compiler surprise or limit, and ratchets `scripts/crystal_types.json` (48 files, 173 methods, 22 compared positions, 14 matches, 7 frontend gaps, 0 compiler surprises, 1 limit); [FIDELITY.md](FIDELITY.md) records the comparison.
+- `scripts/yarv_insns.rb` parses CRuby 4.0.3 `insns.def` into a 112-entry instruction table (106 `DEFINE_INSN` plus 6 unified aliases), prints it as text or JSON (`--table`, `--json`), checks it against `scripts/yarv_insns.json` (`--check`) and walks `ruby --dump=insns` output for `corpus/ruby` and `samples/ruby` to verify stack depth never drops below zero and matches depth 1 at every `leave`, reporting unknown opcodes separately; [YARV.md](YARV.md) records the pinned source, exit codes and limits.
+- The YARV stack check follows the declared `sp_inc` for instructions whose header uses `...` in pops or pushes, counts `BLOCKARG`/`FORWARDING` across the whole operand text for send-like instructions (including `invokesuperforward`), and stops a straight-line walk at the first `leave` so the unreachable `putnil; leave` CRuby leaves after an explicit `return` is not reported; a scan over the 1,686 Ruby files in the CRuby tree reports 0 candidates and 0 unknown opcodes.
+- The C extension audit follows `rb_type(x) == T_*` comparisons and the `__builtin_constant_p` ternary `RB_TYPE_P` expands to, recognizes `rb_check_type`, `StringValue` and `RSTRING_GETMEM`, checks query calls, statement guards and assignments from string factories (`rb_str_new`, `rb_str_buf_new`), tracks the checked type per guard so a mismatched access is still reported, and classifies string factories by family; [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) adds the triage over the oj, openssl, nio4r and pg extensions.
+- [RBS-DRIFT.md](RBS-DRIFT.md) records a drift hunt over bigdecimal 4.1.2, prime 0.1.4, multi_xml 0.9.1, prism 1.6.0 and rbs 4.3.0 with the recipe, the static and runtime counts and the remaining converter limitations; the converter now maps the lowercase RBS type variables `string` and `int` to the primitive types, and a reopened primitive class resolves `self` to its primitive type instead of a nominal one, which removes the last five static refutations.
+
+### Changed
+
+- The Prism serializer and adapter decode integer literals outside the Int64 range without raising `OverflowError`, so files such as Active Record's PostgreSQL quoting module translate instead of becoming parse errors; the Ruby cutoff sample drops from 10 to 9 parse errors.
+- Returning early from a method with a bare `return` keeps the `nil` path in the inferred type, and the runtime observer records the observed classes of `nil` returns; the rule is stated in [EXPERIMENTS.md](EXPERIMENTS.md) and [RUNTIME.md](RUNTIME.md).
+- `tartan coverage` self-coverage floor rises to 422 proven of 1,651 methods with 0 refuted and 1,174 cutoffs, and the helper script coverage baseline includes the new checks.
+
+### Limitations
+
+- The YARV check covers stack depth only, assumes `leave` enters at depth 1 on every path, treats only `jump`, `branchif`, `branchunless` and `branchnil` as control flow, and is pinned to CRuby 4.0.3 so newer local opcodes are counted as unknown rather than failures.
+- The core drift harness edits and observes only methods that the RBS converter accepts; overloads, blocks, intersections and 403 signatures excluded by the denylist or without a representable receiver remain unchecked.
+- The Crystal type differential compares positions where the compiler exposes a context, so aliases, records and proc types stay out of the comparison, and the shards sample is fetched into a cache rather than committed.
+- The c-audit guards are local to one function body; types from constructors, inter-procedural calls and switch dispatch are still out of the model.
+
+### Measured
+
+`crystal spec` reports 811 examples with 0 failures, `./bin/ameba` 186 files with 0 failures, the self-coverage floor records 422 proven of 1,651 methods with 0 refuted and 1,174 cutoffs, `lake build` completes 87 jobs, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.12]`.
+
 ## [0.3.0] — 2026-12-24
 
 This release puts the helper scripts, workflows and their pinned linters under the same gate as the Crystal and Lean code.
