@@ -9,6 +9,7 @@ require 'open3'
 require 'optparse'
 require 'tempfile'
 require 'timeout'
+require 'tmpdir'
 
 # Every fixture under corpus/jit maps to a named theorem in
 # lean/Tartan/Tests/YjitFixtures.lean. Adding a fixture without a model case
@@ -68,8 +69,8 @@ WRAPPER = <<~RUBY
   end
 RUBY
 
-Options = Struct.new(:ruby, :corpus_dir, :lean_file, :json, :fail_on_diff, :models_only,
-                     keyword_init: true)
+Options = Struct.new(:ruby, :corpus_dir, :lean_file, :bin, :json, :fail_on_diff, :fail_on_candidate,
+                     :models_only, keyword_init: true)
 
 def main(argv)
   options = parse_options(argv)
@@ -90,15 +91,25 @@ def main(argv)
   end
 
   ruby = options.ruby || ENV['RUBY'] || 'ruby'
-  rows = files.map do |path|
-    stem = File.basename(path, '.rb')
-    yarv = run_fixture(ruby, path, false)
-    yjit = run_fixture(ruby, path, true)
-    candidate = fingerprint(yarv) != fingerprint(yjit) || yjit['exit_code'] != 0 ||
-                yjit['compiled'].to_i <= 0
-    { fixture: stem, model: MODELS[stem], yarv: yarv, yjit: yjit, candidate: candidate }
+  audit_available = File.executable?(options.bin)
+  warn "yjit fixtures: #{options.bin} not found; skipping yjit-audit" unless audit_available
+  rows = Dir.mktmpdir('tartan-yjit-fixtures') do |dir|
+    files.map do |path|
+      stem = File.basename(path, '.rb')
+      yarv = run_fixture(ruby, path, false)
+      log_path = File.join(dir, "#{stem}.log")
+      yjit = run_fixture(ruby, path, true)
+      collect_log(ruby, path, log_path)
+      audit = audit_available ? audit_log(options.bin, log_path) : nil
+      candidate = fingerprint(yarv) != fingerprint(yjit) || yjit['exit_code'] != 0 ||
+                  yjit['compiled'].to_i <= 0
+      { fixture: stem, model: MODELS[stem], yarv: yarv, yjit: yjit, candidate: candidate, audit: audit }
+    end
   end
   candidates = rows.select { |row| row[:candidate] }
+  audited = rows.map { |row| row[:audit] }.compact
+  audit_candidates = rows.select { |row| row[:audit] && row[:audit][:candidates].to_i.positive? }
+  totals = audit_totals(audited)
 
   if options.json
     puts JSON.pretty_generate(
@@ -109,27 +120,42 @@ def main(argv)
           yarv: row[:yarv].slice('ok', 'result_class', 'result_inspect', 'error_class'),
           yjit: row[:yjit].slice('ok', 'result_class', 'result_inspect', 'error_class',
                                  'compiled', 'invalidations', 'method_lookup', 'constant', 'constant_ic'),
-          candidate: row[:candidate]
+          candidate: row[:candidate],
+          audit: row[:audit]
         }
       end,
-      candidates: candidates.map { |row| row[:fixture] }
+      candidates: candidates.map { |row| row[:fixture] },
+      audit: totals
     )
   else
-    puts format('%-30s %-6s %-9s %-5s %s', *%w[fixture status compiled inv model])
+    puts format('%-30s %-6s %-9s %-5s %-5s %-5s %-5s %-5s %s',
+                *%w[fixture status compiled inv fn blk cand unp model])
     rows.each do |row|
       yjit = row[:yjit]
-      puts format('%-30s %-6s %-9s %-5s %s',
+      audit = row[:audit]
+      puts format('%-30s %-6s %-9s %-5s %-5s %-5s %-5s %-5s %s',
                   row[:fixture], row[:candidate] ? 'DIFF' : 'same',
-                  yjit['compiled'], yjit['invalidations'], row[:model])
+                  yjit['compiled'], yjit['invalidations'],
+                  audit ? audit[:functions] : '-', audit ? audit[:blocks] : '-',
+                  audit ? audit[:candidates] : '-', audit ? audit[:unparsed] : '-',
+                  row[:model])
     end
     candidates.each do |row|
       warn "\nCANDIDATE #{row[:fixture]}: YARV #{summarize(row[:yarv])} vs YJIT #{summarize(row[:yjit])}"
       warn "  repro: #{ruby} --disable-gems --yjit --yjit-call-threshold=2 " \
            "#{File.join(options.corpus_dir, "#{row[:fixture]}.rb")}"
     end
+    audit_candidates.each do |row|
+      warn "audit candidate: #{row[:fixture]} (#{row[:audit][:candidates]})"
+    end
     puts "\nyjit fixtures: #{rows.size} checked, #{candidates.size} candidates"
+    if audit_available
+      puts "yjit audit: #{totals[:functions]} functions, #{totals[:blocks]} blocks, " \
+           "#{totals[:candidates]} candidates, #{totals[:unparsed]} unparsed"
+    end
   end
   return 1 if options.fail_on_diff && !candidates.empty?
+  return 1 if options.fail_on_candidate && !audit_candidates.empty?
 
   0
 end
@@ -137,14 +163,17 @@ end
 def parse_options(argv)
   options = Options.new(ruby: nil, corpus_dir: 'corpus/jit',
                         lean_file: 'lean/Tartan/Tests/YjitFixtures.lean',
-                        json: false, fail_on_diff: false, models_only: false)
+                        bin: './bin/tartan', json: false, fail_on_diff: false,
+                        fail_on_candidate: false, models_only: false)
   parser = OptionParser.new do |opts|
     opts.banner = 'Usage: ruby scripts/yjit_fixtures.rb [options]'
     opts.on('--ruby PATH', 'Ruby binary to run the fixtures with') { |value| options.ruby = value }
     opts.on('--corpus-dir DIR', 'Directory containing the real fixtures') { |value| options.corpus_dir = value }
     opts.on('--lean-file PATH', 'Lean file with fixture_<stem> cases') { |value| options.lean_file = value }
+    opts.on('--bin PATH', 'tartan binary used for yjit-audit') { |value| options.bin = value }
     opts.on('--json', 'Emit a JSON report') { options.json = true }
     opts.on('--fail-on-diff', 'Exit 1 on a YARV/YJIT discrepancy') { options.fail_on_diff = true }
+    opts.on('--fail-on-candidate', 'Exit 1 when yjit-audit reports a candidate') { options.fail_on_candidate = true }
     opts.on('--models-only', 'Check fixture/model wiring without running Ruby') { options.models_only = true }
   end
   parser.parse!(argv)
@@ -189,6 +218,27 @@ def run_fixture(ruby, fixture, yjit)
   end
 end
 
+def collect_log(ruby, fixture, log_path)
+  Open3.capture3(ruby, '--disable-gems', '--yjit', '--yjit-call-threshold=2',
+                 "--yjit-log=#{log_path}", fixture)
+  File.write(log_path, '') unless File.exist?(log_path)
+end
+
+def audit_log(bin, log_path)
+  out, err, status = Open3.capture3(bin, 'yjit-audit', '--format', 'json', log_path)
+  document = JSON.parse(out)
+  {
+    functions: document['functions'].size,
+    blocks: document['blocks'].size,
+    candidates: document['candidates'].size,
+    unparsed: document['unparsed'],
+    exit_code: status.exitstatus,
+    stderr: err
+  }
+rescue JSON::ParserError => error
+  { functions: 0, blocks: 0, candidates: 0, unparsed: 0, exit_code: nil, stderr: error.message }
+end
+
 def capture(ruby, flags, path)
   out, err, status = Timeout.timeout(20) { Open3.capture3(ruby, *flags, path) }
   parsed = JSON.parse(out.lines.last.to_s)
@@ -205,6 +255,15 @@ end
 def fingerprint(observation)
   [observation['ok'], observation['result_class'], observation['result_inspect'],
    observation['error_class']]
+end
+
+def audit_totals(audited)
+  {
+    functions: audited.sum { |row| row[:functions].to_i },
+    blocks: audited.sum { |row| row[:blocks].to_i },
+    candidates: audited.sum { |row| row[:candidates].to_i },
+    unparsed: audited.sum { |row| row[:unparsed].to_i }
+  }
 end
 
 def summarize(observation)

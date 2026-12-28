@@ -349,6 +349,13 @@ jobs:
       - name: Generate dumps and audit them
         run: ruby scripts/zjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
 
+      - name: Audit YJIT compile logs
+        run: |
+          set -euo pipefail
+          if ruby --disable-gems --yjit -e 'exit(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? 0 : 1)' 2>/dev/null; then
+            ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
+          fi
+
   cruby-corpus:
     name: CRuby corpus
     runs-on: ubuntu-latest

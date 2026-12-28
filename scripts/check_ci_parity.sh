@@ -91,6 +91,10 @@ if [[ -f "$root/scripts/check_external_targets.rb" ]]; then
   require_readme "external targets" "ruby scripts/check_external_targets.rb"
 fi
 require_both "runtime observer" "./bin/tartan runtime --self-test"
+if [[ -f "$root/scripts/yjit_fixtures.rb" ]]; then
+  require_ci "YJIT fixtures" "ruby scripts/yjit_fixtures.rb"
+  require_readme "YJIT fixtures" "ruby scripts/yjit_fixtures.rb"
+fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean setup" ".github/actions/lean-setup"

@@ -40,6 +40,7 @@ module Tartan
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
+        yjit-audit Audit YJIT block logs for block-version mismatches
         yarv-audit Audit YARV bytecode against declarations
         declarations Convert RBS and Sorbet RBI into a declarations document
         callers  Check call sites against a declarations document
@@ -393,6 +394,22 @@ module Tartan
       candidate was found, 2 a parse, option or toolchain error.
       TEXT
 
+    YJIT_AUDIT_USAGE = <<-TEXT
+      Usage: tartan yjit-audit [options] LOG...
+
+      Replay YJIT compile logs produced by `ruby --yjit --yjit-log=FILE`
+      against the block-version model. A second compile of the same block
+      without a modelled invalidation, or a side-exit sample with no modelled
+      guard, is a candidate for triage.
+
+      Options:
+        --format FORMAT    text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 no candidates, 1 a candidate was found, 2 a parse or option
+      error.
+      TEXT
+
     DECLARATIONS_USAGE = <<-TEXT
       Usage: tartan declarations [options] PATH...
 
@@ -492,9 +509,17 @@ module Tartan
       end
     end
 
+    private def self.audit_command(command : String, args : Array(String), output : IO, error : IO) : Int32
+      case command
+      when "c-audit"    then c_audit(args, output, error)
+      when "zjit-audit" then zjit_audit(args, output, error)
+      else                   yjit_audit(args, output, error)
+      end
+    end
+
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "c-audit", "zjit-audit", "yarv-audit"
+      when "c-audit", "zjit-audit", "yjit-audit", "yarv-audit"
         audit_command(argv.first, argv[1..], output, error, input)
       when "declarations", "callers"
         tool_command(argv.first, argv[1..], output, error, input)
@@ -521,6 +546,7 @@ module Tartan
       case command
       when "c-audit"    then c_audit(args, output, error)
       when "zjit-audit" then zjit_audit(args, output, error)
+      when "yjit-audit" then yjit_audit(args, output, error)
       else                   yarv_audit(args, output, error, input)
       end
     end
@@ -2276,6 +2302,54 @@ module Tartan
       options
     end
 
+    class YjitAuditOptions
+      getter paths = [] of String
+      property format = "text"
+    end
+
+    private def self.yjit_audit(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print YJIT_AUDIT_USAGE
+        return EXIT_OK
+      end
+      options = parse_yjit_audit_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan yjit-audit: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan yjit-audit: no input logs"
+        return EXIT_ERROR
+      end
+      report = yjit_audit_report(options.paths, error) || return EXIT_ERROR
+      if options.format == "json"
+        output.puts JSON.build { |json| json_yjit_audit(json, report) }
+      else
+        yjit_audit_text(report, output)
+      end
+      report.candidates? ? EXIT_REFUTED : EXIT_OK
+    end
+
+    private def self.parse_yjit_audit_args(args : Array(String), error : IO) : YjitAuditOptions?
+      options = YjitAuditOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--format"
+          value = args[index + 1]?
+          return yjit_audit_error(error, "--format requires a value") unless value
+          options.format = value
+          index += 2
+        elsif arg.starts_with?("-")
+          return yjit_audit_error(error, "unknown option #{arg}")
+        else
+          options.paths << arg
+          index += 1
+        end
+      end
+      options
+    end
+
     private def self.yarv_audit_arg(args : Array(String), index : Int32, options : YarvAuditOptions) : Tuple(Int32, String?)
       arg = args[index]
       return yarv_audit_value(args, index, options) if yarv_audit_option?(arg)
@@ -2310,6 +2384,81 @@ module Tartan
     private def self.yarv_audit_error(error : IO, message : String) : Int32
       error.puts "tartan yarv-audit: #{message}"
       EXIT_ERROR
+    end
+
+    private def self.yjit_audit_error(error : IO, message : String) : Nil
+      error.puts "tartan yjit-audit: #{message}"
+    end
+
+    private def self.yjit_audit_report(
+      paths : Array(String),
+      error : IO,
+    ) : Tartan::Frontends::YJIT::Report?
+      reports = [] of Tartan::Frontends::YJIT::Report
+      paths.each do |path|
+        reports << Tartan::Frontends::YJIT.audit_file(path)
+      rescue ex : Tartan::Frontends::YJIT::ParseError
+        error.puts "tartan yjit-audit: #{ex.message}"
+        return
+      end
+      return reports.first if reports.size == 1
+      merge_yjit_reports(reports, paths.join(", "))
+    end
+
+    private def self.merge_yjit_reports(
+      reports : Array(Tartan::Frontends::YJIT::Report),
+      log : String,
+    ) : Tartan::Frontends::YJIT::Report
+      functions = reports.flat_map(&.functions).uniq! { |function| {function.name, function.file, function.line} }
+      blocks = reports.flat_map(&.blocks)
+      side_exits = reports.flat_map(&.side_exits)
+      candidates = reports.flat_map(&.candidates)
+      Tartan::Frontends::YJIT::Report.new(
+        log,
+        functions,
+        blocks,
+        side_exits,
+        candidates,
+        reports.sum(&.compile_events),
+        reports.sum(&.invalidations),
+        reports.sum(&.side_exit_count),
+        reports.sum(&.unparsed),
+      )
+    end
+
+    private def self.json_yjit_audit(
+      json : JSON::Builder,
+      report : Tartan::Frontends::YJIT::Report,
+    ) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "log", report.log
+        write_yjit_array(json, "functions", report.functions)
+        write_yjit_array(json, "blocks", report.blocks)
+        write_yjit_array(json, "side_exits", report.side_exits)
+        json.field "compile_events", report.compile_events
+        json.field "invalidations", report.invalidations
+        json.field "side_exit_count", report.side_exit_count
+        json.field "unparsed", report.unparsed
+        write_yjit_array(json, "candidates", report.candidates)
+      end
+    end
+
+    private def self.write_yjit_array(json : JSON::Builder, name : String, entries : Array(T)) : Nil forall T
+      json.field name do
+        json.array { entries.each(&.to_json(json)) }
+      end
+    end
+
+    private def self.yjit_audit_text(report : Tartan::Frontends::YJIT::Report, output : IO) : Nil
+      report.candidates.each do |candidate|
+        output.puts "#{candidate.file}:#{candidate.line}: #{candidate.name}: #{candidate.message}"
+        output.puts "  repro: #{candidate.repro}"
+      end
+      output.puts "No YJIT audit candidates." unless report.candidates?
+      output.puts "yjit-audit: #{report.functions.size} functions, #{report.blocks.size} blocks, " \
+                  "#{report.compile_events} compile events, #{report.invalidations} invalidations, " \
+                  "#{report.side_exit_count} side-exit samples, #{report.unparsed} unparsed lines"
     end
 
     private def self.doctor(args : Array(String), output : IO, error : IO) : Int32
