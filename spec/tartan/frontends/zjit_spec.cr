@@ -30,6 +30,44 @@ private def zjit_sample_dump : String
     HIR
 end
 
+private def zjit_string_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn build@sample.rb:2:
+    bb0():
+      EntryPoint interpreter
+      v1:BasicObject = GetLocal :a, l0, SP@5
+      v2:BasicObject = GetLocal :b, l0, SP@4
+      v3:String = GuardType v1, String
+      v4:StringExact[VALUE(0x100cb41d8)] = Const Value(VALUE(0x100cb41d8))
+      v5:StringExact = StringConcat v3, v4
+      Return v5
+
+    Optimized HIR:
+    fn copy@sample.rb:8:
+    bb0():
+      EntryPoint interpreter
+      v1:BasicObject = GetLocal :x, l0, SP@4
+      v2:StringExact = GuardType v1, StringExact
+      v3:StringExact = StringCopy v2
+      Return v3
+
+    HIR
+end
+
+private def zjit_bad_string_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn bad_string@sample.rb:1:
+    bb0():
+      EntryPoint interpreter
+      v1:String = GetLocal :x, l0, SP@4
+      v2:StringExact = StringCopy v1
+      Return v2
+
+    HIR
+end
+
 private def zjit_bad_dump : String
   <<-HIR
     Optimized HIR:
@@ -89,6 +127,19 @@ describe Tartan::Frontends::ZJIT do
     dump = zjit_bad_dump.sub("v3:Fixnum = FixnumAdd", "v3:String = FixnumAdd")
     report = Tartan::Frontends::ZJIT.audit_dump(dump)
     report.candidates.map(&.message).any?(&.includes?("yields Fixnum")).should be_true
+  end
+
+  it "accepts String operands in StringConcat and StringExact inputs in StringCopy" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_string_dump)
+    report.functions.size.should eq(2)
+    report.candidates.should be_empty
+  end
+
+  it "rejects a String operand in StringCopy" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_bad_string_dump)
+    report.candidates.size.should eq(1)
+    report.candidates.first.opcode.should eq("StringCopy")
+    report.candidates.first.message.should contain("expected StringExact")
   end
 
   it "rejects an empty dump" do

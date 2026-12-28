@@ -241,6 +241,22 @@ ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir /tmp/zjit_sample2.rb > /tmp/
 
 Results: sample one parsed 5 functions and reported 0 candidates; sample two parsed 6 functions and reported 0 candidates. Both commands exited 0. This is a negative result for the modeled straight-line subset: the sample programs did not produce a modeled type mismatch.
 
+## v0.4.0 ZJIT pilot on real test suites
+
+Three real test runs under Ruby 4.0.10 with `--zjit --zjit-call-threshold=1 --zjit-dump-hir`:
+
+| Target | Suite result | HIR functions | Instructions | Candidates before | Candidates after |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `erb` (CRuby `test/erb/test_erb.rb`) | 40 tests, 3 errors | 1,302 | 16,793 | 107 | 0 |
+| `minitest-6.0.0` (`test/minitest/test_minitest_test.rb`) | 64 runs, 0 failures | 857 | 10,838 | 80 | 0 |
+| `json` (CRuby `test/json/json_parser_test.rb`) | 51 tests, 1 failure, 4 errors | 849 | 13,446 | 93 | 0 |
+
+The 107 + 80 + 93 findings across all three targets were all `StringConcat` operands typed `String` while the audit demanded `StringExact`. ZJIT's
+`zjit/src/hir.rs` asserts `String` for concat strings and yields `StringExact`; the rule now accepts `String` (with
+`StringExact` covered by `String`) and still rejects `String` where `StringCopy` requires `StringExact`. Dumps were
+extracted from the interleaved test stdout and kept under `/tmp`; the full recipe, counts and recommendation are in
+[ZJIT.md](ZJIT.md). No real ZJIT bug was found, and a full test-suite gate is not recommended yet.
+
 ## Documented limits
 
 - `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards and `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels in local control flow, and string factory results assigned to a local by Ruby C API family prefix. It has been comparing the guarded type with the access type since the type-tracking pass, so a mismatched `case` label is still reported. It does not infer types from local helper return values (including StringValue wrappers), struct fields, class-equality checks, caller dispatch, or inline factory expressions, so real code produces both false negatives and false positives.

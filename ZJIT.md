@@ -49,8 +49,9 @@ intersection types and the instructions `guardType`, `fixnumAdd`, `fixnumGt`, `t
 invariant. The model has no `sorry` and no custom axioms.
 
 The audit uses the same transfer expectations for the covered instructions: guards refine to their guard type, Fixnum
-arithmetic requires Fixnum operands and yields Fixnum, Fixnum comparisons yield `BoolExact`, `StringCopy` and friends
-require `StringExact`, and `Test` yields `CBool`. Instructions outside the covered subset are parsed and reported in the
+arithmetic requires Fixnum operands and yields Fixnum, Fixnum comparisons yield `BoolExact`, `StringConcat` requires
+`String` operands (a `StringExact` value is covered by `String`), `StringCopy`/`StringAppend`/`StringAppendCodepoint`
+require `StringExact`, `StringGetbyte` requires `StringExact`, and `Test` yields `CBool`. Instructions outside the covered subset are parsed and reported in the
 function summary but do not produce type-rule candidates.
 
 ## Bug candidate report
@@ -85,6 +86,51 @@ When a real dump produces a candidate:
 The slice intentionally leaves control-flow merges, block-call edges, object shapes, patch-point invalidation, side-exit
 snapshots and code generation outside the model; a candidate touching those areas is a prompt to extend the model before
 calling it a bug.
+
+## ZJIT pilot on real test suites (v0.4.0)
+
+Targets on Ruby 4.0.10 (+PRISM, arm64-darwin25), with HIR dumps written under `/tmp` and not committed:
+
+| Target | Suite source | Suite result | HIR functions | Instructions | `StringConcat` | Candidates before String fix | Candidates after |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `erb` | CRuby `v4.0.3` `test/erb/test_erb.rb` | 40 tests, 3 errors | 1,302 | 16,793 | 107 | 107 | 0 |
+| `minitest` | `minitest-6.0.0` `test/minitest/test_minitest_test.rb` | 64 runs, 0 failures | 857 | 10,838 | 80 | 80 | 0 |
+| `json` | CRuby `v4.0.3` `test/json/json_parser_test.rb` | 51 tests, 1 failure, 4 errors | 849 | 13,446 | 94 | 93 | 0 |
+
+Commands (paths point at the cached trees; adjust to your checkout):
+
+```bash
+# erb
+cd "$CRUBY" && ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir test/erb/test_erb.rb > /tmp/erb_zjit.raw 2>/tmp/erb_zjit.err
+# minitest
+cd "$MINITEST" && ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir -Ilib -Itest test/minitest/test_minitest_test.rb > /tmp/mini_zjit.raw 2>/tmp/mini_zjit.err
+# json
+cd "$CRUBY" && ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir -Itool/lib -Ilib -Itest/lib test/json/json_parser_test.rb > /tmp/json_zjit.raw 2>/tmp/json_zjit.err
+```
+
+Because `--zjit-dump-hir` writes to stdout, the test runner output is interleaved with `Optimized HIR:` blocks. Extract
+the HIR blocks before auditing, for example by keeping lines from `Optimized HIR:` through the last indented
+instruction and dropping test-runner lines (foreign lines in the three captures were 27, 68 and 16). Then run:
+
+```bash
+./bin/tartan zjit-audit --format json /tmp/target_erb.hir
+./bin/tartan zjit-audit --format json /tmp/target_minitest.hir
+./bin/tartan zjit-audit --format json /tmp/target_json.hir
+```
+
+The captures exposed a model bug in the audit rather than in ZJIT: it required `StringExact` operands for
+`StringConcat`, while ZJIT types a `GuardType x, String` value as `String` and its `StringConcat` result as
+`StringExact` (`zjit/src/hir.rs` asserts `String` operands). Before the fix the three dumps produced 107, 80 and 93
+candidates respectively (all `StringConcat` operands typed `String`); after accepting `String` operands in
+`StringConcat` and treating `StringExact` as covered by `String` in the subtype check, all three report 0 candidates.
+`StringCopy` still requires `StringExact`; a spec covers both the accepted `String` concat and the rejected `String`
+copy. No real ZJIT bug was found; the remaining cost is parser extraction of dumps interleaved with test-runner output.
+
+Recommendation: keep `zjit-audit` as a local triage tool with the `corpus/jit` CI dump check, and do not add a
+full test-suite capture gate yet. The capture is noisy (test output on the same stream), the modeled subset sees only
+`GuardType`, `Test`, `StringCopy`, `StringConcat`, Fixnum operations and a few string instructions (a small fraction of
+the 13-17k instructions per target), and the audit reports zero candidates after the `StringConcat` fix. Revisit a
+test-suite gate when the model covers calls, blocks or side exits.
 
 ## Fixture model cases
 
