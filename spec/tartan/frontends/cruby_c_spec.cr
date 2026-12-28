@@ -137,6 +137,30 @@ describe Tartan::Frontends::CrubyC do
     functions.size.should eq(6)
   end
 
+  it "uses switch type labels as guards for the switched variable" do
+    report = cruby_audit("switch_guards.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation} }
+    findings.should eq([
+      {"switch_wrong_branch", "RARRAY_LEN"},
+      {"switch_default_access", "RSTRING_LEN"},
+      {"switch_guard_does_not_leak", "RSTRING_LEN"},
+    ])
+    wrong = report.findings.find! { |finding| finding.function == "switch_wrong_branch" }
+    wrong.message.should contain("guarded as string, not array")
+    report.files.first.cutoffs.should be_empty
+  end
+
+  it "keeps a StringValue wrapper clean and reports its callers and inline factories" do
+    report = cruby_audit("wrapper_returns.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"wrapper_result_access", "RSTRING_LEN", "converted"},
+      {"inline_factory_access", "RSTRING_LEN", "rb_str_new_cstr"},
+      {"inline_factory_access", "RSTRING_LEN", "rb_sym2str"},
+    ])
+    report.files.first.functions.find!(&.name.==("string_wrapper")).findings.should be_empty
+  end
+
   it "links C functions to RBS-derived declarations" do
     declarations = Tartan::Contracts::Declarations.load(cruby_fixture("core.json"))
     report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("safe.c"), [File.dirname(cruby_fixture("safe.c"))], declarations)

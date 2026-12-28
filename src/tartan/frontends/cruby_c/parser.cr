@@ -132,6 +132,113 @@ module Tartan
           end
         end
 
+        # A switch on `rb_type(v)` or `RB_BUILTIN_TYPE(v)` protects each case
+        # body with the type constant of that label; a default or an unknown
+        # label drops the guard.  Other switches still walk every branch, so
+        # a statement guard inside a case protects the rest of that case.
+        private def visit_switch(
+          object : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          condition = children[0]?
+          condition.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup) }
+          variable = condition.try { |child| switch_variable(child) }
+          children[1]?.try do |body|
+            switch_body(body, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          end
+        end
+
+        private def switch_variable(node : JSON::Any) : String?
+          return unless object = node.as_h?
+          case object["kind"]?.try(&.as_s?)
+          when "ParenExpr", "ImplicitCastExpr", "CStyleCastExpr"
+            return object["inner"]?.try(&.as_a?).try(&.first?).try { |child| switch_variable(child) }
+          when "CallExpr"
+            name, variable = call_shape(object) || return
+            return variable if variable && name.in?({"rb_type", "RB_BUILTIN_TYPE", "rb_builtin_type"})
+          end
+          nil
+        end
+
+        private def switch_body(
+          node : JSON::Any,
+          variable : String?,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          object = node.as_h? || return
+          if object["kind"]?.try(&.as_s?) == "CompoundStmt"
+            each_child(object) { |child| switch_item(child, variable, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+          else
+            switch_item(node, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          end
+        end
+
+        private def switch_item(
+          node : JSON::Any,
+          variable : String?,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          object = node.as_h? || return
+          case object["kind"]?.try(&.as_s?)
+          when "CaseStmt", "DefaultStmt"
+            apply_case_guard(object, variable, guards)
+            each_case_statement(object, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          else
+            visit_with_post_guard(node, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          end
+        end
+
+        private def each_case_statement(
+          object : Hash(String, JSON::Any),
+          variable : String?,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          start = object["kind"]?.try(&.as_s?) == "CaseStmt" ? 1 : 0
+          children[start..]?.try &.each { |child| switch_item(child, variable, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+        end
+
+        private def apply_case_guard(object : Hash(String, JSON::Any), variable : String?, guards : Hash(String, String)) : Nil
+          return unless variable
+          if object["kind"]?.try(&.as_s?) == "CaseStmt"
+            label = object["inner"]?.try(&.as_a?).try(&.first?)
+            if label && type_constant?(label)
+              guards[variable] = type_from_name(referenced_name(label))
+              return
+            end
+          end
+          guards.delete(variable)
+        end
+
         private def visit_unsupported(
           node : JSON::Any,
           object : Hash(String, JSON::Any),
@@ -144,6 +251,10 @@ module Tartan
           cutoffs : Array(IR::CutoffEvent),
           guards : Hash(String, String),
         ) : Nil
+          if object["kind"]?.try(&.as_s?) == "SwitchStmt"
+            visit_switch(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+            return
+          end
           unsupported_cutoff(node, object, function, path, cutoffs)
           each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup) }
         end
