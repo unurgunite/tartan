@@ -29,6 +29,7 @@ module TartanRuntime
   @observations = {}
   @violations = []
   @c_calls = {}
+  @raised = {}
 
   def self.load_declarations
     return {} unless DECLARATIONS && File.file?(DECLARATIONS)
@@ -63,6 +64,21 @@ module TartanRuntime
     else
       observe_return(entry, trace, symbol)
     end
+  end
+
+  # An exception exit fires :return with a nil value; the :raise and :rescue
+  # events tell it apart from a method that really returned nil.
+  def self.record_raise(trace)
+    @raised[Thread.current] = trace.raised_exception
+  end
+
+  def self.record_rescue(trace)
+    # Only the frame that catches the exception clears it; nested rescues
+    # inside a library call must not hide the unwind of outer frames.
+    raised = @raised[Thread.current]
+    return if raised.nil? || !trace.raised_exception.equal?(raised)
+
+    @raised.delete(Thread.current)
   end
 
   def self.record_c_call(trace)
@@ -146,11 +162,19 @@ module TartanRuntime
 
   def self.observe_return(entry, trace, symbol)
     value = trace.return_value
+    return if exception_exit?(value)
+
     record_return_class(entry, value)
     container = sample_container(value, DEPTH)
     entry['returns']['containers'] << container if container && entry['returns']['containers'].size < MAX_CONTAINERS
     declared = @declarations[symbol]
     check_return(symbol, trace, value, declared) if declared
+  end
+
+  def self.exception_exit?(value)
+    return false unless value.nil?
+
+    !@raised[Thread.current].nil?
   end
 
   def self.binding_value(trace, name)
@@ -340,8 +364,12 @@ module TartanRuntime
   end
 end
 
-TracePoint.new(:call, :return) do |trace|
-  TartanRuntime.record(trace, trace.event)
+TracePoint.new(:call, :return, :raise, :rescue) do |trace|
+  case trace.event
+  when :raise then TartanRuntime.record_raise(trace)
+  when :rescue then TartanRuntime.record_rescue(trace)
+  else TartanRuntime.record(trace, trace.event)
+  end
 end.enable
 
 if TartanRuntime::C_CALLS

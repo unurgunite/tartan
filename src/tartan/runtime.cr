@@ -697,6 +697,9 @@ module Tartan
       violations = params_violations(symbol, observation, expectation) +
                    return_violations(symbol, observation, expectation) +
                    container_violations(symbol, containers, params, file, line)
+      # A cutoff expectation is not a proof, so its observations are reported
+      # without turning them into violations.
+      violations.clear if expectation && expectation.cutoff? && !expectation.declared?
       status = method_status(symbol, observation, expectation, observed, params, violations)
       MethodResult.new(
         symbol, file, line, calls, status, expectation ? expectation.cutoff? : true,

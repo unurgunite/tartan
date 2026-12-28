@@ -219,6 +219,31 @@ describe "tartan runtime" do
     end
   end
 
+  it "keeps the nil path of an early return in the inferred type" do
+    with_runtime_script("calc = Calc.new\ncalc.early(true)\ncalc.early(false)") do |script|
+      code, output, _error = run_runtime_cli(runtime_script_args(script, ["--format", "json"]))
+
+      code.should eq(0)
+      document = JSON.parse(output)
+      early = document["methods"].as_a.find!(&.["symbol"].as_s.==("Calc#early"))
+      early["status"].as_s.should eq("matches")
+      early["observed_returns"].as_a.should contain("NilClass")
+      early["observed_returns"].as_a.should contain("Integer")
+    end
+  end
+
+  it "does not record an exception exit as a nil return" do
+    with_runtime_script("calc = Calc.new\nbegin\n  calc.failing\nrescue RuntimeError\nend") do |script|
+      code, output, _error = run_runtime_cli(runtime_script_args(script, ["--format", "json"]))
+
+      code.should eq(0)
+      document = JSON.parse(output)
+      failing = document["methods"].as_a.find!(&.["symbol"].as_s.==("Calc#failing"))
+      failing["calls"].as_i.should eq(1)
+      failing["observed_returns"].as_a.should be_empty
+    end
+  end
+
   it "rejects unknown options and formats" do
     code, _output, error = run_runtime_cli(["--format", "xml", "--", "ruby", "-e", "1"])
     code.should eq(2)

@@ -80,6 +80,22 @@ Two recent changes show the protocol applied end to end.
 6. **Comparison.** The runtime observer reports the offending element (`element 0: Integer is not Tartan.Ty.stringTy`)
    instead of only the container class, and `--samples 1` on `["a", 1]` accepts the sampled prefix.
 
+### Bare returns and exception exits
+
+1. **Observation.** `tartan runtime` on docscribe-tartan reported six `NilClass` return violations for methods with
+   `return if condition` early exits; `def early(x); return if x; 1; end` inferred `Int` instead of `Int | Nil`. After
+   that fix two violations remained on methods that raised on their error path, because Ruby fires `:return` with
+   `nil` when an exception unwinds a frame.
+2. **Proposition.** A bare `return` contributes `nil` to the method's inferred return type, and an exception exit is
+   not a return observation.
+3. **Equivalence.** The inferred return type is the union of the body type and every `return` value type, so every
+   path that exits normally is covered; the collector drops `:return` events while a raised exception is unwinding.
+4. **Theorem dependency check.** No Lean change, so no new audited theorem is required.
+5. **Adapter tests.** `ruby_spec` and `crystal_spec` pin `Int | Nil` for `return if x; 1` and unions for explicit
+   early returns; `runtime_spec` pins the early-return observation and that a raising method records no return class.
+6. **Comparison.** The docscribe-tartan runtime report now has 0 violations (204 methods, 170 observed, exit 0), and the
+   new specs fail on the previous translator and collector.
+
 ## What is not proved
 
 Tests and comparisons are evidence about the cases they cover; they are not proofs. The trust boundary in
