@@ -64,6 +64,12 @@ describe Tartan::Frontends::Crystal::Frontend do
     branch.else_branch.as(Tartan::IR::Var).static_type.should eq(string_type)
   end
 
+  it "drops nil from a nilable local inside a truthy branch" do
+    source = "def pick(value : String?) : String?\n  if value\n    value\n  else\n    nil\n  end\nend"
+    branch = single_method(source).body.as(Tartan::IR::Branch)
+    branch.then_branch.as(Tartan::IR::Var).static_type.should eq(string_type)
+  end
+
   it "resolves a call to a method declared in the same file" do
     source = "def helper(y : Int32) : Int32\n  y\nend\ndef caller(x : Int32) : Int32\n  helper(x)\nend"
     result = translate_source(source)

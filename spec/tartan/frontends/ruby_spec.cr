@@ -128,6 +128,136 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, nil_type]))
   end
 
+  it "drops nil from a local in the truthy branch of an if" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if value
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String | nil"}
+      JSON
+    branch = translate_declared(source, entries).methods.first.body.as(Tartan::IR::Branch)
+    branch.then_branch.static_type.should eq(string_type)
+    branch.else_branch.static_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "keeps bool on both sides of a truthy test" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if value
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | Bool | nil", "kind": "required"}],
+       "return_type": "String | Bool | nil"}
+      JSON
+    branch = translate_declared(source, entries).methods.first.body.as(Tartan::IR::Branch)
+    bool = Tartan::IR::Type::BoolTy.new
+    nil_type = Tartan::IR::Type::NilTy.new
+    branch.then_branch.static_type.should eq(Tartan::IR::Type::Union.new([string_type, bool]).normalize)
+    branch.else_branch.static_type.should eq(Tartan::IR::Type::Union.new([bool, nil_type]).normalize)
+  end
+
+  it "narrows the falsy side in the then branch of an unless" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          unless value
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "Int | nil", "kind": "required"}],
+       "return_type": "Int | nil"}
+      JSON
+    branch = translate_declared(source, entries).methods.first.body.as(Tartan::IR::Branch)
+    branch.then_branch.static_type.should eq(int_type)
+    branch.else_branch.static_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "does not narrow a local the condition does not name" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if value.length
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String | nil"}
+      JSON
+    branch = translate_declared(source, entries).methods.first.body.as(Tartan::IR::Branch)
+    union = Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::NilTy.new]).normalize
+    branch.then_branch.static_type.should eq(union)
+    branch.else_branch.static_type.should eq(union)
+  end
+
+  it "keeps only the truthy side of the old value through ||=" do
+    source = <<-RUBY
+      class Calc
+        def fill(value)
+          slot = value
+          slot ||= "d"
+          slot
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "fill", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.as(Tartan::IR::Seq).exprs.last.static_type.should eq(string_type)
+  end
+
+  it "keeps only the falsy side of the old value through &&=" do
+    source = <<-RUBY
+      class Calc
+        def keep(value)
+          slot = value
+          slot &&= "d"
+          slot
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "keep", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String | nil"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    union = Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::NilTy.new]).normalize
+    method.body.as(Tartan::IR::Seq).exprs.last.static_type.should eq(union)
+  end
+
   it "includes explicit early returns in the inferred return type" do
     result = translate_source(<<-RUBY)
       def both(x)

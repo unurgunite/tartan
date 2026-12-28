@@ -48,7 +48,7 @@ contract, not by widening the expectation until the two agree.
 
 ## Worked examples
 
-Two recent changes show the protocol applied end to end.
+Several recent changes show the protocol applied end to end.
 
 ### Declared type checking (`Tartan.Decl`)
 
@@ -95,6 +95,28 @@ Two recent changes show the protocol applied end to end.
    early returns; `runtime_spec` pins the early-return observation and that a raising method records no return class.
 6. **Comparison.** The docscribe-tartan runtime report now has 0 violations (204 methods, 170 observed, exit 0), and the
    new specs fail on the previous translator and collector.
+
+### Truthy and falsy narrowing in branches
+
+1. **Observation.** For `def check(value); if value; value; else; value; end; end` with `value` declared
+   `String | nil`, the fetched branch for the then side had the type `String | nil` instead of `String`: the
+   translator lowered every non-`is_a?`/`nil?` condition through `translate_truthy_if`, which refined nothing. The
+   same applied to `unless`, to `&&` and `||`, which lower to the same `IfNode`, and to `x ||= v`/`x &&= v`, whose
+   `IR::Phi` took the whole old type. Excluded inputs: `Top` and method-call conditions, whose value is not a local
+   the branch can say anything about.
+2. **Proposition.** In a truthy test on a local, the branch that runs when the test holds cannot see `nil`, and the
+   other branch sees only the falsy members (`nil`, and `Bool` because the IR has no type for `true` alone).
+   `x ||= v` keeps the truthy side of the old value before the phi, and `x &&= v` keeps the falsy side.
+3. **Equivalence.** Ruby has exactly two falsy values, `nil` and `false`, so removing `NilTy` from the then branch
+   and keeping only `NilTy`/`BoolTy` in the else branch is sound for every runtime value; a type that has no
+   falsy member leaves the branch unchanged rather than claiming `Bot`. This is a tested translation rule, not a
+   Lean theorem, and the gap is stated in [TRUST.md](TRUST.md).
+4. **Theorem dependency check.** No Lean change, so no new audited theorem is required.
+5. **Adapter tests.** `ruby_spec` pins `String`/`Nil` for the two sides, `Bool` kept on both sides, the `unless`
+   orientation, a condition that does not name a local, and `||=`/`&&=`; `crystal_spec` pins the truthy side for
+   `String?`. The positive specs fail on the previous translator.
+6. **Comparison.** A small Ruby run gives the same split: `nil` and `false` take the falsy branch, `""` and `0`
+   take the truthy branch, so the truthy type keeps `String` and `Int` while the falsy side holds only `Nil | Bool`.
 
 ## What is not proved
 
