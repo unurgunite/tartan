@@ -18,21 +18,17 @@ for gem in bigdecimal:4.1.2:sig prime:0.1.4:sig multi_xml:0.9.1:sig prism:1.6.0:
     -o "/tmp/rbs-drift/$name.json" "$cache/$dir" || true
   ./bin/tartan callers --declarations "/tmp/rbs-drift/$name.json" \
     --format json "$cache/lib" > "/tmp/rbs-drift/$name.callers.json" || true
+  RUBYOPT="-I$cache/lib -r$PWD/scripts/check_gem_rbs.rb" \
+    TARTAN_GEM_RBS_CHILD=1 \
+    TARTAN_GEM_RBS_DECLARATIONS="/tmp/rbs-drift/$name.json" \
+    TARTAN_GEM_RBS_OUT="/tmp/rbs-drift/$name.runtime.json" \
+    ruby "spec/fixtures/rbs_drift/$name.rb"
 done
 ```
 
-The runtime half loads each gem's `lib` directory and drives it under
-`scripts/check_gem_rbs.rb` in child mode:
-
-```bash
-RUBYOPT="-I$cache/lib -r$PWD/scripts/check_gem_rbs.rb" \
-  TARTAN_GEM_RBS_CHILD=1 \
-  TARTAN_GEM_RBS_DECLARATIONS=/tmp/rbs-drift/$name.json \
-  TARTAN_GEM_RBS_OUT=/tmp/rbs-drift/$name.runtime.json \
-  ruby your_driver.rb
-```
-
-Drivers must load the gem from the cached tree (with `-I$cache/lib`), because
+The runtime drivers live in `spec/fixtures/rbs_drift/`: one script per gem that
+requires the gem and runs a short sample of its public API. They must load the
+gem from the cached tree (with `-I$cache/lib`), because
 the installed gem can be a different version: prism 1.6.0 was not installed and
 a plain `require "prism"` loads Ruby's bundled 2.3.0, while rbs 4.3.0 needs a
 Ruby whose native `rbs_extension.bundle` has the matching arity (Ruby 4.0.3 in
@@ -103,8 +99,11 @@ All five gems have zero static refutations.
   are declared with `Prism::Location`, while the C extension receives an
   integer location argument (3 calls).
 - rbs: `Gem::Requirement#initialize` and `Gem::Requirement.create` declare
-  `*String | Gem::Version` while the implementation accepts arrays of those
-  values, so 23 calls pass an `Array` to a rest parameter (the RBS comment
-  says arrays are accepted).
+  `*String | Gem::Version` while the implementation flattens its arguments and
+  accepts arrays of those values, so 23 calls pass an `Array` to a rest
+  parameter. The RBS signature is narrower than the implementation, not a
+  converter gap: `check_gem_rbs.rb` unwraps the rest array and reports that an
+  element is an `Array`, which is exactly what the implementation receives.
 
-These are signature/implementation disagreements, not converter gaps.
+These are signature/implementation disagreements in the pinned gem signatures,
+not converter gaps, and they stay in the table as reported drift.
