@@ -1498,6 +1498,33 @@ describe Tartan::Frontends::Ruby::Frontend do
     body.exprs[0].as(Tartan::IR::Loop).static_type.normalize.should eq(top_type)
   end
 
+  it "keeps both hash type arguments when branches merge the local" do
+    source = <<-RUBY
+      def pick(flag, hash)
+        if flag
+          hash
+        else
+          hash
+        end
+        hash
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": null, "method": "pick", "class_method": false,
+       "params": [{"name": "flag", "type": "bool", "kind": "required"},
+                  {"name": "hash", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Hash(Symbol, Integer)"}
+      JSON
+    result = translate_declared(source, declarations)
+    body = result.methods.first.body.as(Tartan::IR::Seq)
+    body.exprs.last.as(Tartan::IR::Var).static_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy])
+    )
+    result.methods.first.return_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Hash" [Tartan.Ty.symbolTy, Tartan.Ty.intTy])
+    )
+  end
+
   it "widens a hash through an index chain" do
     source = <<-RUBY
       def build

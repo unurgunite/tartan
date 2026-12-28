@@ -582,9 +582,13 @@ module Tartan
           first = members.first?
           return unless first.is_a?(IR::Type::Nominal)
           return unless members.all? { |member| member.is_a?(IR::Type::Nominal) && member.name == first.name }
-          elements = members.compact_map { |member| member.as(IR::Type::Nominal).args.first? }
-          return if elements.empty?
-          IR::Type::Nominal.new(first.name, [IR::Type::Union.new(elements).normalize])
+          arity = first.args.size
+          return if arity.zero?
+          return unless members.all? { |member| member.as(IR::Type::Nominal).args.size == arity }
+          args = (0...arity).map do |index|
+            union_types(members.map { |member| member.as(IR::Type::Nominal).args[index] })
+          end
+          IR::Type::Nominal.new(first.name, args)
         end
 
         private def translate_else(node : IfNode) : IR::Expr

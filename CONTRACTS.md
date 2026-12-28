@@ -231,11 +231,18 @@ behavior unchanged.
 
 The converter maps primitives, unions, optionals, generics and tuples into the type language below. RBS method types
 use the same parameter kinds as the document, and `def self?.foo` emits both the singleton and instance signatures.
-The lowercase RBS names `string` and `int` map to `String` and `Integer`; other lowercase names (`boolish`, `path`,
-`io`, `interned`, `real`, `double`, `_ToS`) are RBS type aliases resolved outside this converter and stay nominal
-types rather than being guessed. Sorbet `sig` blocks provide parameter and return types, while the following
-`def` line provides parameter names and kinds; `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and
-`T::Boolean` are understood.
+The lowercase RBS names `string` and `int` map to `String` and `Integer`.
+
+Before any signature is read, every RBS file in the input set is scanned for declarations: `type NAME = TYPE` aliases,
+`interface NAME` blocks, class and module owners, and each owner's type parameters. A name in a signature that is one
+of these is resolved instead of becoming a nominal type no Ruby value can satisfy: aliases are expanded recursively
+(with a cycle guard; a self-referential alias becomes `untyped`), interfaces and generic type parameters become
+`untyped`, and a relative class name gains the enclosing namespace (`PseudoPrimeGenerator` inside `Prime` is
+`Prime::PseudoPrimeGenerator`). `self` and `instance` resolve to the owner's own type, or to the primitive type for a
+reopened primitive owner (`Integer`, `String`, `Float`, `Symbol`, `NilClass`, `TrueClass`, `FalseClass`). A name the
+input set does not declare stays nominal, so the runtime harness still checks it against a real class. Sorbet `sig`
+blocks provide parameter and return types, while the following `def` line provides parameter names and kinds;
+`T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and `T::Boolean` are understood.
 
 Unsupported constructs are reported as `file:line: message` on stderr and the command exits `1`, while supported
 methods still produce a usable document. Overloaded methods, block and procedure types, intersections (`A & B`,

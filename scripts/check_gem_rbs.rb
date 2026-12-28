@@ -112,9 +112,13 @@ module GemRbsCheck
     end
   end
 
+  # A positional parameter is checked as one value, so an Array or Hash is
+  # compared with the declared collection type.  A rest parameter binds the
+  # argument list itself, so its declared type describes each element.
   def self.check_param_value(symbol, decl, kind, value)
     text = decl['type'].to_s
     return check_value(symbol, 'parameter', decl['name'], value, text) if whole_collection?(kind, text)
+    return check_value(symbol, 'parameter', decl['name'], value, text) unless %i[rest keyrest].include?(kind)
 
     values = if value.is_a?(Array)
                value
@@ -229,7 +233,7 @@ module GemRbsCheck
     when 'union' then type['members'].any? { |member| matches?(value, member) }
     when 'tuple' then value.is_a?(Array) && value.size == type['elems'].size
     when 'prim' then primitive_matches?(value, type['name'])
-    when 'nominal' then nominal_matches?(value, type['name'])
+    when 'nominal' then nominal_matches?(value, type)
     end
   rescue StandardError
     false
@@ -247,13 +251,39 @@ module GemRbsCheck
     end
   end
 
-  def self.nominal_matches?(value, name)
-    return value.is_a?(Array) if name == 'Array'
-    return value.is_a?(Hash) if name == 'Hash'
+  def self.nominal_matches?(value, type)
+    name = type['name']
+    args = type['args'] || []
+    return array_matches?(value, args[0]) if name == 'Array'
+    return hash_matches?(value, args) if name == 'Hash'
     return value.is_a?(Range) if name == 'Range'
     return value.is_a?(TrueClass) || value.is_a?(FalseClass) if name == 'Boolean'
 
     value.class.ancestors.any? { |ancestor| ancestor.name == name }
+  end
+
+  # An element type that is untyped (an RBS type variable or a declared top)
+  # says nothing about the elements, so only the collection class is checked.
+  def self.array_matches?(value, element)
+    return false unless value.is_a?(Array)
+    return true if element.nil? || element['kind'] == 'top'
+
+    value.all? { |item| matches?(item, element) }
+  end
+
+  def self.hash_matches?(value, args)
+    return false unless value.is_a?(Hash)
+
+    key_type = args[0]
+    value_type = args[1]
+    return true if key_type.nil? && value_type.nil?
+    return true if key_type && key_type['kind'] == 'top' && value_type && value_type['kind'] == 'top'
+
+    check_key = key_type && key_type['kind'] != 'top'
+    check_value = value_type && value_type['kind'] != 'top'
+    value.all? do |key, item|
+      (!check_key || matches?(key, key_type)) && (!check_value || matches?(item, value_type))
+    end
   end
 
   # The child process branch runs before any CLI option handling.
@@ -315,7 +345,8 @@ module GemRbsCheck
         declarations: declarations, update: false, json: true, self_test: false, help: false,
         command: [RbConfig.ruby, File.join(dir, 'driver.rb')]
       )
-      unless first == 1 && rejected.include?('GemCalc#echo') && second.zero?
+      unless first == 1 && rejected.include?('GemCalc#echo') &&
+             rejected.include?('GemCalc#names') && second.zero?
         warn "gem-rbs self-test failed: first=#{first} rejected=#{rejected.inspect} second=#{second}"
         return 1
       end
@@ -404,6 +435,7 @@ module GemRbsCheck
       class GemCalc
         def echo: (Integer x) -> String
         def add: (Integer a, Integer b) -> Integer
+        def names: (Array[String] items) -> Array[String]
       end
     RBS
     File.write(File.join(dir, 'lib', 'calc.rb'), <<~RUBY)
@@ -415,6 +447,10 @@ module GemRbsCheck
         def add(a, b)
           a + b
         end
+
+        def names(items)
+          items
+        end
       end
     RUBY
     File.write(File.join(dir, 'driver.rb'), <<~RUBY)
@@ -422,6 +458,7 @@ module GemRbsCheck
       calc = GemCalc.new
       calc.echo(1)
       calc.add(1, 2)
+      calc.names([1])
     RUBY
   end
 
