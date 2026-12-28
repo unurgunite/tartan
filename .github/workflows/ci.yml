@@ -172,6 +172,9 @@ jobs:
       - name: Run the soundness corpus
         run: ./bin/tartan corpus corpus/crystal && ./bin/tartan corpus corpus/ruby
 
+      - name: Compare Crystal compiler types with the frontend
+        run: ruby scripts/check_crystal_types.rb --fetch --check
+
       - name: Certificate round trip
         run: |
           ./bin/tartan ir samples/crystal/demo.cr > "$RUNNER_TEMP/methods.json"
@@ -406,6 +409,11 @@ jobs:
       - name: Compare proven types with CRuby
         run: ruby scripts/check_cruby_corpus.rb --fetch --check
 
+      - name: Check the YARV instruction table and stack effects
+        run: |
+          ruby scripts/yarv_insns.rb --check
+          ruby scripts/yarv_insns.rb
+
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test
 
@@ -464,6 +472,9 @@ jobs:
 
       - name: Convert real gem signatures
         run: ruby scripts/check_rbs_corpus.rb --fetch --check
+
+      - name: Check RBS versus CRuby core drift
+        run: ruby scripts/check_core_drift.rb --check
 
       - name: Check gem RBS conformance harness
         run: ruby scripts/check_gem_rbs.rb --self-test

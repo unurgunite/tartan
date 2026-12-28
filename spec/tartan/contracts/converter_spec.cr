@@ -104,6 +104,20 @@ describe Tartan::Contracts::Converter do
     end
   end
 
+  it "maps the lowercase string and int RBS aliases to primitive types" do
+    result = Tartan::Contracts::Converter.convert_source(
+      "class Drift\n  def label: (string? sep) -> String\n  def slot: (int n) -> Integer\nend\n",
+      "drift.rbs"
+    )
+    label = converter_signature(result, "Drift#label")
+    label.params.first.type.should eq(Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ]).normalize)
+    slot = converter_signature(result, "Drift#slot")
+    slot.params.first.type.should eq(Tartan::IR::Type::IntTy.new)
+  end
+
   it "reports unsupported types without widening them to untyped" do
     result = Tartan::Contracts::Converter.convert_source("class Bad\n  def value: () -> (Integer & String)\nend\n", "bad.rbs")
     result.signatures.should be_empty

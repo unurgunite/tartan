@@ -10,8 +10,10 @@ module Tartan
 
         RBS_PRIMITIVES = {
           "Integer"  => IR::Type::IntTy.new,
+          "int"      => IR::Type::IntTy.new,
           "Float"    => IR::Type::FloatTy.new,
           "String"   => IR::Type::StringTy.new,
+          "string"   => IR::Type::StringTy.new,
           "Symbol"   => IR::Type::SymbolTy.new,
           "bool"     => IR::Type::BoolTy.new,
           "nil"      => IR::Type::NilTy.new,

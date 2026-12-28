@@ -872,23 +872,29 @@ node type, and the list is explicit in `src/tartan/frontends/ruby/subset.cr`: `m
 can produce is either translated by the adapter or listed with a reason, so a new prism release fails a test instead of
 quietly shrinking what the frontend reads, and a node that gains support has to lose its stale entry.
 
-Ranking those cutoffs over 1,497 gem `lib` directories (91,037 files) gives the work order. The frontend reached 92,949
-methods there and recorded 145,264 cutoffs; the largest groups were:
+Ranking those cutoffs over 65 pinned gem `lib` directories (4,622 files) gives the current work order. The frontend
+reached 39,924 methods there and recorded 42,499 cutoffs (121 at file level); the largest method groups were:
 
 | Cutoffs |                                                                        Construct |
 |---------|---------------------------------------------------------------------------------:|
-| 16,049  |                                    a constant path (`File::SEPARATOR`, `Gem::X`) |
-| 10,289  | a call whose return type nothing declares (`[]`, `[]=`, `attributes`, `options`) |
-| 6,463   |                                                              multiple assignment |
-| 4,315   |                                                        `super` without arguments |
-| 4,216   |                                                                     `@x \|\|= v` |
-| 3,698   |                                                                `self` as a value |
-| 3,337   |                                                                   method aliases |
-| 3,156   |                                                                 a splat argument |
-| 2,792   |                                                           `super` with arguments |
-| 2,156   |                                                                  `class << self` |
-| 2,033   |                                                           `new` with no contract |
-| 2,017   |                                                                          `yield` |
+| 34,904  | a call whose return type nothing declares (`[]` 7,200, `class` 454, `to_s` 411) |
+| 1,566   |                                                                 a splat argument |
+| 1,534   |                                                        `super` without arguments |
+| 885     |                                                                          `yield` |
+| 844     |                                                           `super` with arguments |
+| 545     |                                                                           `next` |
+| 341     |                                                an abstract method without a body |
+| 336     |                                                                   `x[i] \|\|= v` |
+| 194     |                             a multiple assignment with more than plain names |
+| 158     |                                                                          `break` |
+| 153     |                                                          an interpolated regexp |
+| 148     |                                                                class variables |
+
+The sample is pinned in `scripts/ruby_gem_corpus.txt`, the full breakdown is in `scripts/ruby_cutoffs.json`, and
+`ruby scripts/check_ruby_cutoffs.rb [--fetch] [--check] [--save]` refreshes or checks it without running Lean; the
+gem archives live in a cache outside the repository. This replaces the earlier 1,497-gem snapshot, which predated
+support for constant paths, plain multiple assignment, `@x ||= v` and `class << self`. The run recorded 9 parse
+errors, all ERB generator templates under devise, so none of them contributes a construct below.
 
 That ranking is honest about its own shape: it counts the first unsupported construct of each method, not every
 construct in the file, so fixing one entry does not remove its whole number. It ranks work, it does not estimate it.
@@ -1008,10 +1014,14 @@ ruby scripts/check_self_coverage.rb
 ruby scripts/check_premise_digests.rb --check
 ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
+ruby scripts/yarv_insns.rb --check
+ruby scripts/yarv_insns.rb
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
+ruby scripts/check_core_drift.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ./bin/tartan runtime --self-test
+ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
 ./scripts/check_claims.sh --self-test
 ruby scripts/check_workflows.rb
@@ -1026,7 +1036,9 @@ The round trip is checked by `ruby scripts/check_round_trip.rb`; it needs the bu
 `ruby scripts/check_agrees_source.rb --self-test` ties the agreement fixtures to real CRuby and Crystal runs and needs
 the built binary, `ruby`, `crystal` and Lean. `ruby scripts/check_rbs_corpus.rb --fetch --check` converts pinned gem
 signature files into declarations documents and fails when conversion drops or a diagnostic appears; `--write-baseline`
-refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_core_drift.rb --check` drives the 1,582 converted rbs 4.3.0
+core signatures against real CRuby, classifies mismatches as documented overrides, converter limitations or drift, and
+keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
@@ -1060,10 +1072,22 @@ command, and `--self-test` covers reopened definitions, formatting-only edits, b
 module and ratchets line and branch counts against `scripts/script_coverage.json`; a new script without a self-test must
 be added to the exclusion map with a reason, and `--save` refreshes the baseline after the numbers rise.
 
+`ruby scripts/check_crystal_types.rb --fetch --check` asks the Crystal compiler for the type of every local it has a
+context for (`crystal tool context -f json`) and compares it with the type TARTAN's Crystal frontend assigned to the
+same variable. Positions where TARTAN says `top` while the compiler knows a concrete type count as frontend gaps, two
+concrete but different types count as compiler surprises, and a compiler type that narrows a TARTAN union counts as a
+limit. The corpus is `corpus/crystal` plus the pinned `shards 0.19.0` shard fetched into a cache; the baseline
+`scripts/crystal_types.json` is grow-only for matched positions and fails when a gap or surprise rises.
+
 `ruby scripts/check_cruby_corpus.rb --fetch --check` compares proven primitive types with what CRuby returns on the
 pinned library corpus, which is fetched into a cache and never committed. The baseline is exact, and a held-verdict
 file pins which methods must stay proven while a known-holes file may only shrink; [CRUBY-CORPUS.md](CRUBY-CORPUS.md)
 records the categories, the registries and what the check cannot see.
+
+`ruby scripts/yarv_insns.rb --check` compares the YARV instruction table parsed from CRuby's `insns.def` with
+`scripts/yarv_insns.json`, and `ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
+`samples/ruby` to check stack depth at every `leave`; `--table` (with `--json`), `--dump`, `--save` and
+`--self-test` print and refresh the table. [YARV.md](YARV.md) records the pinned source, exit codes and the limits.
 
 `ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
 (gem 0.3.3, installed with `gem install` on demand) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
@@ -1154,7 +1178,12 @@ of being claimed as proved.
 
 Guard tracking follows negated conditions, early-return guards and loop conditions:
 `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`, a `while` or `for` condition protects its
-body, and a `do` body is checked before its condition. The C fixtures are also checked with
+body, and a `do` body is checked before its condition. The recognized guards are `RB_TYPE_P` (including the
+`__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
+`rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
+a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
+records the type it checks, and an access is cleared only by a guard of the matching type, so
+`RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; unsupported statements such as `goto` and switches become per-function cutoffs instead
@@ -1164,8 +1193,9 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
-[AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json and msgpack
-extensions, and locally generated ZJIT dumps, including the false-positive explanations and the remaining limits.
+[AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
+openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
+remaining limits.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off

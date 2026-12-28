@@ -117,6 +117,41 @@ describe Tartan::Frontends::Ruby::Frontend do
     branch.else_branch.static_type.should eq(int_type)
   end
 
+  it "keeps the nil path of a bare return in the inferred return type" do
+    method = single_method(<<-RUBY)
+      def early(x)
+        return if x
+        1
+      end
+      RUBY
+    nil_type = Tartan::IR::Type::NilTy.new
+    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, nil_type]))
+  end
+
+  it "includes explicit early returns in the inferred return type" do
+    result = translate_source(<<-RUBY)
+      def both(x)
+        return 5 if x
+        "s"
+      end
+
+      def bare(x)
+        return if x
+      end
+
+      def in_block
+        [1, 2].each do |item|
+          return item if item == 2
+        end
+        "done"
+      end
+      RUBY
+    types = result.methods.to_h { |method| {method.name, method.return_type} }
+    types["both"].should eq(Tartan::IR::Type::Union.new([int_type, string_type]))
+    types["bare"].should eq(Tartan::IR::Type::NilTy.new)
+    types["in_block"].should eq(Tartan::IR::Type::Union.new([int_type, string_type]))
+  end
+
   it "turns a translator bug into a cutoff for that method only" do
     result = translate_source(<<-RUBY)
       def broken
@@ -135,6 +170,24 @@ describe Tartan::Frontends::Ruby::Frontend do
     cutoff = result.cutoffs.find! { |event| event.symbol == "broken" }
     cutoff.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
     cutoff.message.should contain("internal error: unknown local variable: old")
+  end
+
+  it "translates Int64 bounds and cuts off a literal outside Int64" do
+    result = translate_source(<<-RUBY)
+      def smallest
+        -9223372036854775808
+      end
+
+      def huge
+        9223372036854775808
+      end
+      RUBY
+    result.methods.map(&.name).should eq(["smallest"])
+    result.methods.first.return_type.should eq(int_type)
+    result.cutoffs.size.should eq(1)
+    result.cutoffs.first.symbol.should eq("huge")
+    result.cutoffs.first.reason.should eq(Tartan::IR::CutoffReason::UnsupportedSyntax)
+    result.cutoffs.first.message.should contain("integer literal outside Int64")
   end
 
   it "records a cutoff for a construct outside the subset" do
@@ -1513,6 +1566,29 @@ describe Tartan::Frontends::Ruby::Frontend do
     declarations = %({"owner": "Builder", "method": "merge", "class_method": false, "params": [], "return_type": "self"})
     result = translate_declared(source, declarations)
     result.methods.first.return_type.should eq(nominal_type("Builder"))
+  end
+
+  it "types self inside a reopened primitive class as the primitive type" do
+    source = <<-RUBY
+      class Integer
+        def prime_division(generator = nil)
+          Prime.prime_division(self, generator)
+        end
+      end
+      RUBY
+    declarations = <<-JSON
+      {"owner": "Prime", "method": "prime_division", "class_method": true,
+       "params": [{"name": "value", "type": "Integer", "kind": "required"},
+                  {"name": "generator", "type": "untyped", "kind": "optional"}],
+       "return_type": "untyped"},
+      {"owner": "Integer", "method": "prime_division", "class_method": false,
+       "params": [{"name": "generator", "type": "untyped", "kind": "optional"}],
+       "return_type": "untyped"}
+      JSON
+    result = translate_declared(source, declarations)
+    method = result.methods.find!(&.name.==("prime_division"))
+    call = method.body.as(Tartan::IR::Call)
+    call.args.first.static_type.should eq(int_type)
   end
 
   it "types a method that returns a class constant" do

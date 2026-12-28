@@ -32,7 +32,8 @@ can dominate the run.
 - `unobserved`: the method has a static type but the run never called it.
 - `observed_only`: the run observed a method that static translation could not type (for example a method defined at
   runtime with `define_method`), or a method whose static translation was a cutoff. The observation is still recorded
-  with its call count and classes, but there is no static obligation to compare against.
+  with its call count and classes, but there is no static obligation to compare against. A cutoff expectation is not
+  enforced, so its observations are reported without violations unless a declaration supplied the expected type.
 
 Reports are deterministic and contain no memory addresses or default values. Class names are normalized to Tartan
 types: Ruby `Integer` is `IntTy`, `String` is `StringTy`, `TrueClass` and `FalseClass` are `BoolTy`, `NilClass` is
@@ -104,13 +105,17 @@ it was verified against.
 
 ## A real run on docscribe-tartan
 
-On 2026-12-25, `tartan runtime --paths lib --format json -- bundle exec rspec` ran from the docscribe-tartan checkout
-(commit `1d6dcc1`, 65 rspec examples, 0 failures). The report covered 204 methods: 170 observed, 6 `matches`, 158
-`observed_only` cutoffs, 34 `unobserved`, 565 sampled containers, 1 unsampled and 6 `violated`. The six violations are
-return observations where the static inference promised a non-nil class and the runtime returned `nil` (for example
-`Client#fallback_verify_method`, `Declarations#signature_values`), which is the kind of mismatch between an inferred
-type and a real return path the observer exists to surface. The report is deterministic: two consecutive runs
-produced identical summaries and method entries.
+On 2026-12-26, `tartan runtime --paths lib --format json -- bundle exec rspec` ran from the docscribe-tartan checkout
+(commit `1d6dcc1`, 65 rspec examples, 0 failures). The report covered 204 methods: 170 observed, 6 `matches`, 164
+`observed_only` cutoffs, 34 `unobserved`, 565 sampled containers, 1 unsampled and 0 `violated`, exiting 0. The report
+is deterministic: two consecutive runs produced identical summaries and method entries.
+
+An earlier run on 2026-12-25 reported six violations and two more after the bare-return fix. All of them came from the
+collector, not from the gem: Ruby fires a `:return` trace event with a `nil` value when a method exits through an
+exception (for example `Client#fallback_verify_method` raising `UnknownMethodError` for an unknown symbol), so an
+unwind was recorded as a `nil` return. The collector now tracks `:raise` and `:rescue` events and skips returns from
+frames the exception unwound through. The two remaining violations after the bare-return fix were this exception-exit
+artefact, not missing `nil` paths.
 
 ## Measured overhead
 
@@ -123,6 +128,8 @@ collection elements; narrowing `--paths` and lowering `--samples` or `--depth` r
 
 - The collector runs in one Ruby process. Child processes created with `fork` or `spawn`, and calls made on other
   threads, are not observed; the report only covers the main observed process.
+- A method that exits through an exception has no return value. The collector tracks `:raise` and `:rescue` events and
+  skips the `:return` event Ruby fires with `nil` while the exception unwinds, so only real returns are compared.
 - C methods and Ruby methods implemented in extensions are not traced by TracePoint unless `--c-calls` is passed, and
   even then they are only counted per `Class#method` without argument or return checks. Methods defined through
   `method_missing` are not observed unless Ruby dispatches a real Ruby method. `define_method` methods are observed as

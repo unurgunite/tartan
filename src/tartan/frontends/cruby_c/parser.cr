@@ -15,6 +15,10 @@ module Tartan
       module Parser
         extend self
 
+        # A guard says that `variable` holds a value of `type` ("string" or
+        # "array"; any other constant keeps its name) when `positive` holds.
+        alias Guard = NamedTuple(name: String, variable: String, type: String, positive: Bool)
+
         CLANG_ENV = "TARTAN_CLANG"
         CLANG     = "clang"
 
@@ -124,7 +128,7 @@ module Tartan
           when "CompoundStmt"                               then visit_compound(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "ForStmt", "WhileStmt", "DoStmt"             then visit_loop(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "SwitchStmt", "GotoStmt", "IndirectGotoStmt" then visit_unsupported(node, object, function, path, calls, checks, accesses, findings, cutoffs, guards)
-          else                                                   each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+          else                                                   each_child(object) { |child| visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
           end
         end
 
@@ -209,7 +213,7 @@ module Tartan
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
           guards : Hash(String, String),
-        ) : {String, String, Bool}?
+        ) : Guard?
           return unless condition
           visit(condition, function, path, calls, checks, accesses, findings, cutoffs, guards.dup)
           guard_for(condition)
@@ -262,7 +266,7 @@ module Tartan
         private def branch_guards(condition : JSON::Any?, guards : Hash(String, String)) : {Hash(String, String), Hash(String, String)}
           then_guards = guards.dup
           else_guards = guards.dup
-          condition.try { |child| guard_for(child).try { |guard| apply_guard(guard[2] ? then_guards : else_guards, guard) } }
+          condition.try { |child| guard_for(child).try { |guard| apply_guard(guard[:positive] ? then_guards : else_guards, guard) } }
           {then_guards, else_guards}
         end
 
@@ -310,12 +314,19 @@ module Tartan
           if guard_name?(name)
             checks << LowCheck.new(name, call.variable, call.span)
             if variable = call.variable
-              guards[variable] = name
+              guards[variable] = guard_call_type(name, call)
             end
           elsif operation = access_name?(name)
             accesses << LowFieldAccess.new(operation, call.variable, call.span)
             record_unguarded(call, function, operation, findings, guards)
+          elsif getmem?(name)
+            accesses << LowFieldAccess.new("RSTRING_GETMEM", call.variable, call.span)
+            record_unguarded(call, function, "RSTRING_GETMEM", findings, guards)
           end
+        end
+
+        private def getmem?(name : String) : Bool
+          name == "RSTRING_GETMEM" || name == "rstring_getmem"
         end
 
         private def record_unguarded(
@@ -325,11 +336,22 @@ module Tartan
           findings : Array(Finding),
           guards : Hash(String, String),
         ) : Nil
-          return if call.variable && guards.has_key?(call.variable)
-          findings << Finding.new(
-            call.span.file, function, operation, call.variable, call.span,
-            "#{operation} on #{call.variable || "an argument"} has no preceding RB_TYPE_P or Check_Type guard",
-          )
+          required = operation.starts_with?("RSTRING") ? "string" : "array"
+          return if call.variable && guards[call.variable]? == required
+          message = if (variable = call.variable) && (guarded = guards[variable]?)
+                      "#{operation} on #{variable} is guarded as #{guarded}, not #{required}"
+                    else
+                      "#{operation} on #{call.variable || "an argument"} has no preceding RB_TYPE_P or Check_Type guard"
+                    end
+          findings << Finding.new(call.span.file, function, operation, call.variable, call.span, message)
+        end
+
+        # A statement-level guard call carries its type in the second argument
+        # (`Check_Type(x, T_STRING)`); StringValue expands to rb_string_value
+        # and always yields a String.
+        private def guard_call_type(name : String, call : LowCall) : String
+          return "string" if name.starts_with?("rb_string_value")
+          type_from_name(call.arguments[1]?.try(&.name))
         end
 
         private def each_child(node : Hash(String, JSON::Any), &block : JSON::Any -> Nil) : Nil
@@ -366,30 +388,39 @@ module Tartan
 
         # A guard is {check name, variable, holds when the condition is true}.
         # Negation flips the holds flag so `if (!RB_TYPE_P(x, T_ARRAY))` only
-        # protects the else branch, and `&&` keeps a guard that is true in both
-        # operands.
-        private def guard_for(node : JSON::Any, positive : Bool = true) : {String, String, Bool}?
+        # protects the else branch, `&&` keeps a guard that is true in both
+        # operands, and a `?:` (RB_TYPE_P's __builtin_constant_p fastpath in
+        # real headers) keeps the guard only when both arms agree on it.
+        private def guard_for(node : JSON::Any, positive : Bool = true) : Guard?
           object = node.as_h? || return
           case object["kind"]?.try(&.as_s?)
-          when "UnaryOperator"  then negated_guard(object, positive)
-          when "ParenExpr"      then first_guard(object, positive)
-          when "BinaryOperator" then conjunction_guard(object, positive)
-          when "CallExpr"       then call_guard(object, positive)
+          when "UnaryOperator"                 then negated_guard(object, positive)
+          when "ParenExpr", "ImplicitCastExpr" then first_guard(object, positive)
+          when "BinaryOperator"                then binary_guard(object, positive)
+          when "ConditionalOperator"           then conditional_guard(object, positive)
+          when "CallExpr"                      then call_guard(object, positive)
           end
         end
 
-        private def negated_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+        private def negated_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
           return unless object["opcode"]?.try(&.as_s?) == "!"
           child = object["inner"]?.try(&.as_a?).try(&.first?)
           child.try { |value| guard_for(value, !positive) }
         end
 
-        private def first_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+        private def binary_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
+          opcode = object["opcode"]?.try(&.as_s?)
+          return conjunction_guard(object, positive) if opcode == "&&"
+          return equality_guard(object, positive) if opcode.in?({"==", "!="})
+          nil
+        end
+
+        private def first_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
           child = object["inner"]?.try(&.as_a?).try(&.first?)
           child.try { |value| guard_for(value, positive) }
         end
 
-        private def conjunction_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
+        private def conjunction_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
           return unless object["opcode"]?.try(&.as_s?) == "&&"
           object["inner"]?.try(&.as_a?).try &.each do |child|
             found = guard_for(child, positive)
@@ -398,34 +429,200 @@ module Tartan
           nil
         end
 
-        private def call_guard(object : Hash(String, JSON::Any), positive : Bool) : {String, String, Bool}?
-          call = call_for(object, "")
-          return unless call && guard_name?(call.name) && (variable = call.variable)
-          {call.name, variable, positive}
+        # `rb_type(x) == T_ARRAY` narrows just like RB_TYPE_P; `!=` narrows the
+        # else branch, which positive=false already encodes.
+        private def equality_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
+          opcode = object["opcode"]?.try(&.as_s?)
+          return unless opcode.in?({"==", "!="})
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            next unless child_object = child.as_h?
+            name, variable = call_shape(child_object) || next
+            next unless name == "rb_type" && variable
+            constant = children.find { |other| type_constant?(other) } || next
+            return {name: "rb_type_p", variable: variable, type: type_from_name(referenced_name(constant)), positive: positive != (opcode == "!=")}
+          end
+          nil
         end
 
-        private def apply_guard(guards : Hash(String, String), guard : {String, String, Bool}) : Nil
-          if guard[2]
-            guards[guard[1]] = guard[0]
+        # The callee name and the first argument's declared name, without the
+        # source span `call_for` requires: macro-expanded nodes from a header
+        # carry offsets but no line, and guard detection must still see them.
+        private def call_shape(object : Hash(String, JSON::Any)) : {String, String?}?
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          name = children.first?.try { |child| referenced_name(child) } || return
+          variable = children[1]?.try { |child| referenced_name(child) }
+          {name, variable}
+        end
+
+        # `rb_type(x) == T_ARRAY` compares against a type constant: an enum
+        # constant in the Ruby headers, an integer literal in older stubs.
+        private def type_constant?(node : JSON::Any) : Bool
+          object = node.as_h? || return false
+          return true if object["kind"]?.try(&.as_s?).try(&.in?({"IntegerLiteral", "CharacterLiteral"}))
+          if reference = object["referencedDecl"]?.try(&.as_h?)
+            return true if reference["kind"]?.try(&.as_s?) == "EnumConstantDecl"
+          end
+          children = object["inner"]?.try(&.as_a?)
+          return false unless children
+          # An implicit cast around a constant still names the type constant.
+          children.any? { |child| type_constant?(child) }
+        end
+
+        # The guarded type of a type constant name: Ruby's enum constants are
+        # RUBY_T_STRING / RUBY_T_ARRAY, older stubs and macros use T_STRING /
+        # T_ARRAY. Anything else keeps its name so the finding can name it.
+        private def type_from_name(name : String?) : String
+          return "string" if name && name.ends_with?("T_STRING")
+          return "array" if name && name.ends_with?("T_ARRAY")
+          name || "another type"
+        end
+
+        # RB_TYPE_P under Clang expands to a __builtin_constant_p ternary; both
+        # arms still check the type, so the guard holds either way.
+        private def conditional_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            found = guard_for(child, positive)
+            return found if found
+          end
+          nil
+        end
+
+        private def call_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
+          name, variable = call_shape(object) || return
+          return unless guard_name?(name) && variable
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          type = if name.starts_with?("rb_string_value")
+                   "string"
+                 elsif children.size >= 3
+                   type_from_name(referenced_name(children[2]))
+                 else
+                   "another type"
+                 end
+          {name: name, variable: variable, type: type, positive: positive}
+        end
+
+        private def apply_guard(guards : Hash(String, String), guard : Guard) : Nil
+          if guard[:positive]
+            guards[guard[:variable]] = guard[:type]
           else
-            guards.delete(guard[1])
+            guards.delete(guard[:variable])
           end
         end
 
         # An `if` whose branch returns can leave its condition's guard in force
         # for the statements that follow: `if (!guard) return;` protects the
         # rest of the function.
-        private def post_guard(node : JSON::Any) : {String, String, Bool}?
+        private def post_guard(node : JSON::Any) : Guard?
           object = node.as_h? || return
-          return unless object["kind"]?.try(&.as_s?) == "IfStmt"
+          case object["kind"]?.try(&.as_s?)
+          when "IfStmt"         then if_post_guard(object)
+          when "VarDecl"        then declaration_guard(object)
+          when "DeclStmt"       then decl_stmt_guard(object)
+          when "BinaryOperator" then assignment_guard(object)
+          when "CallExpr"       then call_guard(object, true)
+          end
+        end
+
+        private def if_post_guard(object : Hash(String, JSON::Any)) : Guard?
           children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
           guard = children[0]?.try { |child| guard_for(child) }
           return unless guard
           if children[1]?.try { |child| terminates?(child) }
-            {guard[0], guard[1], !guard[2]}
+            guard.merge(positive: !guard[:positive])
           elsif children[2]?.try { |child| terminates?(child) }
             guard
           end
+        end
+
+        private def decl_stmt_guard(object : Hash(String, JSON::Any)) : Guard?
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            child_object = child.as_h?
+            next unless child_object && child_object["kind"]?.try(&.as_s?) == "VarDecl"
+            found = declaration_guard(child_object)
+            return found if found
+          end
+        end
+
+        private def declaration_guard(object : Hash(String, JSON::Any)) : Guard?
+          name = object["name"]?.try(&.as_s?)
+          return unless name
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          children.each do |child|
+            found = factory_guard(child, name)
+            return found if found
+          end
+        end
+
+        private def assignment_guard(object : Hash(String, JSON::Any)) : Guard?
+          return unless object["opcode"]?.try(&.as_s?) == "="
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          return unless children.size == 2
+          factory_guard(children[1], children[0].try { |child| referenced_name(child) })
+        end
+
+        # `str = rb_str_new(...)` and friends leave the variable holding a String.
+        # Header macros wrap the call in a constant-p ternary, so descend through
+        # wrappers and accept the guard when every branch is a factory.
+        private def factory_guard(node : JSON::Any, variable : String?) : Guard?
+          return unless variable
+          names = factory_names(node)
+          return if names.empty?
+          return unless names.all? { |name| string_factory?(name) }
+          {name: names.first, variable: variable, type: "string", positive: true}
+        end
+
+        private def factory_names(node : JSON::Any) : Array(String)
+          object = node.as_h? || return [] of String
+          case object["kind"]?.try(&.as_s?)
+          when "CallExpr"
+            callee = object["inner"]?.try(&.as_a?).try(&.first?)
+            callee ? factory_callee_names(callee) : [] of String
+          when "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr", "ConditionalOperator"
+            names = [] of String
+            each_child(object) { |child| names.concat(factory_names(child)) }
+            names.uniq
+          else
+            [] of String
+          end
+        end
+
+        # A header macro like rb_str_new() expands to a constant-p ternary whose
+        # branches call the real factory, so read only callee names, not arguments.
+        private def factory_callee_names(node : JSON::Any) : Array(String)
+          object = node.as_h? || return [] of String
+          case object["kind"]?.try(&.as_s?)
+          when "DeclRefExpr"
+            name = referenced_name(node)
+            return [] of String unless name
+            return [] of String if name.starts_with?("__builtin_")
+            [name.starts_with?("rbimpl_") ? "rb_#{name.lchop("rbimpl_")}" : name]
+          when "CallExpr"
+            callee = object["inner"]?.try(&.as_a?).try(&.first?)
+            callee ? factory_callee_names(callee) : [] of String
+          when "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr", "ConditionalOperator", "BinaryOperator"
+            names = [] of String
+            each_child(object) { |child| names.concat(factory_callee_names(child)) }
+            names.uniq
+          else
+            [] of String
+          end
+        end
+
+        private def referenced_names(node : JSON::Any) : Array(String)
+          names = [] of String
+          collect_referenced_names(node, names)
+          names
+        end
+
+        private def collect_referenced_names(node : JSON::Any, names : Array(String)) : Nil
+          return unless object = node.as_h?
+          if name = object["referencedDecl"]?.try(&.as_h?).try(&.["name"]?).try(&.as_s?)
+            names << name
+          end
+          each_child(object) { |child| collect_referenced_names(child, names) }
         end
 
         private def terminates?(node : JSON::Any) : Bool
@@ -437,7 +634,46 @@ module Tartan
           children.last?.try { |child| terminates?(child) } || false
         end
 
-        GUARDS   = {"rb_type_p", "check_type", "RB_TYPE_P", "Check_Type"}
+        # `rbimpl_RB_TYPE_P_fastpath` is the constant-folded arm of RB_TYPE_P in
+        # the shipped Ruby 4.0 headers, so the guard name has to include it.
+        GUARDS = {
+          "rb_type_p", "rb_check_type", "check_type", "rbimpl_RB_TYPE_P_fastpath",
+          "RB_TYPE_P", "Check_Type", "StringValue",
+          # `StringValue` and friends are macros over these calls in the
+          # shipped headers, so the guard is the expansion, not the spelling.
+          "rb_string_value", "rb_string_value_ptr", "rb_string_value_cstr",
+        }
+
+        # Ruby C API families whose functions return a String. The prefixes
+        # cover the constructors, converters and mutators declared in
+        # ruby/internal/intern/string.h, ruby/internal/encoding/string.h,
+        # ruby/internal/intern/sprintf.h and the object-to-string helpers.
+        # Functions in those headers that return another type are deliberately
+        # outside every prefix: rb_str_equal returns a boolean, rb_str_intern a
+        # Symbol, rb_str_length and rb_str_to_inum an Integer, rb_str_split an
+        # Array, rb_check_string_type a String or nil. Keeping the families
+        # narrow means a function this model does not know stays an unguarded
+        # access (a false positive) instead of silently becoming a guard.
+        STRING_FACTORY_PREFIXES = %w[
+          rb_str_new rb_str_buf_new rb_str_dup rb_str_sub rb_str_plus rb_str_times
+          rb_str_format rb_str_to_str rb_str_to_interned_str rb_str_drop_bytes
+          rb_str_inspect rb_str_dump rb_str_succ rb_str_tmp_new rb_str_resurrect
+          rb_str_scrub rb_str_encode rb_str_export rb_str_conv_enc rb_str_ellipsize
+          rb_str_cat rb_str_buf_cat rb_str_buf_append rb_str_append rb_str_concat
+          rb_str_replace rb_str_resize rb_str_freeze rb_str_locktmp rb_str_unlocktmp
+          rb_str_vcatf
+          rb_usascii_str_new rb_utf8_str_new rb_enc_str_new rb_enc_str_buf_cat
+          rb_enc_uint_chr rb_external_str_new rb_locale_str_new rb_filesystem_str_new
+          rb_sprintf rb_vsprintf rb_enc_sprintf rb_enc_vsprintf rb_f_sprintf
+          rb_obj_as_string rb_any_to_s rb_id2str rb_sym2str rb_sym_to_s
+          rb_interned_str rb_enc_interned_str rb_inspect rb_ary_to_s rb_big2str
+          rb_fix2str rb_econv_str_ rb_econv_substr_
+        ]
+
+        def string_factory?(name : String) : Bool
+          STRING_FACTORY_PREFIXES.any? { |prefix| name.starts_with?(prefix) }
+        end
+
         ACCESSES = {
           "rarray_len"   => "RARRAY_LEN",
           "rb_array_len" => "RARRAY_LEN",

@@ -70,6 +70,29 @@ describe Tartan::Frontends::Ruby::Serializer do
     source.byte_slice(definition.location.start, definition.location.length).should eq("def label\n  1\nend")
   end
 
+  it "decodes integers across the full 32-bit word range" do
+    values = {
+      "-2147483648"          => -2147483648_i64,
+      "2147483647"           => 2147483647_i64,
+      "2147483648"           => 2147483648_i64,
+      "4294967295"           => 4294967295_i64,
+      "4294967296"           => 4294967296_i64,
+      "-9223372036854775808" => Int64::MIN,
+      "9223372036854775807"  => Int64::MAX,
+    }
+    values.each do |literal, expected|
+      node = ruby_first(ruby_parse("#{literal}\n"))
+      node.int?("value").should eq(expected)
+    end
+  end
+
+  it "keeps an integer outside Int64 as a big integer" do
+    node = ruby_first(ruby_parse("9223372036854775808\n"))
+
+    node.int?("value").should be_nil
+    node.big_int?("value").should eq(BigInt.new("9223372036854775808"))
+  end
+
   it "collects parse warnings" do
     serializer = Tartan::Frontends::Ruby::Serializer.new("x = 1\n", Tartan::Frontends::Ruby::Prism.serialize("x = 1\n"))
 

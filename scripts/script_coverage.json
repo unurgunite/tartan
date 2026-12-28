@@ -21,6 +21,16 @@
         100
       ]
     },
+    "check_core_drift.rb": {
+      "lines": [
+        131,
+        607
+      ],
+      "branches": [
+        33,
+        357
+      ]
+    },
     "check_corpus_fixtures.rb": {
       "lines": [
         93,
@@ -41,14 +51,24 @@
         143
       ]
     },
+    "check_crystal_types.rb": {
+      "lines": [
+        137,
+        407
+      ],
+      "branches": [
+        62,
+        255
+      ]
+    },
     "check_external_targets.rb": {
       "lines": [
-        64,
-        146
+        62,
+        138
       ],
       "branches": [
         17,
-        71
+        69
       ]
     },
     "check_gem_rbs.rb": {
@@ -101,6 +121,16 @@
         103
       ]
     },
+    "check_ruby_cutoffs.rb": {
+      "lines": [
+        109,
+        195
+      ],
+      "branches": [
+        26,
+        88
+      ]
+    },
     "check_script_coverage.rb": {
       "lines": [
         159,
@@ -119,6 +149,16 @@
       "branches": [
         30,
         50
+      ]
+    },
+    "yarv_insns.rb": {
+      "lines": [
+        269,
+        451
+      ],
+      "branches": [
+        51,
+        199
       ]
     }
   }

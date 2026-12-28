@@ -52,6 +52,85 @@ Example commands (the include paths point at the extracted CRuby tree and the in
 
 The cutoffs are mostly `cutoff.unsupported_syntax` from `switch` and `goto` statements, which the audit records instead of guessing.
 
+## v0.3.1 pilot on installed C extension gems
+
+First pass on `json-3.3.2`, `msgpack-1.8.7` and `oj-3.17.8`; second pass adds `openssl-4.1.0`, `nio4r-2.7.5`
+and `pg-1.7.1-arm64-darwin`, all from the gems installed with Ruby 4.0.10. Every run uses the same
+`Apple clang 21.0.0` driver with `--include` for the Ruby headers (`rubyhdrdir`, `rubyarchhdrdir`), plus the
+OpenSSL 3.5 headers for `openssl` and `libpq` for `pg`. No gem sources are committed; the cache stays outside
+the repository.
+
+| Input | Functions | Findings | Cutoffs | Before model changes |
+| --- | ---: | ---: | ---: | ---: |
+| `json-3.3.2` `parser.c generator.c` | 418 | 24 | 60 | 30 |
+| `msgpack-1.8.7` `ext/msgpack/*.c` | 1548 | 74 | 25 | 91 |
+| `oj-3.17.8` `ext/oj/*.c` | 45030 | 78 | 228 | 177 |
+| `openssl-4.1.0` `ext/openssl/*.c` | 14394 | 42 | 101 | 231 |
+| `nio4r-2.7.5` `ext/**/*.c` | 882 | 4 | 10 | 4 |
+| `pg-1.7.1-arm64-darwin` `ext/*.c` | 2086 | 44 | 71 | 44 |
+
+The findings left after the second pass fall into four shapes, none of which looked like a confirmed gem bug:
+
+- Constructor and factory results: `rb_str_new`, `rb_str_buf_new`, `rb_str_new_cstr` and friends now clear the
+  guard, so what remains are results of local helpers and library calls (`ossl_str_new`, `ossl_to_der`,
+  `rb_protect`, `rb_convert_type`, `rb_funcall(... inspect ...)`, `rb_attr_get`). Following them needs
+  interprocedural summaries or runtime type knowledge that c-audit does not have.
+- Struct fields: `RSTRING_PTR(this->null_string)` in `pg` is reported against the struct, not a local, because
+  field accesses are not typed. The reported variable is the first name inside the access expression.
+- Guards established inside a conditional branch, such as `if (!NIL_P(str)) StringValue(str);` followed by a
+  later use after a second `if (NIL_P(str)) str = ...` factory branch. The branch-local guard does not survive
+  the join.
+- `switch (rb_type(v))` dispatch and `switch` statements themselves stay unsupported cutoffs, so guards written
+  inside a `case` are only tracked when the `case` body calls the guard directly.
+
+The strongest candidate for a later check is still the `oj` `custom.c`/`dump.c` wrapper `oj_safe_string_convert`,
+which calls `StringValue(rstr)` in `oj.h` and then hands `rstr` to `RSTRING_PTR`/`RSTRING_LEN`.
+
+Model changes from these pilots:
+
+- `rb_check_type` and `StringValue` are recognized as guards alongside `Check_Type` and `RB_TYPE_P`.
+- `rb_type(x) == T_ARRAY` (and the negated `!=` form) narrows like `RB_TYPE_P`. The type constant is a macro for
+  an integer literal by the time Clang prints the AST, so the comparison is matched on the literal rather than on
+  a name; guard matching also works without a source span, because macro expansions from a header carry offsets
+  but no line.
+- `RB_TYPE_P` in the shipped Ruby 4.0 headers expands to a `__builtin_constant_p` ternary whose constant arm
+  calls `rbimpl_RB_TYPE_P_fastpath`. Both that name and a `ConditionalOperator` condition are followed, which
+  removes the `rb_num2char_inline` false positives (40 in `oj`, 1 each in `json` and `msgpack`).
+- `RSTRING_GETMEM(str, ptr, len)` is audited as a payload access on its first argument (it expands to
+  `RSTRING_PTR` and `RSTRING_LEN` in real CRuby headers).
+- The `rb_string_value`, `rb_string_value_ptr` and `rb_string_value_cstr` calls behind the `StringValue` macros
+  are guards. Because Ruby 4.0 defines `StringValue(v)` as `rb_string_value(&(v))`, the `&` and the cast are
+  read through.
+- A variable assigned from a string factory carries a string guard from the assignment to the next write.
+  Factories are recognized by Ruby C API family prefix (`STRING_FACTORY_PREFIXES`): `rb_str_new*`,
+  `rb_str_buf_new*`, `rb_str_cat*`, `rb_str_append*`, `rb_str_dup*`, `rb_str_sub*`, `rb_str_encode*`,
+  `rb_str_export*`, `rb_str_conv_enc*`, `rb_str_scrub`, `rb_str_ellipsize`, `rb_str_replace`,
+  `rb_str_resize`, `rb_str_freeze`, `rb_sprintf`/`rb_vsprintf`/`rb_enc_sprintf`/`rb_f_sprintf`,
+  `rb_external_str_new*`, `rb_locale_str_new*`, `rb_filesystem_str_new*`, `rb_obj_as_string`, `rb_id2str`,
+  `rb_sym2str`, `rb_sym_to_s`, `rb_inspect`, `rb_any_to_s`, `rb_ary_to_s`, `rb_big2str`, `rb_fix2str`,
+  `rb_enc_uint_chr`, `rb_econv_str_*`, `rb_econv_substr_*` and the `rb_interned_str*`/`rb_enc_interned_str*`
+  families. The families are deliberately narrow: the VALUE-returning functions in the same Ruby headers
+  that return another type (`rb_str_equal`, `rb_str_intern`, `rb_str_length`, `rb_str_split`,
+  `rb_str_to_inum`, `rb_str2inum`, `rb_check_string_type`) stay outside every prefix, so an unknown
+  function remains an unguarded access instead of silently becoming a guard. The factory macros expand to a
+  `__builtin_constant_p` ternary whose branches call `rb_str_new_static`/`rb_str_new` or
+  `rbimpl_str_new_cstr`/`rb_str_new_cstr`, so only callee names are read from the ternary and the `rbimpl_`
+  prefix is folded onto `rb_`. `spec/fixtures/cruby_c/real_guards.c` covers both directions: a factory from
+  the family clears the access, while `VALUE length = rb_str_length(value); RSTRING_LEN(length)` stays a
+  finding.
+- A bare guard call statement (`Check_Type(x, T_STRING);`, `StringValue(x);`) guards the rest of the block, and
+  statements inside `case` bodies and other generic statement children now go through the same post-statement
+  guard step as top-level compound statements.
+- A guard records the type it checks: `string` for `RB_TYPE_P`/`Check_Type`/`StringValue` with `T_STRING` and
+  for string factories, `array` for `T_ARRAY`, and the constant's name otherwise. An access is cleared only by
+  a guard of the matching type, so `RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported as
+  `RSTRING_LEN on x is guarded as array, not string`. Before this, any guard satisfied any access, which would
+  have hidden a type-confusion bug. None of the six gems contains that shape; the probe and
+  `spec/fixtures/cruby_c/real_guards.c` pin it (`wrong_string_guard`, `wrong_array_guard`).
+- `spec/fixtures/cruby_c/real_guards.c` pins all of the above, including a factory assignment and a factory
+  declaration inside `switch` cases, a statement guard inside a `case`, and a guard whose type does not match
+  the access it would hide.
+
 ## ZJIT audit
 
 Sample one:
@@ -132,7 +211,7 @@ Results: sample one parsed 5 functions and reported 0 candidates; sample two par
 
 ## Documented limits
 
-- `c-audit` recognizes `RB_TYPE_P` and `Check_Type` guards in local control flow. It does not infer types from constructors, class-equality checks, caller dispatch, or `switch` branches, so real code produces both false negatives and false positives.
-- `c-audit` follows functions defined in the audited translation unit; header inline helpers can be reported with their header span, and unsupported statements are recorded as cutoffs.
+- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` guards in local control flow, and string factory results assigned to a local by Ruby C API family prefix. It does not infer types from local helper return values, struct fields, class-equality checks, caller dispatch, or `switch (rb_type(v))` branches, and it does not compare the guarded type with the access type (any guard on the variable satisfies a `RSTRING_*` or `RARRAY_*` access), so real code produces both false negatives and false positives.
+- `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements are recorded as cutoffs.
 - `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.

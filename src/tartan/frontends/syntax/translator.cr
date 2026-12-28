@@ -45,17 +45,15 @@ module Tartan
         )
           @locals = Hash(String, IR::Type).new
           @declared_locals = Set(String).new # typed by annotation or declaration
-          # Instance variables written by this method, so a write followed by a
-          # read is typed.  A call that may mutate the receiver clears it.
+          # Instance variables and globals written by this method; a write
+          # followed by a read is typed, a call that may mutate the receiver
+          # clears the instance variables, and another file may hold a global.
           @ivars = Hash(String, IR::Type).new
-          # Globals written by this method.  A global belongs to the process, so
-          # another file may hold it too; only a write in this method, with no
-          # call in between that could run other code, says what it holds.
           @globals = Hash(String, IR::Type).new
-          @cutoffs = [] of IR::CutoffEvent
-          @hypotheses = [] of IR::Hypothesis
+          @returns = [] of IR::Type # value types of explicit `return`s
           @parameters = [] of IR::Parameter
           @symbol = ""; @declared = nil.as(IR::Type?)
+          @cutoffs = [] of IR::CutoffEvent; @hypotheses = [] of IR::Hypothesis
           # Whether the expression being translated is the body itself, where a
           # promise from the signature answers for an unresolved call.
           @tail_call = false
@@ -82,6 +80,7 @@ module Tartan
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).
         private def start(node : DefNode, owner : String?) : Nil
+          @returns.clear
           @symbol = IR::Method.symbol_for(owner, node.name, node.class_method?)
           @owner = owner
           @class_method = node.class_method?
@@ -127,7 +126,7 @@ module Tartan
           @tail_call = body.is_a?(CallNode)
           expr = translate_expr(body)
           @tail_call = false
-          declared = @declared || expr.static_type.normalize
+          declared = @declared || inferred_return(expr)
           export_globals
           assumptions = @assumptions + @hypotheses.map do |hypothesis|
             IR::Assumption.new("hypothesis", "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})")
@@ -373,11 +372,22 @@ module Tartan
           IR::Loop.new(condition, body).with_span(node.span)
         end
 
+        private def inferred_return(expr : IR::Expr) : IR::Type
+          # An early return typed top would turn every such method into a cutoff,
+          # so it is left out of the method type instead.
+          known = @returns.reject { |type| type.normalize.is_a?(IR::Type::Top) }
+          inferred = known.empty? ? expr.static_type : union_types([expr.static_type] + known)
+          inferred.normalize
+        end
+
         private def translate_leaf(node : Node) : IR::Expr
           case node
-          when VarNode          then translate_var(node)
-          when LitNode          then IR::Literal.new(node.value).with_span(node.span)
-          when ReturnNode       then IR::Return.new(translate_expr(node.value)).with_span(node.span)
+          when VarNode then translate_var(node)
+          when LitNode then IR::Literal.new(node.value).with_span(node.span)
+          when ReturnNode
+            value = translate_expr(node.value)
+            @returns << value.static_type
+            IR::Return.new(value).with_span(node.span)
           when NopNode          then IR::Literal.new(nil).with_span(node.span)
           when UnsupportedNode  then raise_problem(node)
           when ConstantPathNode then translate_constant_path(node)
@@ -1214,7 +1224,7 @@ module Tartan
         # `self` is the object the method was called on, so its type is the
         # class the method belongs to.
         private def self_value(node : SelfNode) : IR::Expr
-          IR::Var.new("self", IR::Type::Nominal.new(@owner || "Object")).with_span(node.span)
+          IR::Var.new("self", owner_type).with_span(node.span)
         end
 
         private def call_return_type(
@@ -1396,9 +1406,24 @@ module Tartan
 
         # `self` means the class the method belongs to, which is known once
         # the method is in hand; a top-level method has no receiver class.
+        OWNER_PRIMITIVES = {
+          "Integer"    => IR::Type::IntTy.new,
+          "Float"      => IR::Type::FloatTy.new,
+          "String"     => IR::Type::StringTy.new,
+          "Symbol"     => IR::Type::SymbolTy.new,
+          "NilClass"   => IR::Type::NilTy.new,
+          "TrueClass"  => IR::Type::BoolTy.new,
+          "FalseClass" => IR::Type::BoolTy.new,
+        }
+
+        private def owner_type : IR::Type
+          owner = @owner || "Object"
+          OWNER_PRIMITIVES[owner]? || IR::Type::Nominal.new(owner)
+        end
+
         private def resolve_self(type : IR::Type) : IR::Type
           return type unless type.is_a?(IR::Type::SelfTy)
-          IR::Type::Nominal.new(@owner || "Object")
+          owner_type
         end
 
         # Resolution order: the declarative contract set, then the structural
