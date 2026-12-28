@@ -42,7 +42,7 @@ describe "scripts/yarv_insns.rb" do
     pending!("CRuby corpus is not cached") unless yarv_corpus_available?
     code, text = yarv_insns_run(["--self-test"])
     code.should eq(0)
-    text.should contain("substituted push and extra pop caught")
+    text.should contain("substituted push, extra pop and stack edge cases caught")
   end
 
   it "checks the table against the committed baseline" do
@@ -94,6 +94,55 @@ describe "scripts/yarv_insns.rb" do
       code, text = yarv_insns_run(["--dump", path])
       code.should eq(1)
       text.should contain("#{path}:3: t: pop at 0003")
+    end
+  end
+
+  it "subtracts a keyword block argument whose flag follows kw:[#<Symbol:...>]" do
+    pending!("CRuby corpus is not cached") unless yarv_corpus_available?
+    dump = <<-DUMP
+      == disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>
+      0000 putself
+      0001 putobject 1
+      0003 getblockparamproxy b@0, 0
+      0006 send <calldata!mid:g, argc:1, kw:[#<Symbol:0x1>], ARGS_BLOCKARG|KWARG>, nil
+      0009 leave
+      DUMP
+    with_yarv_dump(dump) do |path|
+      code, text = yarv_insns_run(["--dump", path, "--json"])
+      code.should eq(0)
+      JSON.parse(text)["candidates"].as_a.should be_empty
+    end
+  end
+
+  it "stops a linear walk at the first leave instead of the dead code after it" do
+    pending!("CRuby corpus is not cached") unless yarv_corpus_available?
+    dump = <<-DUMP
+      == disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>
+      0000 putobject 1
+      0002 leave
+      0003 putnil
+      0004 leave
+      DUMP
+    with_yarv_dump(dump) do |path|
+      code, text = yarv_insns_run(["--dump", path, "--json"])
+      code.should eq(0)
+      JSON.parse(text)["candidates"].as_a.should be_empty
+    end
+  end
+
+  it "uses sp_inc for an instruction whose pops use the ... prefix" do
+    pending!("CRuby corpus is not cached") unless yarv_corpus_available?
+    dump = <<-DUMP
+      == disasm: #<ISeq:t@t.rb:1 (1,0)-(1,5)>
+      0000 putobject 1
+      0002 dup
+      0003 opt_case_dispatch <cdhash>, 7
+      0006 leave
+      DUMP
+    with_yarv_dump(dump) do |path|
+      code, text = yarv_insns_run(["--dump", path, "--json"])
+      code.should eq(0)
+      JSON.parse(text)["candidates"].as_a.should be_empty
     end
   end
 

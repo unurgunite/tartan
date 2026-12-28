@@ -49,11 +49,17 @@ depth they carry and skipping already visited offset/depth pairs. Every `leave` 
 that would go below zero is reported with the file, the source line from the dump, the instruction sequence, the
 opcode and the offset. Any finding is a candidate: reported, exit code 1.
 
-The stack delta comes from the table. Fixed-arity instructions use `pushes - pops`. `send`-like instructions
-(`send`, `opt_send_without_block`, `invokesuper`, `invokeblock`, `opt_duparray_send`, `sendforward`) read `argc` and
-the `BLOCKARG` flag from the calldata operand; the declared `sp_inc` expressions are evaluated over the numeric
-operands for the small grammar CRuby uses there. An opcode that is not in the table is counted in the `unknown` map of
-the report (and printed as `unknown: NAME xCOUNT`), gets delta 0 and is never silently dropped.
+The stack delta comes from the table. Fixed-arity instructions use `pushes - pops`. An instruction whose header uses
+`...` in pops or pushes follows its declared `sp_inc`: `send`-like instructions (`send`, `opt_send_without_block`,
+`invokesuper`, `invokesuperforward`, `invokeblock`, `opt_duparray_send`, `sendforward`) read `argc` and the `BLOCKARG`
+or `FORWARDING` flag from the whole operand text, since a keyword list prints as `kw:[#<Symbol:0x...>]` and its own
+`>` would cut a `<calldata!...>` match short. The rest are evaluated over the numeric operands for the small
+arithmetic grammar CRuby uses there (`sp_inc` is what `comptime_insn_stack_increase` in CRuby uses too). An opcode
+that is not in the table is counted in the `unknown` map of the report (and printed as `unknown: NAME xCOUNT`), gets
+delta 0 and is never silently dropped.
+
+A straight-line walk stops at the first `leave`: CRuby emits an unreachable `putnil; leave` after an explicit
+`return`, which is not part of any path.
 
 Exit codes: 0 every dump balances and the table matches, 1 a stack candidate or a baseline difference was found, 2 a
 missing corpus, missing file or option error.
@@ -72,7 +78,9 @@ missing corpus, missing file or option error.
 ## Self-test and CI
 
 `--self-test` asserts that the parsed table matches the `DEFINE_INSN` count, that swapping `opt_plus`'s pushes is
-caught as a candidate, and that a synthetic dump with an extra `pop` yields exactly one candidate.
+caught as a candidate, that a synthetic dump with an extra `pop` yields exactly one candidate, and that the keyword
+`BLOCKARG` case, the dead code after `leave` and an instruction whose pops use `...` (`opt_case_dispatch`) are
+counted correctly.
 `spec/tartan/yarv_insns_spec.cr` covers the baseline, a substituted baseline row, an unknown opcode, the extra-pop
 candidate's source line and the clean audit over `corpus/ruby` and `samples/ruby`. CI runs `ruby
 scripts/yarv_insns.rb --check` and the audit in the CRuby corpus job, where the pinned tree is already cached.
