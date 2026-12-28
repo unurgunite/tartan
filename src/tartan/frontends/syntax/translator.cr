@@ -541,9 +541,11 @@ module Tartan
         private def translate_truthy_if(node : IfNode, condition : Node) : IR::Expr
           subject = translate_expr(condition)
           saved = @locals.dup
+          narrow_truthy(condition, holds: true)
           then_branch = translate_expr(node.then_node)
           then_locals = @locals.dup
           @locals = saved.dup
+          narrow_truthy(condition, holds: false)
           else_branch = translate_else(node)
           @locals = merge_locals(saved, [then_locals, @locals.dup])
           IR::Branch.new(
@@ -605,6 +607,38 @@ module Tartan
           current = @locals[subject.name]?
           return unless current
           @locals[subject.name] = negated ? without(current, condition.type) : condition.type
+        end
+
+        # A truthy test on a local shows what the branch can hold: the side
+        # that runs when the test holds drops `nil`, and the other side keeps
+        # only the falsy members.  Ruby has two of them, `nil` and `false`, and
+        # the IR has no type for `true` alone, so `Bool` stays on both sides.
+        # Anything else keeps its type: `Top` may hold either value, and a
+        # method call in the condition is not a test the IR can model.
+        private def narrow_truthy(condition : Node, holds : Bool) : Nil
+          return unless condition.is_a?(VarNode)
+          current = @locals[condition.name]?
+          return unless current
+          narrowed = holds ? truthy_type(current) : falsy_type(current)
+          @locals[condition.name] = narrowed if narrowed
+        end
+
+        private def truthy_type(type : IR::Type) : IR::Type?
+          normalized = type.normalize
+          return unless normalized.is_a?(IR::Type::Union)
+          kept = normalized.members.reject(IR::Type::NilTy)
+          return if kept.size == normalized.members.size || kept.empty?
+          IR::Type::Union.new(kept).normalize
+        end
+
+        private def falsy_type(type : IR::Type) : IR::Type?
+          normalized = type.normalize
+          members = normalized.is_a?(IR::Type::Union) ? normalized.members : [normalized]
+          kept = members.select do |member|
+            member.is_a?(IR::Type::NilTy) || member.is_a?(IR::Type::BoolTy)
+          end
+          return if kept.size == members.size || kept.empty?
+          IR::Type::Union.new(kept).normalize
         end
 
         private def without(type : IR::Type, removed : IR::Type) : IR::Type
@@ -1110,9 +1144,25 @@ module Tartan
           end
           old = read.static_type.normalize
           # `x ||= v` runs v only when x is nil or false.  A slot known to be
-          # nil holds v afterwards, not nil | v.
+          # nil holds v afterwards, not nil | v, and a slot that may hold
+          # something else keeps only the truthy side of the old value.
           return op_assign_write(node, value) if node.kind.or? && old.is_a?(IR::Type::NilTy)
-          op_assign_write(node, IR::Phi.new(node.name, [read, value]).with_span(node.span))
+          narrowed = node.kind.operator? ? read : narrowed_op_assign_read(read, node.kind)
+          op_assign_write(node, IR::Phi.new(node.name, [narrowed, value]).with_span(node.span))
+        end
+
+        # `||=` and `&&=` keep opposite sides of the old value: one keeps what
+        # runs when the old value is truthy, the other what runs when it is not.
+        # The narrowed read keeps the slot's kind so the IR shape stays the same.
+        private def narrowed_op_assign_read(read : IR::Expr, kind : OpAssignNode::Kind) : IR::Expr
+          narrowed = kind.or? ? truthy_type(read.static_type) : falsy_type(read.static_type)
+          return read unless narrowed
+          case read
+          when IR::Var        then IR::Var.new(read.name, narrowed)
+          when IR::IvarRead   then IR::IvarRead.new(read.name, narrowed)
+          when IR::GlobalRead then IR::GlobalRead.new(read.name, narrowed)
+          else                     read
+          end
         end
 
         private def op_assign_read(node : OpAssignNode) : IR::Expr
