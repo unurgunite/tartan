@@ -128,7 +128,9 @@ module Tartan
       private def operand_type(opcode : String, index : Int32) : String?
         return unless index < 2
         return "Fixnum" if FIXNUM_OPS.includes?(opcode)
-        return "StringExact" if STRING_OPS.includes?(opcode) || opcode == "StringGetbyte"
+        return "StringExact" if opcode == "StringCopy" || opcode == "StringAppend" ||
+                                opcode == "StringAppendCodepoint" || opcode == "StringGetbyte"
+        return "String" if opcode == "StringConcat"
         nil
       end
 
@@ -136,7 +138,11 @@ module Tartan
         declared_atoms = type_atoms(declared)
         return false if declared_atoms.empty?
         expected_atoms = type_atoms(expected)
-        declared_atoms.all? { |atom| expected_atoms.includes?(atom) }
+        declared_atoms.all? { |atom| atom_covered?(atom, expected_atoms) }
+      end
+
+      private def atom_covered?(atom : String, expected : Array(String)) : Bool
+        expected.includes?(atom) || (atom == "StringExact" && expected.includes?("String"))
       end
 
       private def type_atoms(text : String) : Array(String)
