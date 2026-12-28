@@ -40,6 +40,7 @@ module Tartan
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
+        yarv-audit Audit YARV bytecode against declarations
         declarations Convert RBS and Sorbet RBI into a declarations document
         callers  Check call sites against a declarations document
         runtime  Observe runtime argument and return classes and compare with types
@@ -373,6 +374,25 @@ module Tartan
       error.
       TEXT
 
+    YARV_AUDIT_USAGE = <<-TEXT
+      Usage: tartan yarv-audit [options] PATH.rb
+
+      Translate YARV bytecode into IR and check each call site against a
+      declarations document.  A call whose calldata contradicts a declaration,
+      or whose ARGS_SIMPLE fast path would be unsound, is reported with its
+      source location and a repro command.
+
+      Options:
+        --format FORMAT        text or json (default: text)
+        --declarations PATH    RBS-derived declarations document
+        --dump PATH            audit a saved yarv_dump.rb JSON instead of
+                               compiling PATH.rb
+        -h, --help             Show this help
+
+      Exit codes: 0 no refuted call and no candidate, 1 a refuted call or a
+      candidate was found, 2 a parse, option or toolchain error.
+      TEXT
+
     DECLARATIONS_USAGE = <<-TEXT
       Usage: tartan declarations [options] PATH...
 
@@ -474,8 +494,8 @@ module Tartan
 
     private def self.dispatch(argv : Array(String), output : IO, error : IO, input : IO) : Int32
       case argv.first
-      when "c-audit"    then c_audit(argv[1..], output, error)
-      when "zjit-audit" then zjit_audit(argv[1..], output, error)
+      when "c-audit", "zjit-audit", "yarv-audit"
+        audit_command(argv.first, argv[1..], output, error, input)
       when "declarations", "callers"
         tool_command(argv.first, argv[1..], output, error, input)
       when "doctor"   then doctor(argv[1..], output, error)
@@ -488,6 +508,20 @@ module Tartan
       when "server" then server(argv[1..], output, error)
       when "cache"  then cache(argv[1..], output, error)
       else               unknown_command(argv.first, error)
+      end
+    end
+
+    private def self.audit_command(
+      command : String,
+      args : Array(String),
+      output : IO,
+      error : IO,
+      input : IO,
+    ) : Int32
+      case command
+      when "c-audit"    then c_audit(args, output, error)
+      when "zjit-audit" then zjit_audit(args, output, error)
+      else                   yarv_audit(args, output, error, input)
       end
     end
 
@@ -2181,6 +2215,101 @@ module Tartan
         output.puts "  repro: #{candidate.repro}"
       end
       output.puts "No ZJIT soundness candidates." unless report.candidates?
+    end
+
+    class YarvAuditOptions
+      getter paths = [] of String
+      property format = "text"
+      property declarations_path : String? = nil
+      property dump_path : String? = nil
+    end
+
+    private def self.yarv_audit(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print YARV_AUDIT_USAGE
+        return EXIT_OK
+      end
+      options = parse_yarv_audit_args(args, error) || return EXIT_ERROR
+      return yarv_audit_error(error, "unknown format #{options.format}") unless {"text", "json"}.includes?(options.format)
+      declarations = options.declarations_path.try { |path| declarations(path, input) }
+      return EXIT_ERROR if options.declarations_path && declarations.nil?
+      report = yarv_audit_report(options, declarations, error) || return EXIT_ERROR
+      output.print options.format == "json" ? report.to_json + "\n" : report.to_text
+      report.exit_code
+    rescue ex : Frontends::YARV::Error | Frontends::YARV::ParseError | Contracts::Error | File::Error | IO::Error
+      error.puts "tartan yarv-audit: #{ex.message}"
+      EXIT_ERROR
+    end
+
+    private def self.yarv_audit_report(
+      options : YarvAuditOptions,
+      declarations : Contracts::Declarations::Set?,
+      error : IO,
+    ) : Frontends::YARV::Report?
+      if dump_path = options.dump_path
+        return Frontends::YARV.audit_dump(dump_path, declarations)
+      end
+      files = options.paths.flat_map { |path| yarv_audit_files(path) }
+      if files.empty?
+        yarv_audit_error(error, "expected at least one Ruby source path")
+        return
+      end
+      reports = files.map { |file| Frontends::YARV.audit_file(file, declarations) }
+      reports.reduce { |left, right| left.merge(right) }
+    end
+
+    private def self.yarv_audit_files(path : String) : Array(String)
+      return Dir.glob(File.join(path, "**", "*.rb")).sort if File.directory?(path)
+      [path]
+    end
+
+    private def self.parse_yarv_audit_args(args : Array(String), error : IO) : YarvAuditOptions?
+      options = YarvAuditOptions.new
+      index = 0
+      while index < args.size
+        index, problem = yarv_audit_arg(args, index, options)
+        if problem
+          error.puts "tartan yarv-audit: #{problem}"
+          return
+        end
+      end
+      options
+    end
+
+    private def self.yarv_audit_arg(args : Array(String), index : Int32, options : YarvAuditOptions) : Tuple(Int32, String?)
+      arg = args[index]
+      return yarv_audit_value(args, index, options) if yarv_audit_option?(arg)
+      return {index + 1, "unknown option #{arg}"} if arg.starts_with?("-")
+      options.paths << arg
+      {index + 1, nil}
+    end
+
+    private def self.yarv_audit_option?(arg : String) : Bool
+      %w[--format --declarations --dump].any? { |name| arg == name || arg.starts_with?("#{name}=") }
+    end
+
+    private def self.yarv_audit_value(args : Array(String), index : Int32, options : YarvAuditOptions) : Tuple(Int32, String?)
+      arg = args[index]
+      if arg.includes?('=')
+        name, value = arg.split('=', 2)
+        step = 1
+      else
+        name = arg
+        value = args[index + 1]?
+        step = 2
+      end
+      return {index, "#{name} requires a value"} if value.nil? || value.empty?
+      case name
+      when "--format"       then options.format = value
+      when "--declarations" then options.declarations_path = value
+      else                       options.dump_path = value
+      end
+      {index + step, nil}
+    end
+
+    private def self.yarv_audit_error(error : IO, message : String) : Int32
+      error.puts "tartan yarv-audit: #{message}"
+      EXIT_ERROR
     end
 
     private def self.doctor(args : Array(String), output : IO, error : IO) : Int32

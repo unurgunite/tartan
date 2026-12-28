@@ -151,6 +151,16 @@
         50
       ]
     },
+    "yarv_dump.rb": {
+      "lines": [
+        101,
+        136
+      ],
+      "branches": [
+        28,
+        55
+      ]
+    },
     "yarv_insns.rb": {
       "lines": [
         269,

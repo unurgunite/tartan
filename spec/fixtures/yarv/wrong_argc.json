@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "path": "spec/fixtures/yarv/wrong_argc.rb",
+  "iseqs": [
+    {
+      "id": 0,
+      "name": "bad",
+      "type": "method",
+      "path": "spec/fixtures/yarv/wrong_argc.rb",
+      "first_lineno": 1,
+      "locals": [],
+      "params": {},
+      "catch_table": [],
+      "labels": {},
+      "instructions": [
+        {"index": 0, "opcode": "putobject_INT2FIX_1_", "operands": [], "line": 1},
+        {"index": 1, "opcode": "putobject_INT2FIX_1_", "operands": [], "line": 1},
+        {"index": 2, "opcode": "putobject_INT2FIX_1_", "operands": [], "line": 1},
+        {"index": 3, "opcode": "opt_plus", "operands": [], "calldata": {"mid": "+", "flag": 16, "orig_argc": 2}, "line": 1},
+        {"index": 4, "opcode": "leave", "operands": [], "line": 1}
+      ]
+    }
+  ]
+}

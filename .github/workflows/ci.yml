@@ -414,6 +414,13 @@ jobs:
           ruby scripts/yarv_insns.rb --check
           ruby scripts/yarv_insns.rb
 
+      - name: Audit YARV bytecode against declarations
+        run: |
+          ruby scripts/yarv_dump.rb --self-test
+          ruby scripts/yarv_dump.rb --cross-check corpus/ruby/proven_refl.rb > /dev/null
+          ./bin/tartan yarv-audit corpus/ruby
+          ./bin/tartan yarv-audit samples/ruby
+
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test
 

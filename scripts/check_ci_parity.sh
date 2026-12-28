@@ -71,6 +71,10 @@ fi
 if [[ -f "$root/scripts/yarv_insns.rb" ]]; then
   require_both "YARV insns" "ruby scripts/yarv_insns.rb --check"
 fi
+if [[ -f "$root/scripts/yarv_dump.rb" ]]; then
+  require_both "YARV dump" "ruby scripts/yarv_dump.rb --self-test"
+  require_both "YARV audit" "./bin/tartan yarv-audit samples/ruby"
+fi
 if [[ -f "$root/scripts/check_premise_digests.rb" ]]; then
   require_both "premise digests" "ruby scripts/check_premise_digests.rb"
 fi

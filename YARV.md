@@ -64,9 +64,62 @@ A straight-line walk stops at the first `leave`: CRuby emits an unreachable `put
 Exit codes: 0 every dump balances and the table matches, 1 a stack candidate or a baseline difference was found, 2 a
 missing corpus, missing file or option error.
 
+## Translating bytecode into IR
+
+`tartan yarv-audit` reads YARV bytecode and checks call sites against a declarations document, the same way
+`tartan callers` checks source call sites.
+
+```shell
+ruby scripts/yarv_dump.rb --cross-check my_script.rb > dump.json
+./bin/tartan yarv-audit --declarations decls.json my_script.rb
+./bin/tartan yarv-audit --declarations decls.json --format json my_script.rb
+./bin/tartan yarv-audit --declarations decls.json --dump dump.json
+```
+
+`scripts/yarv_dump.rb` compiles the file with `RubyVM::InstructionSequence.compile_file(path).to_a`, flattens every
+nested iseq into a list of objects (id, name, type, path, locals, params, catch table, label map and instructions),
+and records each instruction's opcode, operands, source line and call metadata (`mid`, `flag`, `orig_argc`). Symbols
+are tagged so a symbol operand cannot be confused with a string. `--cross-check` compares every iseq's opcode list
+with `ruby --dump=insns` and exits 1 on a mismatch; `--self-test` builds a small file and verifies that a tampered
+opcode is caught.
+
+`src/tartan/frontends/yarv/parser.cr` reads that JSON into `Document`, `Iseq` and `Instruction` values, and
+`translator.cr` turns each method iseq into `Tartan::IR::Method`: locals become `Var`, assignments become `Assign`,
+literals keep their primitive type, `getlocal`/`setlocal` use the VM slot numbering (`index = locals.size + 2 - slot`),
+call-like instructions become `IR::Call` with the callee's owner from the receiver type, `branchunless`/`branchif`
+fold a simple diamond or a pair of returning arms into `IR::Branch`, and `leave` becomes `IR::Return`. Every produced
+method is checked with `IR::Validator`; a method whose body fails validation is a tool error (exit 2), never a silent
+skip.
+
+Call sites reuse `Tartan::Callers.analyze_call_sites`: argument types are the stack types the translator inferred
+(literals, declared parameter types, call results), and each site is proven, refuted with a witness, or a cutoff
+when no declaration matches. Calldata that contradicts the declaration's arity is reported as refuted with a
+witness instead of a cutoff. When `ARGS_SIMPLE` is set on an arithmetic or comparison call, a receiver whose declared
+type is a user class (`Money#+`), or an Integer receiver with a Float argument, is reported as an `args_simple`
+candidate with the source line and a `ruby --disable-gems --dump=insns` repro.
+
+Exit codes: 0 no refuted call and no candidate, 1 a refuted call or a candidate, 2 a parse, option, file or tool
+error. Text output prints one line per call site, candidate and method cutoff, then the summary
+`yarv-audit: N methods, P proven, R refuted, C cutoff, S candidates, M method cutoffs, I instructions`; JSON carries
+`version`, `files`, `methods`, `call_sites`, `cutoffs`, `candidates` and `summary`.
+
 ## Limits
 
 - The check covers stack depth only; operand values, types and exception edges are out of scope.
+- The bytecode translator supports straight-line code and forward if/else diamonds; loops (backward branches),
+  `jump` outside a diamond, rescue and ensure catch tables, block and yield bodies, splat and block-argument calls,
+  and `opt_*` instructions outside the documented call list are cut off per method with
+  `cutoff.unsupported_syntax`. Cut-off methods produce no IR, so they are not counted as checked call sites.
+- Block iseqs are not translated into methods; a `send` with a block operand still records the call with `block` set,
+  and the missing block declaration is a normal call-site cutoff.
+- Calldata flags are decoded from `flag` bits as documented in CRuby 4.0.3 `vm_callinfo.h` (ARGS_SIMPLE 0x10, BLOCKARG
+  0x02, SPLAT 0x01); keyword and forwarding flags are not modelled and make the call unsupported when they change
+  the argument count.
+- Exception flow is not modelled: a raising call does not split the stack into a normal and an exceptional path.
+- The dump is produced by the local Ruby; the pinned instruction table in `scripts/yarv_insns.json` still comes from
+  CRuby 4.0.3, so a newer Ruby can emit opcodes unknown to that table.
+- The YARV frontend has no Lean semantics of its own; it reuses the IR and the call-site comparison, and an
+  `args_simple` candidate is a triage hint, not a proof of miscompilation.
 - `leave` is assumed to return the value on top of the frame, so its entry depth is 1 on every path.
 - Only `jump`, `branchif`, `branchunless` and `branchnil` are treated as control flow; other transfers such as
   `throw` or `opt_case_dispatch` are walked as straight-line instructions.
@@ -84,3 +137,10 @@ counted correctly.
 `spec/tartan/yarv_insns_spec.cr` covers the baseline, a substituted baseline row, an unknown opcode, the extra-pop
 candidate's source line and the clean audit over `corpus/ruby` and `samples/ruby`. CI runs `ruby
 scripts/yarv_insns.rb --check` and the audit in the CRuby corpus job, where the pinned tree is already cached.
+
+`scripts/yarv_dump.rb --self-test` checks the flattened dump, the `--cross-check` comparison and that a tampered
+opcode is rejected; `spec/tartan/check_yarv_dump_spec.cr` pins those cases on `corpus/ruby/proven_refl.rb`.
+`spec/tartan/frontends/yarv_spec.cr` covers parsing, validator-clean IR, a proven call site, a refuted argument with
+witness, a wrong-calldata-argc dump, an `ARGS_SIMPLE` candidate, branch translation, loop and rescue cutoffs, JSON and
+CLI exit codes. CI runs `scripts/yarv_dump.rb --self-test` plus `tartan yarv-audit` over `corpus/ruby` and
+`samples/ruby` in the same Ruby 4.0 CRuby corpus job.

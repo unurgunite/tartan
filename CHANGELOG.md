@@ -8,6 +8,12 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [Unreleased]
+
+### Added
+
+- `tartan yarv-audit` translates YARV bytecode into IR through `scripts/yarv_dump.rb`, validates every translated method with `IR::Validator`, and checks call sites against a declarations document with proven, refuted-with-witness and cutoff verdicts. Calldata whose arity disagrees with the declaration is refuted, and an `ARGS_SIMPLE` arithmetic call with a user-class receiver or a Float argument is reported as a candidate with a repro. Straight-line code and forward if/else diamonds are translated; loops, rescue and ensure tables, blocks and splat calls are cut off per method. `scripts/yarv_dump.rb --cross-check` compares each iseq's opcode list with `ruby --dump=insns`, CI runs the dump self-test and the audit over `corpus/ruby` and `samples/ruby` on Ruby 4.0, and [YARV.md](YARV.md) records the modelled subset, limits, exit codes and JSON shape.
+
 ## [0.3.1] — 2026-12-28
 
 This release opens the Ruby side to real CRuby behaviour and the Crystal side to the compiler: it ranks the Ruby frontend cutoffs on a pinned gem sample, drives core RBS signatures and Crystal inference against the real runtime and compiler, reads CRuby's YARV instruction table into a stack-effect check, and tightens the C extension audit.
