@@ -361,7 +361,7 @@ and every error carries the branch trace of the walked IR. Use `-` as the input 
 one object per line, and sarif one log with every method and cutoff of the run.
 
 `--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md).
-`--runtime-report PATH` reads a `tartan runtime --format json` report and marks each method `observed` or not
+`--runtime-report PATH` reads a `tartan runtime --format json` report and marks each method `observed` or not; the same path is accepted as the `runtime_report` param on the server's `verify` and `verify_method` requests
 (`Observed in tests: yes` or `no` in text output, and an `observed` boolean in JSON), so a proof can be read together
 with the evidence that the method actually ran in a test.
 

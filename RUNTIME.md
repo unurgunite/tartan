@@ -96,6 +96,10 @@ tartan runtime --paths lib --format json -- ruby test/run.rb > runtime-report.js
 tartan verify lib/calc.rb --runtime-report runtime-report.json --format text
 ```
 
+`tartan server` accepts the same report as the optional `runtime_report` param on `verify` and `verify_method`, so
+a daemon client does not need to run the CLI to mark a method observed; the `observed` field appears in each report
+entry exactly as it does for `tartan verify --runtime-report`. See [SERVER.md](SERVER.md).
+
 `tartan verify --runtime-report PATH` reads a `tartan runtime --format json` report and marks every verified method
 `Observed in tests: yes` when the report recorded at least one call for its symbol, and `no` otherwise. JSON reports
 carry the same information as an `observed` boolean; the field is omitted when no runtime report was passed, so the
