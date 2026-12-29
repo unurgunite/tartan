@@ -113,6 +113,11 @@ same spelling reports use (`name` at the top level, `Owner#name` for an
 instance method, `Owner.name` for a class method). `timeout_ms`,
 `declarations` and `runtime_report` apply as they do for `verify`.
 
+A `runtime_report` is parsed once per file stamp: the daemon keeps the parsed
+symbol set until the file's modification time or size changes, so repeated
+requests against a large report do not re-read it, and a rewritten report is
+picked up on the next request without restarting the daemon.
+
 The result has the shape of a `verify` result narrowed to that one method: one
 `reports` entry carrying `symbol`, `report` and `types`, the method's own
 `cutoffs`, and `exit_code` taken from its report. A symbol the file does not

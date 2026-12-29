@@ -440,6 +440,26 @@ describe Tartan::Server do
     end
   end
 
+  it "reuses a parsed runtime report until the file changes" do
+    with_server_source("class Calc\n  def wrong : String\n    1 + 2\n  end\nend\n") do |path|
+      with_runtime_report({"Calc#wrong" => 3}) do |report_path|
+        request = {
+          "jsonrpc" => "2.0", "id" => 12, "method" => "verify",
+          "params" => {"path" => path, "runtime_report" => report_path},
+        }.to_json
+        first = server_json(request)
+        first["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_true
+
+        # A rewritten report invalidates the cached symbols; the stamp is
+        # (mtime, size), so set a distinct mtime instead of racing the clock.
+        File.write(report_path, runtime_report_json({"Calc#wrong" => 0}))
+        File.utime(Time.utc(2030, 1, 1), Time.utc(2030, 1, 1), report_path)
+        fresh = server_json(request)
+        fresh["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_false
+      end
+    end
+  end
+
   it "rejects a runtime report the daemon cannot read or parse" do
     missing = server_json({
       "jsonrpc" => "2.0", "id" => 10, "method" => "verify",

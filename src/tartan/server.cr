@@ -60,6 +60,30 @@ module Tartan
       end
     end
 
+    # A runtime report is read once per file stamp: the daemon answers many
+    # requests against the same report, and reparsing a large one each time is
+    # wasted work.  The stamp is (mtime, size), so a rewritten report is picked
+    # up on the next request without a restart.
+    class ObservedCache
+      record Stamp, modification_time : Time, size : Int64
+
+      def initialize
+        @entries = Hash(String, Tuple(Stamp, Set(String))).new
+      end
+
+      def fetch(path : String) : Set(String)
+        info = File.info(path)
+        stamp = Stamp.new(info.modification_time, info.size)
+        cached = @entries[path]?
+        return cached[1] if cached && cached[0] == stamp
+        symbols = Runtime.observed_symbols(path)
+        @entries[path] = {stamp, symbols}
+        symbols
+      end
+    end
+
+    @@observed_cache = ObservedCache.new
+
     # The socket sits next to the cache unless the caller names one, so the
     # same `$XDG_CACHE_HOME` moves both.
     def default_socket : String
@@ -178,7 +202,7 @@ module Tartan
       path = object["runtime_report"]?.try(&.as_s?)
       return unless path
       raise RpcError.new(-32602, "runtime_report must be a path") if path.empty?
-      Runtime.observed_symbols(path)
+      @@observed_cache.fetch(path)
     rescue ex : IO::Error
       raise RpcError.new(-32602, "runtime_report could not be read: #{ex.message}")
     rescue ex : JSON::ParseException
