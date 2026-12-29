@@ -91,14 +91,23 @@ describe Tartan::Frontends::YARV do
     report.methods.each { |method| Tartan::IR::Validator.new(method).validate.should be_empty }
   end
 
-  it "records cutoffs for loops and rescue tables instead of guessing" do
+  it "translates while and until loops into IR::Loop and keeps unsupported control flow as cutoffs" do
     pending!("ruby is not on PATH") unless yarv_ruby_available?
     report = Tartan::Frontends::YARV.audit_file(yarv_fixture("limits.rb"), yarv_declarations)
     report.exit_code.should eq(0)
-    report.methods.should be_empty
+    report.methods.map(&.name).should eq(["loop_sum", "until_sum"])
+    report.methods.each { |method| Tartan::IR::Validator.new(method).validate.should be_empty }
     messages = report.cutoffs.map(&.message)
-    messages.any?(&.includes?("loops")).should be_true
+    messages.any?(&.includes?("nested loops")).should be_true
     messages.any?(&.includes?("rescue")).should be_true
+  end
+
+  it "emits IR::Loop for a while body and merges the local type" do
+    pending!("ruby is not on PATH") unless yarv_ruby_available?
+    report = Tartan::Frontends::YARV.audit_file(yarv_fixture("limits.rb"), yarv_declarations)
+    method = report.methods.find!(&.name.==("loop_sum"))
+    loop = method.body.as(Tartan::IR::Seq).exprs.find! { |expr| expr.is_a?(Tartan::IR::Loop) }
+    loop.as(Tartan::IR::Loop).condition.should be_a(Tartan::IR::Call)
   end
 
   it "writes deterministic text and json reports through the CLI" do

@@ -257,7 +257,11 @@ module Tartan
           end
           @iseq.instructions.each_with_index do |insn, index|
             next unless Translator::CONTROL_OPS.includes?(insn.opcode)
-            raise Unsupported.new("loops are not modelled") if label_target(insn) <= index
+            target = label_target(insn)
+            next if target > index
+            unless loop_back_edge?(index)
+              raise Unsupported.new("backward branches other than while/until are not modelled")
+            end
           end
         end
 
@@ -293,6 +297,7 @@ module Tartan
           when "branchunless", "branchif"
             handle_branch(index, stop, state, stmts)
           when "jump"
+            return translate_loop(index, state, stmts) if loop_head(index)
             raise Unsupported.new("unstructured jumps are not modelled")
           when "leave"
             value = state.stack.pop?
@@ -312,6 +317,7 @@ module Tartan
         ) : Bool
           insn = @iseq.instructions[index]
           condition = state.stack.pop? || raise Unsupported.new("branch condition reads an empty stack")
+          raise Unsupported.new("nested loops are not modelled") if loop_back_edge?(index)
           target = branch_target(insn, index)
           last = @iseq.instructions[target - 1]?
           unless_branch = insn.opcode == "branchunless"
@@ -329,6 +335,68 @@ module Tartan
           target = label_target(insn)
           raise Unsupported.new("backward branches (loops) are not modelled") if target <= index
           target
+        end
+
+        # A while/until loop in Ruby 4 bytecode starts with a forward `jump`
+        # to the condition block, followed by a body and a backward
+        # branchif/branchunless back to the body start. The dead `putnil; pop;
+        # jump condition` prefix emitted by compile_loop sits between the
+        # initial jump and the body and is skipped.
+        private def loop_head(index : Int32) : Int32?
+          insn = @iseq.instructions[index]
+          return unless insn.opcode == "jump"
+          condition = label_target(insn)
+          branch = loop_branch(condition)
+          return unless branch
+          body_start = label_target(@iseq.instructions[branch])
+          return unless body_start > index && body_start <= condition
+          body_start
+        end
+
+        private def loop_back_edge?(branch_index : Int32) : Bool
+          @iseq.instructions.each_with_index do |candidate, index|
+            next unless index < branch_index
+            next unless loop_head(index)
+            condition = label_target(candidate)
+            return true if loop_branch(condition) == branch_index
+          end
+          false
+        end
+
+        private def loop_branch(condition : Int32) : Int32?
+          index = condition
+          while index < @iseq.instructions.size
+            insn = @iseq.instructions[index]
+            if insn.opcode == "branchif" || insn.opcode == "branchunless"
+              target = label_target(insn)
+              return index if target <= index
+            end
+            return if insn.opcode == "leave" || insn.opcode == "jump"
+            index += 1
+          end
+          nil
+        end
+
+        private def translate_loop(
+          index : Int32,
+          state : State,
+          stmts : Array(IR::Expr),
+        ) : Bool
+          condition_start = label_target(@iseq.instructions[index])
+          branch_index = loop_branch(condition_start) || raise Unsupported.new("loop without a back edge")
+          body_start = label_target(@iseq.instructions[branch_index])
+          body_stmts = [] of IR::Expr
+          body_state = state.copy
+          translate_segment(body_start, condition_start, body_state, body_stmts)
+          condition_stmts = [] of IR::Expr
+          condition_state = body_state.copy
+          translate_segment(condition_start, branch_index, condition_state, condition_stmts)
+          condition = condition_state.stack.pop? || raise Unsupported.new("loop condition reads an empty stack")
+          stmts << IR::Loop.new(condition.expr, wrap_exprs(body_stmts))
+          merge_locals(state, body_state, condition_state)
+          state.stack = condition_state.stack
+          translate_segment(branch_index + 1, @iseq.instructions.size, state, stmts)
+          true
         end
 
         private def finish_terminal_branch(

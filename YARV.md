@@ -106,10 +106,12 @@ error. Text output prints one line per call site, candidate and method cutoff, t
 ## Limits
 
 - The check covers stack depth only; operand values, types and exception edges are out of scope.
-- The bytecode translator supports straight-line code and forward if/else diamonds; loops (backward branches),
-  `jump` outside a diamond, rescue and ensure catch tables, block and yield bodies, splat and block-argument calls,
-  and `opt_*` instructions outside the documented call list are cut off per method with
-  `cutoff.unsupported_syntax`. Cut-off methods produce no IR, so they are not counted as checked call sites.
+- The bytecode translator supports straight-line code, forward if/else diamonds and top-level `while`/`until`
+  loops (translated to `IR::Loop` from the initial `jump` to the condition block, the body and the backward
+  `branchif`/`branchunless`). Nested loops, other backward branches, `jump` outside a diamond or loop, rescue and
+  ensure catch tables, block and yield bodies, splat and block-argument calls, and `opt_*` instructions outside the
+  documented call list are cut off per method with `cutoff.unsupported_syntax`. Cut-off methods produce no IR, so
+  they are not counted as checked call sites.
 - Block iseqs are not translated into methods; a `send` with a block operand still records the call with `block` set,
   and the missing block declaration is a normal call-site cutoff.
 - Calldata flags are decoded from `flag` bits as documented in CRuby 4.0.3 `vm_callinfo.h` (ARGS_SIMPLE 0x10, BLOCKARG
