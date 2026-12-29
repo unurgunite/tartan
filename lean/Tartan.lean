@@ -12,3 +12,4 @@ import Tartan.CRuby
 import Tartan.Decl
 import Tartan.ZJIT
 import Tartan.YJIT
+import Tartan.TruthyNarrow
