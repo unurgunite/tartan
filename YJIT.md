@@ -2,7 +2,8 @@
 
 YJIT has no HIR. Its type assumptions live in `yjit/src/core.rs` (`Type`, `Type::diff`), guards emitted by
 `yjit/src/codegen.rs` and block versions with invalidation. This document records the small slice modelled in
-`lean/Tartan/YJIT.lean` and separates what is proved from what remains a runtime hypothesis.
+`lean/Tartan/YJIT.lean` and separates what is proved from what remains a runtime hypothesis. `tartan yjit-audit`
+replays a real `--yjit-log` compile log against that model.
 
 The live differential harness stays in `scripts/jit_diff_pilot.rb`:
 
@@ -61,14 +62,62 @@ invalidation fixtures reported `method_lookup` or `constant`/`constant_ic` inval
 reported none. Ruby 3.4.13 also ran 17 fixtures with 0 candidates, with different invalidation counters, so the runner
 does not pin exact counts across Ruby versions.
 
+## Replaying the compile log
+
+`ruby --yjit --yjit-call-threshold=2 --yjit-log=FILE script.rb` writes one line per compiled basic block:
+
+```text
+1798471801.809599: grow@corpus/jit/bignum_ivar_in_loop.rb:8 (index: 0)
+1798471801.810028: add@sample.rb:1 (index: 12, chain_depth: 1)
+```
+
+`index` is YJIT's bytecode offset of the basic block start inside the iseq, not a block version. The log records
+compiles only: Ruby 4.0's YJIT does not write invalidation or side-exit events under `--yjit-log`, so the parser also
+accepts two synthetic line kinds for logs that record those events:
+
+```text
+invalidate grow@corpus/jit/bignum_ivar_in_loop.rb:8 (index: 0)
+side_exit grow@corpus/jit/bignum_ivar_in_loop.rb:8 (index: 0) count: 3
+```
+
+`tartan yjit-audit LOG [--format text|json]` keys every event by `name@file:line (index)`, installs a version on the
+first compile, advances the version on an `invalidate`, and reports a `block_version` candidate when one block compiles
+more often than its modelled invalidations allow (more than one version without an invalidation). A `side_exit` sample
+becomes a `side_exit` candidate because the model has no guard at that point to consume the sample. Any other
+non-empty line is counted in `unparsed`. Exit codes are `0` with no candidates, `1` with a candidate and `2` for a
+parse or option error.
+
+`scripts/yjit_fixtures.rb` collects one log per `corpus/jit` fixture, calls `./bin/tartan yjit-audit --format json` on
+it, and adds `functions`, `blocks`, `candidates` and `unparsed` to the text and JSON report:
+
+```shell
+ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
+ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit --fail-on-candidate
+```
+
+The audit step is skipped with a note when the binary is absent, so the job that does not build Crystal still runs the
+YARV/YJIT fingerprint comparison. On Ruby 4.0.10 the run reports 17 fixtures, 65 functions, 167 blocks, 47 candidates
+and 0 unparsed lines. All 47 candidates are `block_version`, spread over 15 fixtures; `constant_ic_redefinition` and
+`super_redefinition_after_warm` are clean. YJIT legitimately compiles several block versions for one block id when the
+type context changes (`find_block_version` matches the encoded context), while `Tartan.YJIT.State` keeps a single active
+`Entry` per block. The candidates therefore mark that model gap rather than a YJIT bug, and each one carries a repro
+such as `ruby --disable-gems --yjit --yjit-call-threshold=2
+--yjit-log=/tmp/yjit.log corpus/jit/bignum_ivar_in_loop.rb`. The side-exit half is exercised by synthetic lines in the
+specs: `--yjit-trace-exits` on Ruby 4.0.10 wrote a Marshal dump with zero samples on the corpus, so the fixture run
+reports 0 side-exit samples.
+
 ## What remains a runtime hypothesis
 
 Proving the Lean step does not prove YJIT correct. The following stay outside the model:
 
 - the actual runtime type of a `VALUE` and whether a guard's machine-code test matches `Type::diff`;
-- code generation, register allocation, stack maps and side-exit reconstruction;
+- machine code, register allocation and stack maps;
+- side-exit reconstruction; the `--yjit-trace-exits` Marshal dump is not decoded into guard events yet;
 - object shape transitions, inline caches and polymorphic call sites;
-- which events invalidate a block version and whether every affected block is reached;
+- context-specialized block versions: YJIT keeps several versions per block id keyed by type context while the Lean
+  `State` keeps one active `Entry`, which is why 47 `block_version` candidates come out of the 17 fixtures;
+- which events invalidate a block version and whether every affected block is reached; `--yjit-log` records neither
+  invalidation nor side exits, so the audit only sees them through synthetic lines;
 - the differential fixtures themselves, which observe YARV, YJIT and ZJIT behaviour rather than the Lean model.
 
 A mismatch reported by the differential harness is a candidate with a Ruby repro to triage, not a Lean theorem about

@@ -551,6 +551,18 @@ against declarations. A call whose arguments contradict a declaration is refuted
 means no refuted call and no candidate, `1` a refuted call or a candidate, and `2` a parse, option or tool error. See
 [YARV bytecode audit](#yarv-bytecode-audit).
 
+### yjit-audit
+
+```shell
+tartan yjit-audit /tmp/yjit.log
+tartan yjit-audit --format json /tmp/yjit.log
+```
+
+Reads a YJIT `--yjit-log` compile log (plus synthetic `invalidate` and `side_exit` lines), replays block installs and
+invalidations against `Tartan.YJIT`, and reports a second version of a block without a modelled invalidation or a
+side-exit sample without a modelled guard as a candidate. Exit `0` means no candidates, `1` means a candidate was
+found, and `2` is a parse or option error. See [YJIT abstract types](#yjit-abstract-types).
+
 ### cache
 
 ```shell
@@ -1104,7 +1116,12 @@ file pins which methods must stay proven while a known-holes file may only shrin
 records the categories, the registries and what the check cannot see.
 
 `ruby scripts/yarv_insns.rb --check` compares the YARV instruction table parsed from CRuby's `insns.def` with
-`scripts/yarv_insns.json`, and `ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
+`scripts/yarv_insns.json`, and `ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit` compares YARV
+and YJIT on every `corpus/jit` fixture and runs `tartan yjit-audit` over each collected `--yjit-log`, reporting
+functions, blocks, candidates and unparsed lines; `--fail-on-diff` and `--fail-on-candidate` turn fingerprint
+differences and audit candidates into exit `1`, and the audit step is skipped with a note when `./bin/tartan` is absent.
+
+`ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
 `samples/ruby` to check stack depth at every `leave`; `--table` (with `--json`), `--dump`, `--save` and
 `--self-test` print and refresh the table. [YARV.md](YARV.md) records the pinned source, exit codes and the limits.
 
@@ -1205,10 +1222,13 @@ narrows a value without losing the source contract it refines, invalidation drop
 version, and a fresh block installs a new assumption that again refines its contract. The examples in
 `lean/Tartan/Tests.lean` follow the shapes of the `corpus/jit` fixtures; the runtime differential harness remains
 `scripts/jit_diff_pilot.rb`, and a mismatch from it is a candidate with a repro rather than a Lean proof about YJIT.
-The model does not cover code generation, shape transitions, inline caches or invalidation triggers. To run the real
-`corpus/jit` fixtures against the model wiring, use `ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)"
---corpus-dir corpus/jit --fail-on-diff`; a fingerprint difference between YARV and YJIT is reported as a candidate with
-a repro.
+`tartan yjit-audit LOG` parses `ruby --yjit-log` compile events and replays them against the same model: a second
+compile of a block with no modelled invalidation, or a side-exit sample with no modelled guard, becomes a candidate
+with a repro (exit `0` clean, `1` candidates, `2` parse or option error). To run the real `corpus/jit` fixtures under
+YARV and YJIT and audit their logs with the built binary, use `ruby scripts/yjit_fixtures.rb --ruby
+"$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit --fail-on-diff` (add `--fail-on-candidate` to fail on
+audit candidates); each fingerprint difference or audit candidate is reported with a repro. The model does not cover
+machine code, side-exit reconstruction, shape transitions, inline caches or invalidation triggers.
 
 ## CRuby C audit
 

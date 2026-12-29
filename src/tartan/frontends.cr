@@ -4,6 +4,7 @@ require "./frontends/ruby"
 require "./frontends/cruby_c"
 require "./frontends/zjit"
 require "./frontends/yarv"
+require "./frontends/yjit"
 
 module Tartan
   # The frontends, picked by what the caller named.
