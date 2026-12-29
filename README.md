@@ -1203,7 +1203,9 @@ assignments, calls with their calldata `mid`/`argc`, simple if/else diamonds as 
 document with the same proven/refuted/cutoff comparison as `tartan callers`, including a witness for a refutation.
 A call whose calldata arity disagrees with the declaration is refuted rather than cut off. When CRuby's `opt_*`
 instruction carries `ARGS_SIMPLE`, a receiver declared as a user class (for example `Money#+`) or an Integer receiver
-with a Float argument is reported as an `args_simple` candidate with a repro command.
+with a Float argument, whose declarations define the operator itself, is reported as an
+`args_simple` candidate with a repro command; a user class with no declaration for the operator is recorded as a
+`cutoff.missing_contract` method cutoff.
 
 ```shell
 ruby scripts/yarv_dump.rb --cross-check my_script.rb > dump.json

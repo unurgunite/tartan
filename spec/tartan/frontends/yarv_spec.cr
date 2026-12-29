@@ -71,15 +71,26 @@ describe Tartan::Frontends::YARV do
     report.sites.first.reason.to_s.should contain("witness")
   end
 
-  it "flags an ARGS_SIMPLE assumption when the receiver is a user class" do
+  it "flags an ARGS_SIMPLE assumption only when the user class overrides the operator" do
     pending!("ruby is not on PATH") unless yarv_ruby_available?
     report = Tartan::Frontends::YARV.audit_file(yarv_fixture("args_simple.rb"), yarv_declarations)
     report.exit_code.should eq(1)
+    report.candidates.size.should eq(1)
     candidate = report.candidates.first
     candidate.kind.should eq("args_simple")
     candidate.message.should contain("ARGS_SIMPLE")
     candidate.message.should contain("Money")
     candidate.repro.should contain("--dump=insns")
+  end
+
+  it "records an undeclared operator assumption as a cutoff instead of staying silent" do
+    pending!("ruby is not on PATH") unless yarv_ruby_available?
+    report = Tartan::Frontends::YARV.audit_file(yarv_fixture("args_simple.rb"), yarv_declarations)
+    report.candidates.map(&.message).none?(&.includes?("Counter")).should be_true
+    assumption = report.cutoffs.find! { |event| event.reason == Tartan::IR::CutoffReason::MissingContract }
+    assumption.symbol.should eq("Wallet#add")
+    assumption.reason.to_token.should eq("cutoff.missing_contract")
+    assumption.message.should contain("Wallet")
   end
 
   it "translates if/else branches into valid IR" do

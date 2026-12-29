@@ -75,6 +75,7 @@ module Tartan
         getter cutoffs = [] of IR::CutoffEvent
         getter candidates = [] of Candidate
         getter instructions : Int32 = 0
+        getter declarations : Contracts::Declarations::Set?
 
         @parents : Hash(Int32, Int32)
 
@@ -107,6 +108,18 @@ module Tartan
         def add_candidate(iseq : Iseq, kind : String, message : String, line : Int32) : Nil
           repro = "ruby --disable-gems --dump=insns #{@document.path}"
           @candidates << Candidate.new(kind, symbol_for(iseq), iseq.path, line, message, repro)
+        end
+
+        # Records an assumption the bytecode makes that the declarations cannot
+        # settle, so an undeclared operator override is visible as a cutoff.
+        def add_assumption_cutoff(iseq : Iseq, message : String, line : Int32) : Nil
+          line = 1 if line < 1
+          @cutoffs << IR::CutoffEvent.new(
+            IR::CutoffReason::MissingContract,
+            symbol_for(iseq),
+            message,
+            IR::SourceSpan.new(iseq.path, line, 1, line, 1),
+          )
         end
 
         def add_call_site(
@@ -731,11 +744,7 @@ module Tartan
           receiver_type = receiver.expr.static_type.normalize
           argument_type = args.first?.try(&.expr.static_type.normalize)
           if receiver_type.is_a?(IR::Type::Nominal)
-            @outer.add_candidate(
-              @iseq, "args_simple",
-              "ARGS_SIMPLE assumes built-in #{calldata.mid} on a number, but the receiver is #{receiver_type.to_lean} (a subclass or an overridden #{calldata.mid})",
-              insn.line,
-            )
+            assess_nominal_assumption(insn, receiver_type, calldata.mid)
           elsif receiver_type.is_a?(IR::Type::IntTy) && argument_type.is_a?(IR::Type::FloatTy)
             @outer.add_candidate(
               @iseq, "args_simple",
@@ -743,6 +752,31 @@ module Tartan
               insn.line,
             )
           end
+        end
+
+        # A user class breaks the ARGS_SIMPLE built-in operator assumption when
+        # the declarations give the class its own operator; without that entry
+        # the assumption stays unverified and is recorded as a cutoff.
+        private def assess_nominal_assumption(insn : Instruction, receiver_type : IR::Type::Nominal, mid : String) : Nil
+          if overrides_operator?(receiver_type, mid)
+            @outer.add_candidate(
+              @iseq, "args_simple",
+              "ARGS_SIMPLE assumes built-in #{mid} on a number, but #{receiver_type.to_lean} declares its own #{mid}",
+              insn.line,
+            )
+          else
+            @outer.add_assumption_cutoff(
+              @iseq,
+              "ARGS_SIMPLE operator assumption on #{receiver_type.to_lean}##{mid} has no declaration",
+              insn.line,
+            )
+          end
+        end
+
+        private def overrides_operator?(receiver_type : IR::Type::Nominal, mid : String) : Bool
+          declarations = @outer.declarations
+          return false unless declarations
+          !declarations.lookup(receiver_type.name, mid, false).nil?
         end
 
         private def fallback_type(mid : String, receiver : Val, args : Array(Val)) : IR::Type
