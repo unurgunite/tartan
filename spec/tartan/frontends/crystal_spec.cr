@@ -64,6 +64,12 @@ describe Tartan::Frontends::Crystal::Frontend do
     branch.else_branch.as(Tartan::IR::Var).static_type.should eq(string_type)
   end
 
+  it "drops nil from a nilable local inside a truthy branch" do
+    source = "def pick(value : String?) : String?\n  if value\n    value\n  else\n    nil\n  end\nend"
+    branch = single_method(source).body.as(Tartan::IR::Branch)
+    branch.then_branch.as(Tartan::IR::Var).static_type.should eq(string_type)
+  end
+
   it "resolves a call to a method declared in the same file" do
     source = "def helper(y : Int32) : Int32\n  y\nend\ndef caller(x : Int32) : Int32\n  helper(x)\nend"
     result = translate_source(source)
@@ -106,6 +112,43 @@ describe Tartan::Frontends::Crystal::Frontend do
       .body.as(Tartan::IR::Branch)
     or_branch.then_branch.as(Tartan::IR::Var).name.should eq("a")
     or_branch.else_branch.as(Tartan::IR::Var).name.should eq("b")
+  end
+
+  it "translates a negation into a `!` call the truthy narrowing flips" do
+    method = single_method("def nope(flag : Bool) : Int32\n  if !flag\n    1\n  else\n    2\n  end\nend")
+    branch = method.body.as(Tartan::IR::Branch)
+    branch.predicate.should eq(Tartan::IR::Predicate::Truthy)
+    subject = branch.subject.as(Tartan::IR::Call)
+    subject.callee.should eq("Bool#!")
+    subject.args.should be_empty
+    single_method("def flip(flag : Bool) : Bool\n  !flag\nend").return_type.should eq(Tartan::IR::Type::BoolTy.new)
+  end
+
+  it "translates `as` and `as?` into narrowed is_a? branches" do
+    cast = single_method("def take(x : String | Int32)\n  x.as(Int32)\nend")
+    branch = cast.body.as(Tartan::IR::Branch)
+    branch.predicate.should eq(Tartan::IR::Predicate::IsA)
+    branch.test_type.should eq(int_type)
+    branch.then_branch.as(Tartan::IR::Var).static_type.normalize.should eq(int_type)
+    branch.else_branch.as(Tartan::IR::Var).static_type.normalize.should eq(string_type)
+
+    maybe = single_method("def maybe(x : String | Int32)\n  x.as?(Int32)\nend")
+    nilable = maybe.body.as(Tartan::IR::Branch)
+    nilable.then_branch.as(Tartan::IR::Var).static_type.normalize.should eq(int_type)
+    nilable.else_branch.as(Tartan::IR::Literal).value.should be_nil
+    maybe.return_type.normalize.should eq(Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize)
+  end
+
+  it "still cuts off a cast whose operand is outside the subset" do
+    result = translate_source("def f(xs : Array(Int32))\n  xs.map { |x| x }.as(Array(Int32))\nend")
+    result.methods.should be_empty
+    result.cutoffs.first.message.should match(/blocks/)
+  end
+
+  it "reads `self` as the enclosing class" do
+    method = single_method("class Box\n  def itself : Box\n    self\n  end\nend")
+    method.body.as(Tartan::IR::Var).name.should eq("self")
+    method.return_type.should eq(Tartan::IR::Type::Nominal.new("Box"))
   end
 
   it "turns case/when into branches keyed on the subject" do

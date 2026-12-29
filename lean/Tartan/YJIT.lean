@@ -133,59 +133,122 @@ theorem guard_side_exit_of_incompatible {expected current : YType}
 structure Entry where
   /-- The block version that compiled this assumption. -/
   version : Nat
+  /-- The encoded type context the block version was compiled for (`Block::ctx` in
+      `yjit/src/core.rs`); distinct contexts get distinct block versions. -/
+  ctx : Nat := 0
   /-- The YJIT abstract type the block assumes. -/
   ty : YType
   /-- The source contract the assumed type refines. -/
   contract : Ty
 
-/-- The active block version and, when a block is installed, its tracked assumption. -/
-structure State where
-  /-- Monotone block version counter. -/
-  version : Nat
-  /-- The active assumption, if a compiled block is installed. -/
-  active : Option Entry
+/-- The compiled block versions of one block id and the monotone invalidation epoch.
 
-/-- Every installed assumption belongs to the current block version and refines its contract. -/
+    YJIT keeps a version list per block id: `find_block_version` matches a version by its
+    encoded type context and `limit_block_versions` stops appending once the list reaches
+    the version limit. -/
+structure State where
+  /-- Monotone block version counter, advanced by invalidation. -/
+  version : Nat
+  /-- Installed block versions, one per compiled type context, oldest first. -/
+  versions : List Entry := []
+
+/-- Every installed block version belongs to the current epoch and refines its contract,
+    and two versions of one block never share a type context. -/
 def Invariant (s : State) : Prop :=
-  match s.active with
-  | none => True
-  | some e => e.version = s.version ∧ RefinesType e.ty e.contract
+  (∀ e ∈ s.versions, e.version = s.version ∧ RefinesType e.ty e.contract) ∧
+  (∀ e₁ ∈ s.versions, ∀ e₂ ∈ s.versions, e₁.ctx = e₂.ctx → e₁ = e₂)
+
+/-- The block version compiled for a type context, if any. -/
+def findVersion (s : State) (ctx : Nat) : Option Entry :=
+  s.versions.find? (fun e => e.ctx == ctx)
+
+/-- A fresh context still fits in the per-block version list. -/
+def withinLimit (s : State) : Bool :=
+  decide (s.versions.length < 4)
 
 /-- One step of the modelled YJIT block lifecycle. -/
 inductive Step : State → State → Prop where
-  /-- A compatible guard narrows the active assumption. -/
-  | narrow (s : State) (e : Entry) (h : s.active = some e) (expected : YType)
+  /-- A compatible guard narrows the version compiled for its context. -/
+  | narrow (s : State) (e : Entry) (hmem : e ∈ s.versions) (expected : YType)
       (hc : YType.compatible expected e.ty = true) :
-      Step s { version := s.version, active := some { e with ty := expected } }
-  /-- An incompatible guard side-exits and leaves the block assumption untouched. -/
-  | sideExit (s : State) (e : Entry) (h : s.active = some e) (expected : YType)
+      Step s { s with versions := s.versions.map (fun v => if v.ctx == e.ctx then { v with ty := expected } else v) }
+  /-- An incompatible guard side-exits and leaves every block version untouched. -/
+  | sideExit (s : State) (e : Entry) (hmem : e ∈ s.versions) (expected : YType)
       (hc : YType.compatible expected e.ty = false) :
       Step s s
-  /-- Invalidation bumps the block version and discards compiled assumptions. -/
+  /-- Invalidation advances the epoch and drops every compiled block version. -/
   | invalidate (s : State) :
-      Step s { version := s.version + 1, active := none }
-  /-- A fresh block installs an assumption that refines its source contract. -/
-  | install (s : State) (ty : YType) (contract : Ty) (hr : RefinesType ty contract) :
-      Step s { version := s.version, active := some { version := s.version, ty, contract } }
+      Step s { version := s.version + 1 }
+  /-- A new type context installs another version of the same block id. -/
+  | install (s : State) (ctx : Nat) (ty : YType) (contract : Ty)
+      (hr : RefinesType ty contract)
+      (hfresh : ∀ v ∈ s.versions, v.ctx ≠ ctx) (hlimit : withinLimit s = true) :
+      Step s { s with versions := s.versions ++ [{ version := s.version, ctx, ty, contract }] }
 
 /-- Every lifecycle step preserves the state invariant. -/
-theorem step_preserves {s s' : State} (hinv : Invariant s) (hs : Step s s') : Invariant s' := by
+theorem step_preserves {s s' : State} (hinv : Invariant s) (hs : Step s s') :
+    Invariant s' := by
   cases hs with
-  | narrow e hactive expected hc =>
-      simp only [Invariant] at hinv ⊢
-      rw [hactive] at hinv
-      obtain ⟨hver, hr⟩ := hinv
-      exact ⟨hver, guard_preserves hc hr⟩
-  | sideExit e hactive expected hc =>
-      exact hinv
+  | narrow e hmem expected hc =>
+      obtain ⟨hpoint, hdistinct⟩ := hinv
+      constructor
+      · intro v hv
+        simp only [List.mem_map] at hv
+        obtain ⟨w, hw, rfl⟩ := hv
+        obtain ⟨hver, hr⟩ := hpoint w hw
+        by_cases hcase : w.ctx = e.ctx
+        · simp only [hcase, beq_self_eq_true, ↓reduceIte]
+          have hweq : w = e := hdistinct w hw e hmem hcase
+          subst hweq
+          exact ⟨hver, guard_preserves hc hr⟩
+        · simp only [beq_eq_false_iff_ne.mpr hcase, Bool.false_eq_true, ↓reduceIte]
+          exact ⟨hver, hr⟩
+      · intro v₁ hv₁ v₂ hv₂ hctx
+        simp only [List.mem_map] at hv₁ hv₂
+        obtain ⟨w₁, hw₁, rfl⟩ := hv₁
+        obtain ⟨w₂, hw₂, rfl⟩ := hv₂
+        have ctx_same : ∀ w : Entry, (if (w.ctx == e.ctx) = true then { w with ty := expected } else w).ctx = w.ctx := by
+          intro w
+          by_cases h : w.ctx = e.ctx
+          · simp [h]
+          · simp [h]
+        have hw : w₁.ctx = w₂.ctx := by
+          rw [← ctx_same w₁, ← ctx_same w₂]
+          exact hctx
+        have hweq : w₁ = w₂ := hdistinct w₁ hw₁ w₂ hw₂ hw
+        subst hweq
+        by_cases h : w₁.ctx = e.ctx <;> simp [h]
+  | sideExit e hmem expected hc => exact hinv
   | invalidate =>
-      simp [Invariant]
-  | install ty contract hr =>
-      simp [Invariant, hr]
+      constructor
+      · intro v hv; simp at hv
+      · intro e₁ h₁; simp at h₁
+  | install ctx ty contract hr hfresh hlimit =>
+      obtain ⟨hpoint, hdistinct⟩ := hinv
+      constructor
+      · intro v hv
+        simp only [List.mem_append, List.mem_singleton] at hv
+        cases hv with
+        | inl h => exact hpoint v h
+        | inr h => subst h; exact ⟨rfl, hr⟩
+      · intro e₁ h₁ e₂ h₂ hctx
+        simp only [List.mem_append, List.mem_singleton] at h₁ h₂
+        cases h₁ with
+        | inl h₁' =>
+          cases h₂ with
+          | inl h₂' => exact hdistinct e₁ h₁' e₂ h₂' hctx
+          | inr h₂' =>
+            subst h₂'
+            exact absurd hctx (hfresh e₁ h₁')
+        | inr h₁' =>
+          subst h₁'
+          cases h₂ with
+          | inl h₂' => exact absurd hctx.symm (hfresh e₂ h₂')
+          | inr h₂' => subst h₂'; rfl
 
 /-- Invalidation strictly advances the block version. -/
 theorem invalidate_version (s : State) :
-    ({ version := s.version + 1, active := none : State }).version > s.version :=
+    ({ version := s.version + 1, versions := [] : State }).version > s.version :=
   Nat.lt_succ_self s.version
 
 end YJIT

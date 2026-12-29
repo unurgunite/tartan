@@ -30,7 +30,7 @@ theorem fixture_case_class_transition :
 
 /-- Redefining a constant invalidates the block that cached its value. -/
 theorem fixture_constant_ic_redefinition (s : YJIT.State) (hinv : Invariant s) :
-    Invariant { version := s.version + 1, active := none } :=
+    Invariant { version := s.version + 1, versions := [] } :=
   step_preserves hinv (Step.invalidate s)
 
 /-- A string constant is replaced with an Integer. -/
@@ -60,7 +60,7 @@ theorem fixture_hash_shape_migration :
 
 /-- Prepending a module invalidates the inlined method lookup. -/
 theorem fixture_ic_invalidation_prepend (s : YJIT.State) (hinv : Invariant s) :
-    Invariant { version := s.version + 1, active := none } :=
+    Invariant { version := s.version + 1, versions := [] } :=
   step_preserves hinv (Step.invalidate s)
 
 /-- A call site trained on one receiver class recompiles with a wider heap assumption. -/
@@ -81,7 +81,7 @@ theorem fixture_ivar_shape_pollution :
 /-- A side exit during an exception still leaves the block invariant intact. -/
 theorem fixture_jit_side_exit_ensure :
     guard .fixnum .tString = .sideExit ∧
-      Invariant ({ version := 0, active := none } : YJIT.State) :=
+      Invariant ({ version := 0, versions := [] } : YJIT.State) :=
   ⟨guard_side_exit_of_incompatible (by decide), by simp [Invariant]⟩
 
 /-- After warm-up an ivar becomes nil; the active assumption is nilable, not bare Int. -/
@@ -96,7 +96,7 @@ theorem fixture_shape_growth_after_warm :
 
 /-- Redefining a superclass method invalidates the child's inline cache. -/
 theorem fixture_super_redefinition_after_warm (s : YJIT.State) (hinv : Invariant s) :
-    Invariant { version := s.version + 1, active := none } :=
+    Invariant { version := s.version + 1, versions := [] } :=
   step_preserves hinv (Step.invalidate s)
 
 end YJITFixtures

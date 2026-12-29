@@ -67,6 +67,34 @@ private def write_server_cache(root : String) : Tuple(String, String)
   {workspace, counter}
 end
 
+private def runtime_report_json(calls : Hash(String, Int32)) : String
+  JSON.build do |json|
+    json.object do
+      json.field "schema_version", 1
+      json.field "methods" do
+        json.array do
+          calls.each do |symbol, count|
+            json.object do
+              json.field "symbol", symbol
+              json.field "calls", count
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+private def with_runtime_report(calls : Hash(String, Int32), &)
+  path = File.tempname("tartan-runtime") + ".json"
+  File.write(path, runtime_report_json(calls))
+  begin
+    yield path
+  ensure
+    File.delete(path)
+  end
+end
+
 # The cache stores a verdict only when the workspace's Lean libraries are built,
 # so the spec builds the marker and points the cache at a temp directory.
 private def with_server_cache(&)
@@ -377,6 +405,79 @@ describe Tartan::Server do
 
       no_symbol = server_json({"jsonrpc" => "2.0", "id" => 7, "method" => "infer_method", "params" => {"path" => path}}.to_json)
       no_symbol["error"]["code"].as_i.should eq(-32602)
+    end
+  end
+
+  it "marks methods observed when the request names a runtime report" do
+    with_server_source("class Calc\n  def wrong : String\n    1 + 2\n  end\n\n  def right : Int32\n    1 + 2\n  end\nend\n") do |path|
+      with_runtime_report({"Calc#wrong" => 3, "Calc#right" => 0}) do |report_path|
+        response = server_json({
+          "jsonrpc" => "2.0", "id" => 8, "method" => "verify",
+          "params" => {"path" => path, "runtime_report" => report_path},
+        }.to_json)
+        result = response["result"]
+        reports = result["reports"].as_a
+
+        wrong = reports.find! { |entry| entry["symbol"].as_s == "Calc#wrong" }
+        wrong["report"]["observed"].as_bool.should be_true
+        right = reports.find! { |entry| entry["symbol"].as_s == "Calc#right" }
+        right["report"]["observed"].as_bool.should be_false
+
+        method = server_json({
+          "jsonrpc" => "2.0", "id" => 9, "method" => "verify_method",
+          "params" => {"path" => path, "symbol" => "Calc#right", "runtime_report" => report_path},
+        }.to_json)
+        method["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_false
+      end
+    end
+  end
+
+  it "leaves observed out of reports when no runtime report is sent" do
+    with_server_source("def wrong : String\n  1 + 2\nend\n") do |path|
+      response = server_json(server_verify_request(path))
+
+      response["result"]["reports"].as_a.first["report"]["observed"]?.should be_nil
+    end
+  end
+
+  it "reuses a parsed runtime report until the file changes" do
+    with_server_source("class Calc\n  def wrong : String\n    1 + 2\n  end\nend\n") do |path|
+      with_runtime_report({"Calc#wrong" => 3}) do |report_path|
+        request = {
+          "jsonrpc" => "2.0", "id" => 12, "method" => "verify",
+          "params" => {"path" => path, "runtime_report" => report_path},
+        }.to_json
+        first = server_json(request)
+        first["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_true
+
+        # A rewritten report invalidates the cached symbols; the stamp is
+        # (mtime, size), so set a distinct mtime instead of racing the clock.
+        File.write(report_path, runtime_report_json({"Calc#wrong" => 0}))
+        File.utime(Time.utc(2030, 1, 1), Time.utc(2030, 1, 1), report_path)
+        fresh = server_json(request)
+        fresh["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_false
+      end
+    end
+  end
+
+  it "rejects a runtime report the daemon cannot read or parse" do
+    missing = server_json({
+      "jsonrpc" => "2.0", "id" => 10, "method" => "verify",
+      "params" => {"path" => "/nonexistent/sample.cr", "runtime_report" => "/nonexistent/runtime.json"},
+    }.to_json)
+    missing["error"]["code"].as_i.should eq(-32602)
+    missing["error"]["message"].as_s.should contain("runtime_report")
+
+    bad = File.tempname("tartan-runtime") + ".json"
+    File.write(bad, "{not json")
+    begin
+      response = server_json({
+        "jsonrpc" => "2.0", "id" => 11, "method" => "verify",
+        "params" => {"path" => "/nonexistent/sample.cr", "runtime_report" => bad},
+      }.to_json)
+      response["error"]["code"].as_i.should eq(-32602)
+    ensure
+      File.delete(bad)
     end
   end
 

@@ -118,6 +118,102 @@ describe Tartan::Contracts::Converter do
     slot.params.first.type.should eq(Tartan::IR::Type::IntTy.new)
   end
 
+  it "expands type aliases and turns interfaces into untyped" do
+    source = <<-RBS
+      class Doc
+        type value = String | Integer
+        interface _Reader
+          def read: () -> String
+        end
+        def label: (value input) -> value
+        def read: () -> _Reader
+      end
+      RBS
+    result = Tartan::Contracts::Converter.convert_source(source, "doc.rbs")
+    label = converter_signature(result, "Doc#label")
+    union = Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ]).normalize
+    label.params.first.type.should eq(union)
+    label.return_type.should eq(union)
+    converter_signature(result, "Doc#read").return_type.should eq(Tartan::IR::Type::Top.new)
+  end
+
+  it "expands aliases declared in another file and stops recursive aliases" do
+    with_converter_dir do |dir|
+      File.write(File.join(dir, "aliases.rbs"), <<-RBS)
+        module MultiXML
+          type xmlValue = String
+          type xmlHash = Hash[String, xmlValue]
+          type loop = loop
+        end
+        RBS
+      File.write(File.join(dir, "parser.rbs"), <<-RBS)
+        module MultiXML
+          class Parser
+            def parse: () -> xmlHash
+            def looped: () -> loop
+          end
+        end
+        RBS
+      result = Tartan::Contracts::Converter.convert_paths([dir])
+      result.success?.should be_true
+      parse = converter_signature(result, "MultiXML::Parser#parse")
+      parse.return_type.should eq(Tartan::IR::Type::Nominal.new("Hash", [
+        Tartan::IR::Type::StringTy.new,
+        Tartan::IR::Type::StringTy.new,
+      ]))
+      converter_signature(result, "MultiXML::Parser#looped").return_type.should eq(Tartan::IR::Type::Top.new)
+    end
+  end
+
+  it "qualifies relative class names inside a reopened namespace" do
+    source = <<-RBS
+      module Prime
+        class PseudoPrimeGenerator
+          def succ: () -> Integer
+        end
+      end
+      module Prime
+        def self.prime?: (Integer value, PseudoPrimeGenerator generator) -> bool
+      end
+      module Integer
+        def prime_division: () -> Prime::PseudoPrimeGenerator
+      end
+      RBS
+    result = Tartan::Contracts::Converter.convert_source(source, "prime.rbs")
+    prime = converter_signature(result, "Prime.prime?")
+    prime.params[1].type.should eq(Tartan::IR::Type::Nominal.new("Prime::PseudoPrimeGenerator"))
+    converter_signature(result, "Integer#prime_division").params.should be_empty
+  end
+
+  it "maps generic parameters to untyped and resolves self to the owner" do
+    source = <<-RBS
+      class Bag[E]
+        def find: (E item) -> Array[E]
+        def copy: () -> self
+      end
+      module Gem
+        class Requirement
+          def self.create: (String input) -> self
+        end
+      end
+      class Integer
+        def prime_division: () -> Integer
+      end
+      RBS
+    result = Tartan::Contracts::Converter.convert_source(source, "generic.rbs")
+    find = converter_signature(result, "Bag#find")
+    find.params.first.type.should eq(Tartan::IR::Type::Top.new)
+    find.return_type.should eq(Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::Top.new]))
+    converter_signature(result, "Bag#copy").return_type.should eq(Tartan::IR::Type::Nominal.new("Bag"))
+    converter_signature(result, "Gem::Requirement.create").return_type.should eq(
+      Tartan::IR::Type::Nominal.new("Gem::Requirement")
+    )
+    converter_signature(result, "Integer#prime_division").return_type.should eq(Tartan::IR::Type::IntTy.new)
+  end
+
   it "reports unsupported types without widening them to untyped" do
     result = Tartan::Contracts::Converter.convert_source("class Bad\n  def value: () -> (Integer & String)\nend\n", "bad.rbs")
     result.signatures.should be_empty

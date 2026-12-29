@@ -71,6 +71,10 @@ fi
 if [[ -f "$root/scripts/yarv_insns.rb" ]]; then
   require_both "YARV insns" "ruby scripts/yarv_insns.rb --check"
 fi
+if [[ -f "$root/scripts/yarv_dump.rb" ]]; then
+  require_both "YARV dump" "ruby scripts/yarv_dump.rb --self-test"
+  require_both "YARV audit" "./bin/tartan yarv-audit samples/ruby"
+fi
 if [[ -f "$root/scripts/check_premise_digests.rb" ]]; then
   require_both "premise digests" "ruby scripts/check_premise_digests.rb"
 fi
@@ -87,6 +91,10 @@ if [[ -f "$root/scripts/check_external_targets.rb" ]]; then
   require_readme "external targets" "ruby scripts/check_external_targets.rb"
 fi
 require_both "runtime observer" "./bin/tartan runtime --self-test"
+if [[ -f "$root/scripts/yjit_fixtures.rb" ]]; then
+  require_ci "YJIT fixtures" "ruby scripts/yjit_fixtures.rb"
+  require_readme "YJIT fixtures" "ruby scripts/yjit_fixtures.rb"
+fi
 require_readme "Lean build" "lake build"
 require_readme "Lean lint" "lake lint"
 require_ci "Lean setup" ".github/actions/lean-setup"

@@ -109,7 +109,7 @@ counters. Each row names the tool (`verify` or `audit`), the fixture, the method
 `proven:<kind>` for a verified return type, `cutoff.<reason>` for a known cutoff, `clean` for a C function with no
 finding, or `finding:<operation>` for an expected C audit finding. `scripts/check_corpus_fixtures.rb` classifies every
 row as verified, cutoff or mismatch and exits 1 on any mismatch. The current manifest covers a proven Ruby literal, an
-untyped-parameter cutoff, a guarded C function, an unguarded `RARRAY_LEN` finding and a `GotoStmt` cutoff.
+untyped-parameter cutoff, a guarded C function, an unguarded `RARRAY_LEN` finding and a `goto` finding.
 
 No unresolved CRuby corpus disagreement exists at the pinned tag, so the mismatch path is exercised by `--self-test`
 and by `spec/fixtures/cruby_corpus/mismatch_expectation.txt`, a deliberately wrong expectation that the harness

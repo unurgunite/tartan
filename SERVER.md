@@ -51,8 +51,9 @@ Params is an object with either a file or source text:
 | `source`       | string  | Source text to check instead of a file on disk.                                                              |
 | `language`     | string  | `ruby` or `crystal`; required with `source` and used when `file` carries no extension.                       |
 | `file`         | string  | Name diagnostics report for `source`. Defaults to `source.rb` or `source.cr` by language.                    |
-| `declarations` | string  | Path to a declarations document, the same one `tartan verify --declarations` reads.                          |
-| `timeout_ms`   | integer | Optional positive deadline for the answer. When it expires the reply is a JSON-RPC error with code `-32000`. |
+| `declarations`  | string  | Path to a declarations document, the same one `tartan verify --declarations` reads.                          |
+| `runtime_report` | string | Optional path to a `tartan runtime --format json` report; verified methods carry `observed` true or false.   |
+| `timeout_ms`    | integer | Optional positive deadline for the answer. When it expires the reply is a JSON-RPC error with code `-32000`. |
 
 The result is the file's verification outcome:
 
@@ -109,8 +110,13 @@ produced cutoffs and no reports.
 
 Same params as `verify` plus a required `symbol`: the method's symbol in the
 same spelling reports use (`name` at the top level, `Owner#name` for an
-instance method, `Owner.name` for a class method). `timeout_ms` and
-`declarations` apply as they do for `verify`.
+instance method, `Owner.name` for a class method). `timeout_ms`,
+`declarations` and `runtime_report` apply as they do for `verify`.
+
+A `runtime_report` is parsed once per file stamp: the daemon keeps the parsed
+symbol set until the file's modification time or size changes, so repeated
+requests against a large report do not re-read it, and a rewritten report is
+picked up on the next request without restarting the daemon.
 
 The result has the shape of a `verify` result narrowed to that one method: one
 `reports` entry carrying `symbol`, `report` and `types`, the method's own
@@ -152,7 +158,7 @@ failure. JSON-RPC errors are reserved for the protocol itself:
 | `-32700` | The line is not JSON.                                                                                                                                                                                           |
 | `-32600` | The request is not a JSON-RPC request object, or its line is over the byte cap (8 MiB by default).                                                                                                              |
 | `-32601` | Unknown method.                                                                                                                                                                                                 |
-| `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, a `timeout_ms` that is not a positive integer, or a missing/unknown `symbol` on `verify_method`/`infer_method`. |
+| `-32602` | Invalid params: missing `path`/`source`, missing or unknown `language`, `params` not an object, a `timeout_ms` that is not a positive integer, a missing/unknown `symbol` on `verify_method`/`infer_method`, or a `runtime_report` that cannot be read or parsed. |
 | `-32000` | The request ran past `timeout_ms`.                                                                                                                                                                              |
 | `-32005` | Every in-flight slot is taken (`TARTAN_MAX_INFLIGHT`, 8 by default).                                                                                                                                            |
 | `-32603` | Unexpected server failure.                                                                                                                                                                                      |
@@ -179,4 +185,9 @@ unchanged method, from the same connection or another one, reports the same resu
 toolchain change changes the cache key as it does for the CLI.
 
 Sending N files as one batch array on one connection avoids N process starts and N socket dials; a client that only
-needs one file sends one request. The daemon itself keeps no per-request state.
+needs one file sends one request. The daemon itself keeps no per-request state apart from the parsed `runtime_report`
+cache, which is keyed by path, modification time and size and is refreshed when the file changes.
+
+`runtime_report` is accepted by `verify`, `verify_method` and `infer_method` and marks the reports it names as
+`observed`. The client-side integration in docscribe-tartan is out of scope for v0.4.0 and waits for a separate
+decision; this server is intentionally unaware of who writes the report.

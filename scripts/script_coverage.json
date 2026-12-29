@@ -33,11 +33,11 @@
     },
     "check_corpus_fixtures.rb": {
       "lines": [
-        93,
+        91,
         119
       ],
       "branches": [
-        37,
+        34,
         68
       ]
     },
@@ -73,12 +73,12 @@
     },
     "check_gem_rbs.rb": {
       "lines": [
-        104,
-        258
+        106,
+        275
       ],
       "branches": [
         21,
-        135
+        147
       ]
     },
     "check_not_weakened.rb": {
@@ -151,6 +151,26 @@
         50
       ]
     },
+    "extract_zjit_hir.rb": {
+      "lines": [
+        67,
+        97
+      ],
+      "branches": [
+        27,
+        59
+      ]
+    },
+    "yarv_dump.rb": {
+      "lines": [
+        104,
+        139
+      ],
+      "branches": [
+        28,
+        55
+      ]
+    },
     "yarv_insns.rb": {
       "lines": [
         269,
@@ -159,6 +179,16 @@
       "branches": [
         51,
         199
+      ]
+    },
+    "yjit_fixtures.rb": {
+      "lines": [
+        91,
+        208
+      ],
+      "branches": [
+        11,
+        71
       ]
     }
   }

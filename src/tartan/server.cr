@@ -60,6 +60,30 @@ module Tartan
       end
     end
 
+    # A runtime report is read once per file stamp: the daemon answers many
+    # requests against the same report, and reparsing a large one each time is
+    # wasted work.  The stamp is (mtime, size), so a rewritten report is picked
+    # up on the next request without a restart.
+    class ObservedCache
+      record Stamp, modification_time : Time, size : Int64
+
+      def initialize
+        @entries = Hash(String, Tuple(Stamp, Set(String))).new
+      end
+
+      def fetch(path : String) : Set(String)
+        info = File.info(path)
+        stamp = Stamp.new(info.modification_time, info.size)
+        cached = @entries[path]?
+        return cached[1] if cached && cached[0] == stamp
+        symbols = Runtime.observed_symbols(path)
+        @entries[path] = {stamp, symbols}
+        symbols
+      end
+    end
+
+    @@observed_cache = ObservedCache.new
+
     # The socket sits next to the cache unless the caller names one, so the
     # same `$XDG_CACHE_HOME` moves both.
     def default_socket : String
@@ -146,7 +170,7 @@ module Tartan
       check = -> do
         result, actual_name = translated(object, name)
         method = find_method(result, symbol, actual_name)
-        method_outcome_json(result, method, actual_name, workspace)
+        method_outcome_json(result, method, actual_name, workspace, observed_symbols(object))
       end
       begin
         timeout_ms ? run_with_deadline(timeout_ms) { check.call } : check.call
@@ -169,6 +193,20 @@ module Tartan
         "symbol" => JSON::Any.new(method.symbol),
         "types"  => JSON.parse(IR::Serializer.dump_types(method)),
       })
+    end
+
+    # A runtime report marks methods that tests exercised, the same way
+    # `tartan verify --runtime-report` does.  A path that cannot be read or
+    # parsed is an invalid parameter, not an internal failure.
+    private def observed_symbols(object : Hash(String, JSON::Any)) : Set(String)?
+      path = object["runtime_report"]?.try(&.as_s?)
+      return unless path
+      raise RpcError.new(-32602, "runtime_report must be a path") if path.empty?
+      @@observed_cache.fetch(path)
+    rescue ex : IO::Error
+      raise RpcError.new(-32602, "runtime_report could not be read: #{ex.message}")
+    rescue ex : JSON::ParseException
+      raise RpcError.new(-32602, "runtime_report is not a valid runtime report: #{ex.message}")
     end
 
     private def parse_timeout_ms(object : Hash(String, JSON::Any)) : Int64?
@@ -217,9 +255,11 @@ module Tartan
       method : IR::Method,
       name : String,
       workspace : String,
+      observed : Set(String)? = nil,
     ) : JSON::Any
       report = begin
-        Verify.method_report(method, Process.find_executable("lake"), workspace)
+        outcome = Verify.method_report(method, Process.find_executable("lake"), workspace)
+        observed ? outcome.with_observed(observed.includes?(method.symbol)) : outcome
       rescue ex
         Verify.failure_report(ex)
       end
@@ -242,7 +282,7 @@ module Tartan
       source = object["source"]?.try(&.as_s?)
       language = object["language"]?.try(&.as_s?)
       declarations = object["declarations"]?.try(&.as_s?).try { |decl_path| Contracts::Declarations.load(decl_path) }
-      verify_outcome(path, source, language, name, declarations, workspace)
+      verify_outcome(path, source, language, name, declarations, workspace, observed_symbols(object))
     end
 
     # Fibers are cooperative, so the work has to be spawned for the deadline to
@@ -270,11 +310,12 @@ module Tartan
       name : String,
       declarations : Contracts::Declarations::Set?,
       workspace : String,
+      observed : Set(String)? = nil,
     ) : Verify::Outcome
       if path
-        Verify.file(path, declarations, workspace: workspace)
+        Verify.file(path, declarations, workspace: workspace, observed: observed)
       elsif source && language
-        Verify.source(source, source_name(name, language), declarations, workspace: workspace)
+        Verify.source(source, source_name(name, language), declarations, workspace: workspace, observed: observed)
       else
         raise RpcError.new(-32602, source ? "language is required with source" : "path or source is required")
       end

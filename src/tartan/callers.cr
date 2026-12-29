@@ -143,6 +143,16 @@ module Tartan
       Report.new(sites.map { |site| analyze_site(site, declarations) })
     end
 
+    # The same check for call sites another frontend already collected, such as
+    # the YARV bytecode translator.
+    def analyze_call_sites(
+      sites : Array(Frontends::Syntax::CallSite),
+      declarations : Contracts::Declarations::Set,
+    ) : Array(SiteResult)
+      ordered = sites.sort { |left, right| compare_sites(left, right) }
+      ordered.map { |site| analyze_site(site, declarations) }
+    end
+
     private def collect_files(paths : Array(String)) : Array(String)
       files = [] of String
       paths.each do |path|

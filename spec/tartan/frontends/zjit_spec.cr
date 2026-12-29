@@ -30,6 +30,80 @@ private def zjit_sample_dump : String
     HIR
 end
 
+private def zjit_string_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn build@sample.rb:2:
+    bb0():
+      EntryPoint interpreter
+      v1:BasicObject = GetLocal :a, l0, SP@5
+      v2:BasicObject = GetLocal :b, l0, SP@4
+      v3:String = GuardType v1, String
+      v4:StringExact[VALUE(0x100cb41d8)] = Const Value(VALUE(0x100cb41d8))
+      v5:StringExact = StringConcat v3, v4
+      Return v5
+
+    Optimized HIR:
+    fn copy@sample.rb:8:
+    bb0():
+      EntryPoint interpreter
+      v1:BasicObject = GetLocal :x, l0, SP@4
+      v2:StringExact = GuardType v1, StringExact
+      v3:StringExact = StringCopy v2
+      Return v3
+
+    HIR
+end
+
+private def zjit_bad_string_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn bad_string@sample.rb:1:
+    bb0():
+      EntryPoint interpreter
+      v1:String = GetLocal :x, l0, SP@4
+      v2:StringExact = StringCopy v1
+      Return v2
+
+    HIR
+end
+
+private def zjit_const_and_array_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn values@sample.rb:1:
+    bb0():
+      EntryPoint interpreter
+      v1:NilClass = Const Value(nil)
+      v2:TrueClass = Const Value(true)
+      v3:FalseClass = Const Value(false)
+      v4:Fixnum = Const Value(7)
+      v5:ArrayExact = NewArray v4
+      v6:HashExact = NewHash
+      v7:StringExact = Const Value(VALUE(0x100cb41d8))
+      v8:StringExact = StringCopy v7
+      v9:CInt64 = ArrayLength v5
+      Return v5
+
+    HIR
+end
+
+private def zjit_bad_const_and_array_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn bad_values@sample.rb:1:
+    bb0():
+      EntryPoint interpreter
+      v1:Fixnum = Const Value(nil)
+      v2:StringExact = Const Value(false)
+      v3:ArrayExact = NewArray
+      v4:HashExact = NewHash
+      v5:Fixnum = ArrayLength v3
+      Return v4
+
+    HIR
+end
+
 private def zjit_bad_dump : String
   <<-HIR
     Optimized HIR:
@@ -89,6 +163,33 @@ describe Tartan::Frontends::ZJIT do
     dump = zjit_bad_dump.sub("v3:Fixnum = FixnumAdd", "v3:String = FixnumAdd")
     report = Tartan::Frontends::ZJIT.audit_dump(dump)
     report.candidates.map(&.message).any?(&.includes?("yields Fixnum")).should be_true
+  end
+
+  it "accepts String operands in StringConcat and StringExact inputs in StringCopy" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_string_dump)
+    report.functions.size.should eq(2)
+    report.candidates.should be_empty
+  end
+
+  it "accepts literal constants, fixed-result instructions and the ZJIT subtype chain" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_const_and_array_dump)
+    report.functions.size.should eq(1)
+    report.candidates.should be_empty
+  end
+
+  it "reports mismatched Const literals and fixed result types" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_bad_const_and_array_dump)
+    messages = report.candidates.map(&.message)
+    messages.any?(&.includes?("Const yields NilClass")).should be_true
+    messages.any?(&.includes?("Const yields FalseClass")).should be_true
+    messages.any?(&.includes?("ArrayLength yields CInt64")).should be_true
+  end
+
+  it "rejects a String operand in StringCopy" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_bad_string_dump)
+    report.candidates.size.should eq(1)
+    report.candidates.first.opcode.should eq("StringCopy")
+    report.candidates.first.message.should contain("expected StringExact")
   end
 
   it "rejects an empty dump" do

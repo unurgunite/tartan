@@ -349,6 +349,13 @@ jobs:
       - name: Generate dumps and audit them
         run: ruby scripts/zjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
 
+      - name: Audit YJIT compile logs
+        run: |
+          set -euo pipefail
+          if ruby --disable-gems --yjit -e 'exit(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? 0 : 1)' 2>/dev/null; then
+            ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
+          fi
+
   cruby-corpus:
     name: CRuby corpus
     runs-on: ubuntu-latest
@@ -413,6 +420,13 @@ jobs:
         run: |
           ruby scripts/yarv_insns.rb --check
           ruby scripts/yarv_insns.rb
+
+      - name: Audit YARV bytecode against declarations
+        run: |
+          ruby scripts/yarv_dump.rb --self-test
+          ruby scripts/yarv_dump.rb --cross-check corpus/ruby/proven_refl.rb > /dev/null
+          ./bin/tartan yarv-audit corpus/ruby
+          ./bin/tartan yarv-audit samples/ruby
 
       - name: Check the recorded corpus fixtures
         run: ruby scripts/check_corpus_fixtures.rb --self-test

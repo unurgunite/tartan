@@ -78,7 +78,12 @@ module Tartan
 
         private def read_def_signature(owner : String, match : Regex::MatchData, number : Int32) : Nil
           params, return_type = read_signature(match[3], number)
-          add_signatures(owner, match[2], match[1]?, params, return_type, number)
+          symbols = @context.symbols
+          resolved_params = params.map do |param|
+            Declarations::Parameter.new(param.name, symbols.resolve(param.type, owner), param.kind)
+          end
+          resolved_return = symbols.resolve(return_type, owner)
+          add_signatures(owner, match[2], match[1]?, resolved_params, resolved_return, number)
         rescue ex : Unsupported | Contracts::Error
           @context.add_diagnostic(number, ex.message || "unsupported RBS signature")
         end

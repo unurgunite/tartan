@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan 0.4.0",
+  "methods": [
+    {"owner": "Integer", "method": "+", "class_method": false,
+     "params": [{"name": "other", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Calc", "method": "add", "class_method": false,
+     "params": [{"name": "a", "type": "Integer", "kind": "required"},
+                {"name": "b", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Calc", "method": "forward", "class_method": false,
+     "params": [{"name": "a", "type": "Integer", "kind": "required"},
+                {"name": "b", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Calc", "method": "bad", "class_method": false,
+     "params": [{"name": "a", "type": "Integer", "kind": "required"}],
+     "return_type": "String"},
+    {"owner": "Money", "method": "add", "class_method": false,
+     "params": [{"name": "amount", "type": "Money", "kind": "required"}],
+     "return_type": "Money"},
+    {"owner": "Money", "method": "+", "class_method": false,
+     "params": [{"name": "other", "type": "Integer", "kind": "required"}],
+     "return_type": "Money"},
+    {"owner": "Counter", "method": "add", "class_method": false,
+     "params": [{"name": "amount", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Wallet", "method": "add", "class_method": false,
+     "params": [{"name": "amount", "type": "Wallet", "kind": "required"}],
+     "return_type": "Wallet"}
+  ]
+}

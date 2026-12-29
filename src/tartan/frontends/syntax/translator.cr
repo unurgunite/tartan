@@ -64,8 +64,12 @@ module Tartan
           @used_declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
+        # The local a `case` tests, if this case has a plain local subject.
+
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # The local a `case` tests, if this case has a plain local subject.
+        property current_case_subject : String? = nil
         # Globals written by files translated earlier in the same run.
         property shared_globals : Hash(String, IR::Type)? = nil
         # Fields whose type the class's `initialize` establishes.
@@ -464,17 +468,45 @@ module Tartan
         # arm.
         private def translate_case(node : CaseNode) : IR::Expr
           subject = node.subject.try { |child| translate_expr(child) }
+          previous = @current_case_subject
+          @current_case_subject = node.subject.is_a?(VarNode) ? node.subject.as(VarNode).name : nil
           saved = @locals.dup
           result = translate_else_of_case(node)
           arms = [@locals.dup]
           node.whens.reverse_each do |arm|
             @locals = saved.dup
+            narrow_when(arm, saved)
             body = translate_expr(arm.body)
             arms << @locals.dup
             result = IR::Branch.new(IR::Predicate::Truthy, test_for(arm, subject), body, result).with_span(arm.span)
           end
           @locals = merge_locals(saved, arms)
+          @current_case_subject = previous
           result
+        end
+
+        # `when nil` on a local subject narrows the arm to nil; any other arm
+        # narrows the falsy members away, since it is reached only when the
+        # subject is neither nil nor false.
+        private def narrow_when(arm : WhenNode, saved : Hash(String, IR::Type)) : Nil
+          subject = @current_case_subject
+          return unless subject
+          current = saved[subject]?
+          return unless current
+          condition = arm.conditions.first?
+          return unless arm.conditions.size == 1 && condition
+          if condition.is_a?(LitNode) && condition.value.nil?
+            kept = members_of(current).select(IR::Type::NilTy)
+            @locals[subject] = IR::Type::Union.new(kept).normalize unless kept.empty?
+          else
+            narrowed = truthy_type(current)
+            @locals[subject] = narrowed if narrowed
+          end
+        end
+
+        private def members_of(type : IR::Type) : Array(IR::Type)
+          normalized = type.normalize
+          normalized.is_a?(IR::Type::Union) ? normalized.members : [normalized]
         end
 
         # A `when` condition is a `===` call, which is not modelled.  The
@@ -541,9 +573,11 @@ module Tartan
         private def translate_truthy_if(node : IfNode, condition : Node) : IR::Expr
           subject = translate_expr(condition)
           saved = @locals.dup
+          narrow_truthy(condition, holds: true)
           then_branch = translate_expr(node.then_node)
           then_locals = @locals.dup
           @locals = saved.dup
+          narrow_truthy(condition, holds: false)
           else_branch = translate_else(node)
           @locals = merge_locals(saved, [then_locals, @locals.dup])
           IR::Branch.new(
@@ -582,9 +616,13 @@ module Tartan
           first = members.first?
           return unless first.is_a?(IR::Type::Nominal)
           return unless members.all? { |member| member.is_a?(IR::Type::Nominal) && member.name == first.name }
-          elements = members.compact_map { |member| member.as(IR::Type::Nominal).args.first? }
-          return if elements.empty?
-          IR::Type::Nominal.new(first.name, [IR::Type::Union.new(elements).normalize])
+          arity = first.args.size
+          return if arity.zero?
+          return unless members.all? { |member| member.as(IR::Type::Nominal).args.size == arity }
+          args = (0...arity).map do |index|
+            union_types(members.map { |member| member.as(IR::Type::Nominal).args[index] })
+          end
+          IR::Type::Nominal.new(first.name, args)
         end
 
         private def translate_else(node : IfNode) : IR::Expr
@@ -601,6 +639,108 @@ module Tartan
           current = @locals[subject.name]?
           return unless current
           @locals[subject.name] = negated ? without(current, condition.type) : condition.type
+        end
+
+        # A truthy test on a local shows what the branch can hold: the side
+        # that runs when the test holds drops `nil`, and the other side keeps
+        # only the falsy members.  Ruby has two of them, `nil` and `false`, and
+        # the IR has no type for `true` alone, so `Bool` stays on both sides.
+        # Anything else keeps its type: `Top` may hold either value, and a
+        # method call in the condition is not a test the IR can model.
+        # A condition narrows the slot it talks about: a plain local, a local
+        # under `!` (the branch flips), or a zero-argument predicate call a
+        # declaration types as `Bool` (`value.empty?`), which narrows its
+        # receiver like `if value` would.
+        private def narrow_truthy(condition : Node, holds : Bool) : Nil
+          case condition
+          when VarNode
+            narrow_slot(condition.name, holds)
+          when CallNode
+            if condition.name == "!" && condition.args.empty? && (inner = condition.receiver)
+              narrow_truthy(inner, !holds)
+            elsif (receiver = condition.receiver; receiver.is_a?(VarNode) && condition.args.empty? && predicate_call?(condition))
+              narrow_slot(receiver.name, holds)
+            end
+          end
+        end
+
+        private def narrow_slot(name : String, holds : Bool) : Nil
+          current = @locals[name]?
+          return unless current
+          narrowed = holds ? truthy_type(current) : falsy_type(current)
+          @locals[name] = narrowed if narrowed
+        end
+
+        # A zero-argument call whose declaration says it returns `Bool` is a
+        # truthiness test of its receiver, so the branch narrows the receiver.
+        private def predicate_call?(node : CallNode) : Bool
+          receiver = node.receiver
+          return false unless receiver.is_a?(VarNode)
+          current = @locals[receiver.name]?
+          return false unless current
+          owner = owner_of(current)
+          return false unless owner
+          result = @callee_types.try(&.lookup(owner, node.name, 0, false))
+          result = @declarations.try(&.lookup(owner, node.name, false)).try(&.return_type) unless result
+          return result.is_a?(IR::Type::BoolTy) if result
+          primitive_predicate?(current, node.name)
+        end
+
+        # A predicate on a primitive the standard library defines (`String#empty?`,
+        # `Array#any?`, ...) is a truthiness test even when no signature was given.
+        PRIMITIVE_PREDICATES = Set{
+          "empty?", "blank?", "any?", "all?", "none?", "nil?", "zero?", "positive?", "negative?",
+          "include?", "key?", "member?", "has_key?", "even?", "odd?", "frozen?", "tainted?",
+        }
+
+        private def primitive_predicate?(type : IR::Type, method : String) : Bool
+          return false unless PRIMITIVE_PREDICATES.includes?(method)
+          normalized = type.normalize
+          if normalized.is_a?(IR::Type::Union)
+            kept = normalized.members.reject { |member| member.is_a?(IR::Type::NilTy) || member.is_a?(IR::Type::BoolTy) }
+            return false unless kept.size == 1
+            normalized = kept.first
+          end
+          normalized.is_a?(IR::Type::Nominal) || normalized.is_a?(IR::Type::StringTy) ||
+            normalized.is_a?(IR::Type::IntTy) || normalized.is_a?(IR::Type::FloatTy) ||
+            normalized.is_a?(IR::Type::SymbolTy)
+        end
+
+        # The class a predicate call addresses: a nilable local is tested on its
+        # non-nil side, because calling a method on nil raises instead of
+        # returning false.
+        private def owner_of(type : IR::Type) : String?
+          normalized = type.normalize
+          if normalized.is_a?(IR::Type::Union)
+            kept = normalized.members.reject { |member| member.is_a?(IR::Type::NilTy) || member.is_a?(IR::Type::BoolTy) }
+            return if kept.size != 1
+            normalized = kept.first
+          end
+          case normalized
+          when IR::Type::Nominal  then normalized.name
+          when IR::Type::StringTy then "String"
+          when IR::Type::IntTy    then "Integer"
+          when IR::Type::FloatTy  then "Float"
+          when IR::Type::SymbolTy then "Symbol"
+          end
+        end
+
+        private def truthy_type(type : IR::Type) : IR::Type?
+          normalized = type.normalize
+          return unless normalized.is_a?(IR::Type::Union)
+          kept = normalized.members.reject(IR::Type::NilTy)
+          return if kept.size == normalized.members.size || kept.empty?
+          IR::Type::Union.new(kept).normalize
+        end
+
+        private def falsy_type(type : IR::Type) : IR::Type?
+          normalized = type.normalize
+          members = normalized.is_a?(IR::Type::Union) ? normalized.members : [normalized]
+          kept = members.select do |member|
+            member.is_a?(IR::Type::NilTy) || member.is_a?(IR::Type::BoolTy)
+          end
+          return if kept.size == members.size || kept.empty?
+          IR::Type::Union.new(kept).normalize
         end
 
         private def without(type : IR::Type, removed : IR::Type) : IR::Type
@@ -1106,9 +1246,25 @@ module Tartan
           end
           old = read.static_type.normalize
           # `x ||= v` runs v only when x is nil or false.  A slot known to be
-          # nil holds v afterwards, not nil | v.
+          # nil holds v afterwards, not nil | v, and a slot that may hold
+          # something else keeps only the truthy side of the old value.
           return op_assign_write(node, value) if node.kind.or? && old.is_a?(IR::Type::NilTy)
-          op_assign_write(node, IR::Phi.new(node.name, [read, value]).with_span(node.span))
+          narrowed = node.kind.operator? ? read : narrowed_op_assign_read(read, node.kind)
+          op_assign_write(node, IR::Phi.new(node.name, [narrowed, value]).with_span(node.span))
+        end
+
+        # `||=` and `&&=` keep opposite sides of the old value: one keeps what
+        # runs when the old value is truthy, the other what runs when it is not.
+        # The narrowed read keeps the slot's kind so the IR shape stays the same.
+        private def narrowed_op_assign_read(read : IR::Expr, kind : OpAssignNode::Kind) : IR::Expr
+          narrowed = kind.or? ? truthy_type(read.static_type) : falsy_type(read.static_type)
+          return read unless narrowed
+          case read
+          when IR::Var        then IR::Var.new(read.name, narrowed)
+          when IR::IvarRead   then IR::IvarRead.new(read.name, narrowed)
+          when IR::GlobalRead then IR::GlobalRead.new(read.name, narrowed)
+          else                     read
+          end
         end
 
         private def op_assign_read(node : OpAssignNode) : IR::Expr

@@ -8,6 +8,40 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.4.0] — 2026-12-29
+
+This release opens three bytecode and JIT audits over the same IR, widens the Crystal and Ruby frontends on the
+cutoffs the earlier releases measured, and turns the RBS drift numbers into a reproducible runtime baseline.
+
+### Added
+
+- Truthy and falsy narrowing in `if`/`unless`/`&&`/`||` branches and in `||=`/`&&=` on local reads, widened to `!x`, zero-argument `Bool` predicate calls and `case` arms: the truthy branch drops `nil`, the falsy branch keeps only `nil` and `bool`, and an empty or unchanged filter leaves the local alone instead of inventing `Bot`. `lean/Tartan/TruthyNarrow.lean` states the union filter and proves `truthy_filter_subtype` (a filtered union is a subtype of the original), listed in `Claims.lean` and noted in [TRUST.md](TRUST.md) and [EXPERIMENTS.md](EXPERIMENTS.md).
+- The Crystal frontend translates `!x`, `x.as(T)`, `x.as?(T)` and `self` instead of cutting those methods off; on `tartan coverage src` that moves `cutoff.unsupported_syntax` entries from 759 to 717 and proven methods from 479 to 487 with no refuted increase. The Ruby and Crystal frontends share the same narrowing rule.
+- The RBS declaration converter resolves RBS aliases (recursively, with a cycle guard), interfaces, namespace-relative names, generic parameters and `self`/`instance` across the whole input set, and collection types keep every type argument when branches merge instead of collapsing `Hash(K, V)` to `Hash(K)`; [CONTRACTS.md](CONTRACTS.md) and [RBS-DRIFT.md](RBS-DRIFT.md) record the rules and the re-measured numbers (0 static refutations on all five pinned gems).
+- The five per-gem RBS drift runtime drivers live in `spec/fixtures/rbs_drift/` and are documented with their Ruby version and entry point; the broader drivers exercise the documented residual mismatches (multi_xml 4, prism 57 across 15 symbols, rbs 46) and the per-gem decisions are recorded in [RBS-DRIFT.md](RBS-DRIFT.md).
+- `tartan yarv-audit PATH... [--format text|json] [--declarations PATH] [--dump JSON]` compiles Ruby 4 bytecode through `scripts/yarv_dump.rb`, flattens every iseq into JSON that `--cross-check` compares with `ruby --dump=insns`, translates the methods to IR (`IR::Validator` clean), and checks each call site against declarations with proven, refuted-with-witness and cutoff verdicts; calldata whose arity disagrees with the declaration is refuted, and an `ARGS_SIMPLE` arithmetic call is reported as a candidate only when the receiver's declaration overrides the operator (a missing declaration is a cutoff). Straight-line code, forward if/else diamonds, `while`/`until` with nested loops and a loop-type fixed point are translated; rescue and ensure tables, blocks, splat calls and `break` stay per-method cutoffs. Report paths are cwd-relative and a saved dump needs no Ruby binary. [YARV.md](YARV.md) records the subset, exit codes and JSON shape.
+- `tartan yjit-audit LOG [--format text|json]` parses YJIT compile lines and synthetic `invalidate`/`side_exit` lines, replays every compile as a context-specialized block version against `Tartan.YJIT`, and reports a block compiled past the four-version limit without a modelled invalidation (or a side-exit sample without a modelled guard) as a candidate; `chain_depth` compiles are exempt. `scripts/yjit_fixtures.rb` decodes the Marshal `yjit_exit_locations.dump` from a `--yjit-trace-exits` run into `side_exit` lines in a separate process so the stats at-exit hook does not pollute the compile log; on Ruby 4.0.10 the 17 `corpus/jit` fixtures give 65 functions, 167 blocks, 0 block-version candidates, one real side-exit sample (`fixnum_overflow_guard`) and 0 unparsed lines. [YJIT.md](YJIT.md) records the model, the log grammar and the limits.
+- `scripts/extract_zjit_hir.rb` extracts HIR blocks from a raw `--zjit-dump-hir` capture interleaved with test-runner output and validates the framing; `tartan zjit-audit` checks 98% of the typed instructions in the pilot dumps (ERB 1,302 functions, minitest 857, json 849) with 0 candidates after widening the type rules to fixed result types, `Const` literal kinds and a transitive subtype closure. [ZJIT.md](ZJIT.md) and [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) record the pilot.
+- c-audit guards `switch` cases on `rb_type(v)`/`RB_BUILTIN_TYPE(v)`, drops the case guard after `break`/`return`, and walks `goto` labels in place, so json 2.19.9, msgpack 1.8.2 and oj 3.17.3 report 14/67/75 findings with 0 remaining cutoffs (28/26/226 before). [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records the before/after table and the wrapper limits.
+- The verification server accepts an optional `runtime_report` path on `verify` and `verify_method` requests, marks observed methods in the result, and caches the parsed symbol set by path, mtime and size; [SERVER.md](SERVER.md) and [RUNTIME.md](RUNTIME.md) record the field, the cache and the deferred docscribe-tartan client decision.
+
+### Changed
+
+- The Ruby frontend cutoff work and the Crystal widening are measured on the frontends themselves: the self-coverage floor rises to 488 proven of 1,884 methods with 1,335 cutoffs, and the helper script coverage baseline includes `scripts/yarv_dump.rb` and `scripts/extract_zjit_hir.rb`.
+
+### Limitations
+
+- The Crystal frontend still cuts off every method that calls a block (about 680 methods in `src`), and the truthy narrowing covers plain local reads and zero-argument predicates only: instance variables, globals, non-local receivers and a split of `bool` into `true`/`false` stay unchanged.
+- `yarv-audit` models straight-line code, forward branches and `while`/`until`; rescue and ensure tables, blocks and `yield`, splat and keyword calls, `break`, and the `opt_*` instructions outside the documented list remain per-method cutoffs, and the calldata flags are read from the dump rather than from the VM.
+- `yjit-audit` cannot key compile events by the real type context because `--yjit-log` does not record it, per-block invalidation lines stay synthetic, and machine code, side-exit reconstruction, shape transitions and invalidation reachability are outside the model.
+- `zjit-audit` checks a straight-line subset of the HIR: `CCallWithFrame` return types come from ZJIT's own annotation table and are not checked against it, and test-suite capture stays a local triage step rather than a CI gate.
+- c-audit guards stay local to one function body; wrapper return types across functions, `IndirectGotoStmt` and switch fallthrough through nested conditionals remain outside the model.
+- The remaining RBS drift runtime violations are signature-versus-implementation disagreements in the pinned gems (multi_xml `empty_value?` returning `nil` through `&&`, prism C-extension constructor arguments, rbs `Gem::Requirement` rest-parameter flattening), not converter gaps, and the static side stays at zero refutations.
+
+### Measured
+
+`crystal spec` reports 887 examples with 0 failures, `./bin/ameba` 197 files with 0 failures, the self-coverage baseline records 488 proven of 1,884 methods with 0 refuted and 1,335 cutoffs, `lake build` completes 89 jobs, and `./scripts/measure.sh --check` still matches the numbers quoted in `[0.2.12]`.
+
 ## [0.3.1] — 2026-12-28
 
 This release opens the Ruby side to real CRuby behaviour and the Crystal side to the compiler: it ranks the Ruby frontend cutoffs on a pinned gem sample, drives core RBS signatures and Crystal inference against the real runtime and compiler, reads CRuby's YARV instruction table into a stack-effect check, and tightens the C extension audit.

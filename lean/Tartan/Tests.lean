@@ -421,29 +421,56 @@ example : guard .fixnum .tString = .sideExit :=
   guard_side_exit_of_incompatible (by simp [YType.compatible])
 
 /-- The initial modelled block state is valid. -/
-example : Invariant { version := 0, active := none } := by
+example : Invariant { version := 0, versions := [] } := by
   simp [Invariant]
 
 /-- Installing a Fixnum assumption that refines `Int` keeps the invariant. -/
 example
     (hr : RefinesType .fixnum .intTy) :
     Invariant
-      { version := 0, active := some { version := 0, ty := .fixnum, contract := .intTy } } := by
-  exact step_preserves (by simp [YJIT.Invariant] : Invariant { version := 0, active := none })
-    (Step.install { version := 0, active := none } .fixnum .intTy hr)
+      { version := 0,
+        versions := [{ version := 0, ctx := 0, ty := .fixnum, contract := .intTy }] } := by
+  exact step_preserves (by simp [YJIT.Invariant] : Invariant { version := 0, versions := [] })
+    (Step.install { version := 0, versions := [] } 0 .fixnum .intTy hr
+      (by simp) (by simp [withinLimit]))
 
 /-- A guard narrowing after warm-up preserves the invariant. -/
 example
     (e : Entry) (h : YType.compatible .cArray e.ty = true)
-    (hinv : Invariant
-      { version := 3, active := some e }) :
-    Invariant { version := 3, active := some { e with ty := .cArray } } := by
-  exact step_preserves hinv (Step.narrow { version := 3, active := some e } e rfl .cArray h)
+    (hinv : Invariant { version := 3, versions := [e] }) :
+    Invariant { version := 3, versions := [{ e with ty := .cArray }] } := by
+  have hstep := Step.narrow { version := 3, versions := [e] } e (by simp) .cArray h
+  have hmap : List.map (fun v : Entry => if v.ctx == e.ctx then { v with ty := .cArray } else v) [e]
+      = [{ e with ty := .cArray }] := by
+    simp
+  simpa [hmap] using step_preserves hinv hstep
 
-/-- Invalidation drops the active assumption and advances the version. -/
+/-- A second type context installs another version of the same block id. -/
+example
+    (hr : RefinesType .tString (.nominal "String" []))
+    (hinv : Invariant
+      { version := 0,
+        versions := [{ version := 0, ctx := 1, ty := .fixnum, contract := .intTy }] }) :
+    Invariant
+      { version := 0,
+        versions :=
+          [{ version := 0, ctx := 1, ty := .fixnum, contract := .intTy },
+           { version := 0, ctx := 2, ty := .tString, contract := .nominal "String" [] }] } := by
+  have hfresh : ∀ v ∈ ([{ version := 0, ctx := 1, ty := .fixnum, contract := .intTy }] : List YJIT.Entry),
+      v.ctx ≠ 2 := by
+    intro v hv
+    simp only [List.mem_singleton] at hv
+    subst hv
+    decide
+  have hstep := Step.install
+    ({ version := 0, versions := [{ version := 0, ctx := 1, ty := .fixnum, contract := .intTy }] } : YJIT.State)
+    2 .tString (.nominal "String" []) hr hfresh (by simp [withinLimit])
+  simpa using step_preserves hinv hstep
+
+/-- Invalidation drops every version and advances the block version. -/
 example
     (s : YJIT.State) (hinv : Invariant s) :
-    Invariant { version := s.version + 1, active := none } := by
+    Invariant { version := s.version + 1, versions := [] } := by
   exact step_preserves hinv (Step.invalidate s)
 
 /-- A recompiled block after invalidation installs a fresh versioned assumption. -/
@@ -451,8 +478,9 @@ example
     (hr : RefinesType .tArray (.nominal "Array" [])) :
     Invariant
       { version := 4,
-        active := some { version := 4, ty := .tArray, contract := .nominal "Array" [] } } := by
-  exact step_preserves (by simp [YJIT.Invariant] : Invariant { version := 4, active := none })
-    (Step.install { version := 4, active := none } .tArray (.nominal "Array" []) hr)
+        versions := [{ version := 4, ctx := 0, ty := .tArray, contract := .nominal "Array" [] }] } := by
+  exact step_preserves (by simp [YJIT.Invariant] : Invariant { version := 4, versions := [] })
+    (Step.install { version := 4, versions := [] } 0 .tArray (.nominal "Array" []) hr
+      (by simp) (by simp [withinLimit]))
 
 end YjitGuards

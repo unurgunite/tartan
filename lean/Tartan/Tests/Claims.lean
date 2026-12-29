@@ -88,7 +88,11 @@ def stepPreservesClaim : Prop :=
 /-- Invalidating a YJIT block version moves the version forward. -/
 def invalidateVersionClaim : Prop :=
   ∀ (s : Tartan.YJIT.State),
-    ({ version := s.version + 1, active := none } : Tartan.YJIT.State).version > s.version
+    ({ version := s.version + 1, versions := [] } : Tartan.YJIT.State).version > s.version
+
+/-- The truthy filter only drops members, so the narrowed union is a subtype of the original. -/
+def truthyFilterSubtypeClaim : Prop :=
+  ∀ (t : Tartan.Ty), Tartan.Subtype (Tartan.TruthyNarrow.truthyFilter t) t
 
 /-- A declaration type is accepted by its computed kernel subtype. -/
 def meaningSoundClaim : Prop :=
@@ -162,6 +166,9 @@ theorem stepPreservesClaim_holds : stepPreservesClaim :=
 
 theorem invalidateVersionClaim_holds : invalidateVersionClaim :=
   Tartan.YJIT.invalidate_version
+
+theorem truthyFilterSubtypeClaim_holds : truthyFilterSubtypeClaim :=
+  Tartan.TruthyNarrow.truthy_filter_subtype
 
 theorem meaningSoundClaim_holds : meaningSoundClaim :=
   Tartan.Decl.meaning_sound

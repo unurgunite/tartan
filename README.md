@@ -38,6 +38,7 @@ See GitHub Releases for the current scope and release notes.
 * [Development](#development)
 * [CI and releases](#ci-and-releases)
 * [ZJIT HIR audit](#zjit-hir-audit)
+* [YARV bytecode audit](#yarv-bytecode-audit)
 * [YJIT abstract types](#yjit-abstract-types)
 * [CRuby C audit](#cruby-c-audit)
 * [Static tooling](#static-tooling)
@@ -360,7 +361,7 @@ and every error carries the branch trace of the walked IR. Use `-` as the input 
 one object per line, and sarif one log with every method and cutoff of the run.
 
 `--declarations PATH` reads the declarations JSON document described in [CONTRACTS.md](CONTRACTS.md).
-`--runtime-report PATH` reads a `tartan runtime --format json` report and marks each method `observed` or not
+`--runtime-report PATH` reads a `tartan runtime --format json` report and marks each method `observed` or not; the same path is accepted as the `runtime_report` param on the server's `verify` and `verify_method` requests
 (`Observed in tests: yes` or `no` in text output, and an `observed` boolean in JSON), so a proof can be read together
 with the evidence that the method actually ran in a test.
 
@@ -537,6 +538,32 @@ Reads a ZJIT `--zjit-dump-hir` text dump and reports declared-type mismatches as
 Exit `0` means no candidates, `1` means a candidate was found, and `2` is a parse or option error. See
 [ZJIT HIR audit](#zjit-hir-audit).
 
+### yarv-audit
+
+```shell
+tartan yarv-audit --declarations spec/fixtures/yarv/declarations.json spec/fixtures/yarv/correct.rb
+tartan yarv-audit --declarations decls.json --format json corpus/ruby
+```
+
+Reads YARV bytecode through `scripts/yarv_dump.rb`, translates the supported subset into IR and checks each call site
+against declarations. A call whose arguments contradict a declaration is refuted with a witness, and an
+`ARGS_SIMPLE` call whose receiver is a user class or whose argument is a Float is reported as a candidate. Exit `0`
+means no refuted call and no candidate, `1` a refuted call or a candidate, and `2` a parse, option or tool error. See
+[YARV bytecode audit](#yarv-bytecode-audit).
+
+### yjit-audit
+
+```shell
+tartan yjit-audit /tmp/yjit.log
+tartan yjit-audit --format json /tmp/yjit.log
+```
+
+Reads a YJIT `--yjit-log` compile log (plus synthetic `invalidate` and `side_exit` lines), replays block installs and
+invalidations against `Tartan.YJIT`, and reports a block compiled past the four-version per-block limit (YJIT's
+`--yjit-max-versions`) without a modelled invalidation, or a side-exit sample without a modelled guard, as a
+candidate. Exit `0` means no candidates, `1` means a candidate was
+found, and `2` is a parse or option error. See [YJIT abstract types](#yjit-abstract-types).
+
 ### cache
 
 ```shell
@@ -711,10 +738,17 @@ The supported subset is deliberately small:
 - Methods whose parameters and return type are fully declared.
 - Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
 - Local variables, assignment, `return`, literals, and sequential bodies.
-- `if` and `unless`, with `is_a?` or `nil?` conditions that narrow the tested local in both branches, and any other
-  condition as a plain branch.
+- `if` and `unless`, with `is_a?` or `nil?` conditions that narrow the tested local in both branches; a local used
+  as the condition itself drops `nil` in the truthy branch and keeps only the falsy members in the other, `!x` flips
+  the sides, a zero-argument predicate call typed `Bool` narrows its receiver, and any other condition is a plain
+  branch. `!x` is a call on `x` named `!`, so the same flip applies to `!x` as a condition and as a value (`Bool`).
+- `x.as(T)` and `x.as?(T)`, lowered onto the `is_a?` branch: the passing side has the narrowed type, `as?` yields
+  `nil` on the failing side, and `as` keeps the operand at its non-passing type on the failing side because it
+  raises there instead of returning.
+- `self` inside a method, which reads as the enclosing class (`SelfNode`).
 - `case`/`when` and `&&`/`||`, lowered to branches. `when` compares with `===`, which the IR does not model, so the
-  subject stands in as the test and the result type is the union of every arm.
+  subject stands in as the test and the result type is the union of every arm; on a local subject a `when nil` arm
+  keeps only `nil` and any other arm drops the falsy members.
 - `while` and `until` loops, typed as the body's type or `nil` because the body may not run.
 - `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
   its arm.
@@ -796,10 +830,15 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Instance variables written and read in the same method, with a call that may mutate the receiver in between dropping
   what was written. A read with nothing written before it is `Top`, because another method may have set it.
 - `if`, `unless`, `case`/`when` and `and`/`or` with any condition. An `is_a?` or `nil?` test narrows the tested local
-  in each branch; any other condition keeps the branch and takes the union of both sides, since nothing is known about
-  the tested value. `case` becomes one branch per arm and `and`/`or` a branch that yields one side or the other, so
-  the result is the union of every alternative. A local assigned in a branch exists after it, typed as the union of
-  the branches with `nil` for the side that never ran, which is how Ruby binds it.
+  in each branch; a local used as the condition drops `nil` in the truthy branch and keeps only `nil` and `Bool` in
+  the falsy one, and `x ||= v`/`x &&= v` keep the truthy or falsy side of the old value. The same narrowing applies
+  under `!` (the branches flip), through a zero-argument predicate call on the local whose signature says `Bool`
+  (`value.empty?` narrows `value` like `if value` would), and to a `case` on a local: a `when nil` arm keeps only
+  `nil`, any other arm drops the falsy members. Any other condition keeps the branch and takes the union of both
+  sides, since nothing is known about the tested value. `case` becomes one branch per arm and `and`/`or` a branch
+  that yields one side or the other, so the result is the union of every alternative.
+  A local assigned in a branch exists after it, typed as the union of the branches with `nil` for the side that never
+  ran, which is how Ruby binds it.
 - `begin`/`rescue`, where the value is either the body's type or the rescue's, and `rescue => error` binds the
   exception as a nominal `Exception` for the rescue body only.
 - Calls into the same file, typed from the callee's body instead of from the caller's promise. A body that needs a
@@ -1016,6 +1055,9 @@ ruby scripts/check_script_coverage.rb
 ruby scripts/check_cruby_corpus.rb --check
 ruby scripts/yarv_insns.rb --check
 ruby scripts/yarv_insns.rb
+ruby scripts/yarv_dump.rb --self-test
+./bin/tartan yarv-audit samples/ruby
+ruby scripts/extract_zjit_hir.rb --self-test
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
@@ -1085,9 +1127,24 @@ file pins which methods must stay proven while a known-holes file may only shrin
 records the categories, the registries and what the check cannot see.
 
 `ruby scripts/yarv_insns.rb --check` compares the YARV instruction table parsed from CRuby's `insns.def` with
-`scripts/yarv_insns.json`, and `ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
+`scripts/yarv_insns.json`, and `ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit` compares YARV
+and YJIT on every `corpus/jit` fixture and runs `tartan yjit-audit` over each collected `--yjit-log`, reporting
+functions, blocks, candidates and unparsed lines; it also decodes the `yjit_exit_locations.dump` from a separate
+`--yjit-trace-exits` run into synthetic `side_exit` lines (`--decode-exit-dump`, `--self-test`). `--fail-on-diff` and
+`--fail-on-candidate` turn fingerprint differences and audit candidates into exit `1`, and the audit step is skipped
+with a note when `./bin/tartan` is absent.
+
+`ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
 `samples/ruby` to check stack depth at every `leave`; `--table` (with `--json`), `--dump`, `--save` and
 `--self-test` print and refresh the table. [YARV.md](YARV.md) records the pinned source, exit codes and the limits.
+
+`ruby scripts/yarv_dump.rb --cross-check FILE.rb` writes the flattened YARV dump and compares every iseq's opcode
+list with `ruby --dump=insns`; `./bin/tartan yarv-audit --declarations decls.json corpus/ruby` translates the
+straight-line subset into IR and checks each call site, reporting refuted arguments with a witness and `ARGS_SIMPLE`
+assumptions as candidates. A wrong calldata arity is refuted rather than cut off, while loops (including nested ones)
+are translated to `IR::Loop` with a fixed-point local type, and `break`, rescue/ensure tables, blocks and splat calls
+stay per-method cutoffs. A saved dump (`--dump`) needs no Ruby binary; source auditing uses the local Ruby and stores
+paths relative to the working directory. [YARV.md](YARV.md) has the modelled subset, the limits and the exit codes.
 
 `ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
 (gem 0.3.3, installed with `gem install` on demand) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
@@ -1148,6 +1205,31 @@ ruby --zjit-call-threshold=5 --zjit-dump-hir your_script.rb > dump.hir
 ./bin/tartan zjit-audit --format json dump.hir
 ```
 
+## YARV bytecode audit
+
+`tartan yarv-audit` reads the JSON written by `scripts/yarv_dump.rb` (a flattened
+`RubyVM::InstructionSequence#to_a` tree) and translates the straight-line subset into IR: locals, literals,
+assignments, calls with their calldata `mid`/`argc`, simple if/else diamonds as `IR::Branch`, and `leave` as
+`IR::Return`. Every method is checked with `IR::Validator`, and each call site is checked against a declarations
+document with the same proven/refuted/cutoff comparison as `tartan callers`, including a witness for a refutation.
+A call whose calldata arity disagrees with the declaration is refuted rather than cut off. When CRuby's `opt_*`
+instruction carries `ARGS_SIMPLE`, a receiver declared as a user class (for example `Money#+`) or an Integer receiver
+with a Float argument, whose declarations define the operator itself, is reported as an
+`args_simple` candidate with a repro command; a user class with no declaration for the operator is recorded as a
+`cutoff.missing_contract` method cutoff.
+
+```shell
+ruby scripts/yarv_dump.rb --cross-check my_script.rb > dump.json
+./bin/tartan yarv-audit --declarations decls.json my_script.rb
+./bin/tartan yarv-audit --declarations decls.json --dump dump.json
+./bin/tartan yarv-audit --declarations decls.json --format json corpus/ruby
+```
+
+`scripts/yarv_dump.rb --cross-check` compares every iseq's opcode list with `ruby --dump=insns` and exits 1 on a
+mismatch. Loops, rescue/ensure tables, blocks, yield, splat calls and `opt_*` instructions outside the documented
+call list are cut off per method instead of guessed. The limits, exit codes and per-field JSON shape live in
+[YARV.md](YARV.md).
+
 ## YJIT abstract types
 
 YJIT has no HIR. [YJIT.md](YJIT.md) records the slice of YJIT's abstract types, guards and block-version invalidation
@@ -1156,10 +1238,17 @@ narrows a value without losing the source contract it refines, invalidation drop
 version, and a fresh block installs a new assumption that again refines its contract. The examples in
 `lean/Tartan/Tests.lean` follow the shapes of the `corpus/jit` fixtures; the runtime differential harness remains
 `scripts/jit_diff_pilot.rb`, and a mismatch from it is a candidate with a repro rather than a Lean proof about YJIT.
-The model does not cover code generation, shape transitions, inline caches or invalidation triggers. To run the real
-`corpus/jit` fixtures against the model wiring, use `ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)"
---corpus-dir corpus/jit --fail-on-diff`; a fingerprint difference between YARV and YJIT is reported as a candidate with
-a repro.
+`Tartan.YJIT.State` keeps one version per compiled type context, up to the four-version per-block limit
+`limit_block_versions` applies before reusing one generic context.
+`tartan yjit-audit LOG` parses `ruby --yjit-log` compile events and replays them against the same model: the log
+carries no type context, so each compile of a block id installs one context version and a compile past the
+four-version limit with no modelled invalidation — like a side-exit sample with no modelled guard — becomes a
+candidate with a repro (exit `0` clean, `1` candidates, `2` parse or option error). To run the real `corpus/jit` fixtures under
+YARV and YJIT and audit their logs with the built binary, use `ruby scripts/yjit_fixtures.rb --ruby
+"$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit --fail-on-diff` (add `--fail-on-candidate` to fail on
+audit candidates); each fingerprint difference or audit candidate is reported with a repro. The model does not cover
+machine code, reconstructing a side exit into the guard that failed (the dump is decoded into frame-level samples),
+shape transitions, inline caches or invalidation triggers.
 
 ## CRuby C audit
 
@@ -1186,8 +1275,8 @@ records the type it checks, and an access is cleared only by a guard of the matc
 `RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
-exercised on real CRuby shapes; unsupported statements such as `goto` and switches become per-function cutoffs instead
-of crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
+exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as
+per-function cutoffs. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
 `--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
 function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
