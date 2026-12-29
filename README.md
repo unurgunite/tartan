@@ -1282,6 +1282,8 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
+[CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
+checked as Lean obligations: 8 obligations in 3 files, all proven, and the pre-fix slice clamp refuted.
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
 openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
 remaining limits.
