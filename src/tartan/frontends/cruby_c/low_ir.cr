@@ -29,13 +29,40 @@ module Tartan
         end
       end
 
+      # One type fact on the path that reaches a check or an access: the
+      # variable holds `type` when `positive` is true, and does not hold it
+      # when `positive` is false.
+      struct PathFact
+        getter variable : String
+        getter type : String
+        getter? positive : Bool
+
+        def initialize(@variable : String, @type : String, @positive : Bool)
+        end
+
+        def to_json(json : JSON::Builder) : Nil
+          json.object do
+            json.field "variable", @variable
+            json.field "type", @type
+            json.field "positive", @positive
+          end
+        end
+      end
+
       # A `RB_TYPE_P` or `Check_Type` call that guards one argument.
       struct LowCheck
         getter name : String
         getter variable : String?
         getter span : IR::SourceSpan
+        # The type facts that hold on the path reaching this check.
+        getter facts : Array(PathFact)
 
-        def initialize(@name : String, @variable : String?, @span : IR::SourceSpan)
+        def initialize(
+          @name : String,
+          @variable : String?,
+          @span : IR::SourceSpan,
+          @facts : Array(PathFact) = [] of PathFact,
+        )
         end
       end
 
@@ -44,8 +71,15 @@ module Tartan
         getter operation : String
         getter variable : String?
         getter span : IR::SourceSpan
+        # The type facts that hold on the path reaching this access.
+        getter facts : Array(PathFact)
 
-        def initialize(@operation : String, @variable : String?, @span : IR::SourceSpan)
+        def initialize(
+          @operation : String,
+          @variable : String?,
+          @span : IR::SourceSpan,
+          @facts : Array(PathFact) = [] of PathFact,
+        )
         end
       end
 

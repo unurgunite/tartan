@@ -112,7 +112,7 @@ describe Tartan::Frontends::CrubyC do
     result.cutoffs.size.should eq(2)
     result.methods.first.return_type.normalize.to_lean.should eq("Tartan.Ty.top")
   end
-  it "parses a real CRuby subset and walks goto labels in source order" do
+  it "parses a real CRuby subset and walks goto labels without inventing guards" do
     report = cruby_audit("cruby_subset.c")
     functions = report.files.first.functions.map(&.name)
     functions.should contain("rb_ary_length")
@@ -124,7 +124,7 @@ describe Tartan::Frontends::CrubyC do
     report.files.first.cutoffs.should be_empty
   end
 
-  it "walks goto labels in source order without inventing guards" do
+  it "clears path facts at goto labels without inventing guards" do
     report = cruby_audit("goto_guard.c")
     report.findings.map(&.function).should eq(["after_goto", "backward_goto"])
     report.findings.first.message.should contain("RSTRING_LEN on v")
@@ -150,11 +150,58 @@ describe Tartan::Frontends::CrubyC do
       {"switch_wrong_branch", "RARRAY_LEN"},
       {"switch_default_access", "RSTRING_LEN"},
       {"switch_guard_does_not_leak", "RSTRING_LEN"},
+      {"switch_fallthrough", "RARRAY_LEN"},
       {"switch_after_break", "RSTRING_LEN"},
     ])
     wrong = report.findings.find! { |finding| finding.function == "switch_wrong_branch" }
     wrong.message.should contain("guarded as string, not array")
-    report.files.first.cutoffs.should be_empty
+    cutoff = report.files.first.cutoffs.first
+    cutoff.message.should contain("fallthrough into a case label")
+    cutoff.span.try(&.start_line).should eq(59)
+  end
+
+  it "carries positive and negative path facts and cuts off a goto join" do
+    report = cruby_audit("branch_guard.c")
+    report.findings.map { |finding| {finding.function, finding.operation} }.should eq([
+      {"one_branch_guard", "RSTRING_LEN"},
+      {"label_guard_join", "RSTRING_LEN"},
+    ])
+    cutoff = report.files.first.cutoffs.first
+    cutoff.message.should contain("goto label use")
+    cutoff.span.try(&.start_line).should eq(38)
+
+    functions = report.files.first.functions
+    one_branch = functions.find!(&.name.==("one_branch_guard"))
+    facts = one_branch.accesses.map { |access| {access.operation, access.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }} }
+    facts.should eq([
+      {"RARRAY_LEN", [{"ary", "array", true}]},
+      {"RSTRING_LEN", [{"ary", "array", false}]},
+    ])
+
+    early = functions.find!(&.name.==("early_return_negation"))
+    early.findings.should be_empty
+    early_facts = early.accesses.first.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }
+    early_facts.should eq([{"str", "string", true}])
+
+    raised = functions.find!(&.name.==("raise_negation"))
+    raised.findings.should be_empty
+    raised_facts = raised.accesses.first.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }
+    raised_facts.should eq([{"ary", "array", true}])
+  end
+
+  it "exposes path facts in c-audit json" do
+    output = IO::Memory.new
+    error = IO::Memory.new
+    args = ["c-audit", "--include", File.dirname(cruby_fixture("branch_guard.c")), "--format", "json", cruby_fixture("branch_guard.c")]
+    code = Tartan::CLI.run(args, output, error)
+    code.should eq(1)
+    functions = JSON.parse(output.to_s)["functions"].as_a
+    one_branch = functions.find! { |entry| entry["name"].as_s == "one_branch_guard" }
+    access = one_branch["accesses"].as_a.find! { |entry| entry["operation"].as_s == "RSTRING_LEN" }
+    fact = access["facts"].as_a.first
+    fact["variable"].as_s.should eq("ary")
+    fact["type"].as_s.should eq("array")
+    fact["positive"].as_bool.should be_false
   end
 
   it "keeps a StringValue wrapper clean and reports its callers and inline factories" do

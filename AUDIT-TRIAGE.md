@@ -138,16 +138,19 @@ and a `case` body that accesses the wrong payload still produces a finding (`RST
 string, not array`). `SwitchStmt` and `GotoStmt` are no longer unsupported-syntax cutoffs; `IndirectGotoStmt`
 still is, because a computed label cannot be ordered statically.
 
-A `goto` is walked in place: its label is a sibling statement, so the statements between the jump and the label
-keep the guards they really have in source order. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard
-(`after_goto` is still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted) and
-a backward jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+A `goto` label is a join: when facts are in force at the label, the audit cannot order the jump against them, so
+it clears the facts and records a `cutoff.unsupported_syntax` cutoff naming the label instead of claiming a guard
+the linear walk happened to see. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard (`after_goto` is
+still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted, since the label carries
+no facts) and a backward jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+`spec/fixtures/cruby_c/branch_guard.c` pins the label join with facts in force.
 
 `spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the guard not
 leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement after `break` /
 `return` inside the arm is no longer read under the arm's guard and reports a finding (`switch_after_break`).
-The `switch` model still attaches guards to labels rather than paths, so a non-terminating arm whose body falls
-through to the next label keeps the guard, as `switch_fallthrough` shows.
+A non-terminating arm whose body falls through to the next label joins paths with different guards: the fallthrough
+records a `cutoff.unsupported_syntax` cutoff and drops the guard, so `switch_fallthrough` now reports an
+unguarded `RARRAY_LEN` as well as the cutoff.
 
 The wrapper case is left as a documented interprocedural limit. `rb_str_new`, `rb_str_buf_new`, `rb_sym2str`
 and `StringValue` only give the model a guarded local when the result is assigned or declared in the same

@@ -2144,6 +2144,45 @@ module Tartan
         json.field "name", function.name
         json.field "file", function.span.try(&.file)
         json.field "contract", function.contract.try(&.return_type.to_lean)
+        json.field "checks" do
+          json.array { function.checks.each { |check| write_c_audit_check(json, check) } }
+        end
+        json.field "accesses" do
+          json.array { function.accesses.each { |access| write_c_audit_access(json, access) } }
+        end
+      end
+    end
+
+    private def self.write_c_audit_check(
+      json : JSON::Builder,
+      check : Tartan::Frontends::CrubyC::LowCheck,
+    ) : Nil
+      json.object do
+        json.field "name", check.name
+        json.field "variable", check.variable
+        json.field "line", check.span.start_line
+        write_c_audit_facts(json, check.facts)
+      end
+    end
+
+    private def self.write_c_audit_access(
+      json : JSON::Builder,
+      access : Tartan::Frontends::CrubyC::LowFieldAccess,
+    ) : Nil
+      json.object do
+        json.field "operation", access.operation
+        json.field "variable", access.variable
+        json.field "line", access.span.start_line
+        write_c_audit_facts(json, access.facts)
+      end
+    end
+
+    private def self.write_c_audit_facts(
+      json : JSON::Builder,
+      facts : Array(Tartan::Frontends::CrubyC::PathFact),
+    ) : Nil
+      json.field "facts" do
+        json.array { facts.each(&.to_json(json)) }
       end
     end
 
