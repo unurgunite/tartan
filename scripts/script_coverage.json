@@ -151,6 +151,16 @@
         50
       ]
     },
+    "extract_zjit_hir.rb": {
+      "lines": [
+        41,
+        68
+      ],
+      "branches": [
+        15,
+        41
+      ]
+    },
     "yarv_dump.rb": {
       "lines": [
         101,

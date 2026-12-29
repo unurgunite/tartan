@@ -108,9 +108,18 @@ cd "$MINITEST" && ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir -Ilib -Ite
 cd "$CRUBY" && ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir -Itool/lib -Ilib -Itest/lib test/json/json_parser_test.rb > /tmp/json_zjit.raw 2>/tmp/json_zjit.err
 ```
 
-Because `--zjit-dump-hir` writes to stdout, the test runner output is interleaved with `Optimized HIR:` blocks. Extract
-the HIR blocks before auditing, for example by keeping lines from `Optimized HIR:` through the last indented
-instruction and dropping test-runner lines (foreign lines in the three captures were 27, 68 and 16). Then run:
+Because `--zjit-dump-hir` writes to stdout, the test runner output is interleaved with `Optimized HIR:` blocks.
+`scripts/extract_zjit_hir.rb` strips the runner output, keeps the HIR blocks and reports the function and foreign
+line counts (foreign lines in the three captures were 27, 68 and 16):
+
+```bash
+ruby scripts/extract_zjit_hir.rb /tmp/erb_zjit.raw --out /tmp/target_erb.hir
+ruby scripts/extract_zjit_hir.rb /tmp/mini_zjit.raw --out /tmp/target_minitest.hir
+ruby scripts/extract_zjit_hir.rb /tmp/json_zjit.raw --out /tmp/target_json.hir
+ruby scripts/extract_zjit_hir.rb --self-test
+```
+
+Then run:
 
 ```bash
 ./bin/tartan zjit-audit --format json /tmp/target_erb.hir

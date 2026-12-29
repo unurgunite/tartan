@@ -1047,6 +1047,7 @@ ruby scripts/yarv_insns.rb --check
 ruby scripts/yarv_insns.rb
 ruby scripts/yarv_dump.rb --self-test
 ./bin/tartan yarv-audit samples/ruby
+ruby scripts/extract_zjit_hir.rb --self-test
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
