@@ -138,11 +138,47 @@ candidates respectively (all `StringConcat` operands typed `String`); after acce
 `StringCopy` still requires `StringExact`; a spec covers both the accepted `String` concat and the rejected `String`
 copy. No real ZJIT bug was found; the remaining cost is parser extraction of dumps interleaved with test-runner output.
 
+### Widening the modelled subset (v0.4.0)
+
+The first pilot modelled only `GuardType`, `Test`, `StringCopy`/`StringConcat`, the Fixnum operations and a few
+string instructions, which covered 7-11% of the typed instructions in the three pilot dumps. Most instructions
+outside that subset were `Const` (4,498 in `erb`), `GetLocal` (2,685), `Send`/`SendWithoutBlock` (3,686),
+`LoadSelf` (1,302), `GetConstantPath` (625), `GetIvar` (490) and `NewArray` (228).
+
+The audit now also checks:
+
+- `Const` literal forms against their Ruby type: `Value(nil)` is `NilClass`, `Value(true)`/`Value(false)` are
+  `TrueClass`/`FalseClass`, integer `Value(N)` is `Fixnum`, `Value(VALUE(0x...))` is `RubyValue`, and the C
+  constant forms map to `CPtr`, `CDouble`, `CBool`, `CInt*`/`CUInt*` and `CShape`.
+- Result types that ZJIT fixes in `infer_type`: `NewArray`/`ArrayDup`/`ToArray`/`ToNewArray` are `ArrayExact`,
+  `NewHash`/`HashDup` are `HashExact`, `ToRegexp` is `RegexpExact`, `NewRange*` is `RangeExact`, `ArrayLength`
+  is `CInt64`, `IsA`/`BoxBool`/`ArrayInclude`/`IsBlockGiven` are `BoolExact`, `IsNil`/`IsMethodCFunc`/`IsBitEqual`
+  are `CBool`, `BoxFixnum` is `Fixnum`, `UnboxFixnum` is `CInt64`, `StringIntern` is `Symbol`, `ObjectAlloc` is
+  `HeapBasicObject`, `AnyToString` is `String`, `LoadPC`/`LoadEC` are `CPtr`, and the calls/locals/ivar/global
+  loads are `BasicObject`.
+- The ZJIT subtype DAG from `zjit/src/hir_type/gen_hir_type.rb`: `StringExact` is a `String`, `Fixnum`/`Bignum`
+  are `Integer`, `TrueClass`/`FalseClass` are `BoolExact`, `Class` is a `Module`, and every Ruby value is a
+  `BasicObject`/`RubyValue`. `CBool` and the `CInt*`/`CPtr` C types are separate from Ruby values, so a C value
+  declared as a Ruby type is still reported.
+
+With these rules the audit covers about 98% of the typed instructions in the three pilot dumps and still reports
+0 candidates on all of them; `corpus/jit` (17 fixtures) stays at 0 candidates. The remaining frequent instructions
+are `CCall`/`CCallWithFrame`/`CCallVariadic` and `PatchPoint`/`EntryPoint`/`IncrCounter`/`Jump`/`IfTrue`/`IfFalse`,
+which have no result type to check.
+
+`CCall*` results are deliberately outside the model. ZJIT takes their type from the CRuby annotations in
+`zjit/src/cruby_methods.rs`, and the two lowering paths disagree: a call reduced from `SendWithoutBlock` carries the
+annotation (`String#to_s` is annotated `StringExact`), while a call reduced from `Send` hardcodes `BasicObject` in
+`reduce_send_to_ccall`. Checking a dump's `CCall*` type against a table copied from those annotations would only
+compare ZJIT with itself, and it already produced five false candidates in the ERB suite dump where annotated
+`String#to_s` calls are printed as `BasicObject`. The transfer-rule check therefore leaves them out and reports only
+instructions whose type ZJIT derives from its own rules.
+
 Recommendation: keep `zjit-audit` as a local triage tool with the `corpus/jit` CI dump check, and do not add a
-full test-suite capture gate yet. The capture is noisy (test output on the same stream), the modeled subset sees only
-`GuardType`, `Test`, `StringCopy`, `StringConcat`, Fixnum operations and a few string instructions (a small fraction of
-the 13-17k instructions per target), and the audit reports zero candidates after the `StringConcat` fix. Revisit a
-test-suite gate when the model covers calls, blocks or side exits.
+full test-suite capture gate yet. The capture is noisy (test output on the same stream), the widened model still
+checks only types printed in the dump rather than executing the program, and the audit reports zero candidates
+after the fixes. Revisit a test-suite gate when the model covers calls with known signatures, blocks or side
+exits.
 
 ## Fixture model cases
 

@@ -23,6 +23,81 @@ module Tartan
 
       STRING_OPS = %w[StringCopy StringConcat StringAppend StringAppendCodepoint]
 
+      # Opcodes whose result type is fixed by ZJIT's type inference
+      # (zjit/src/hir.rs `infer_type`), independent of operand types.
+      FIXED_RESULT_TYPES = {
+        "NewArray"               => "ArrayExact",
+        "ArrayDup"               => "ArrayExact",
+        "ToArray"                => "ArrayExact",
+        "ToNewArray"             => "ArrayExact",
+        "NewHash"                => "HashExact",
+        "HashDup"                => "HashExact",
+        "ToRegexp"               => "RegexpExact",
+        "NewRange"               => "RangeExact",
+        "NewRangeFixnum"         => "RangeExact",
+        "ArrayLength"            => "CInt64",
+        "IsA"                    => "BoolExact",
+        "BoxBool"                => "BoolExact",
+        "BoxFixnum"              => "Fixnum",
+        "UnboxFixnum"            => "CInt64",
+        "StringIntern"           => "Symbol",
+        "ObjectAlloc"            => "HeapBasicObject",
+        "AnyToString"            => "String",
+        "LoadPC"                 => "CPtr",
+        "LoadEC"                 => "CPtr",
+        "IsNil"                  => "CBool",
+        "IsMethodCFunc"          => "CBool",
+        "IsBitEqual"             => "CBool",
+        "IsBitNotEqual"          => "CBool",
+        "Test"                   => "CBool",
+        "ArrayInclude"           => "BoolExact",
+        "DupArrayInclude"        => "BoolExact",
+        "IsBlockGiven"           => "BoolExact",
+        "FixnumBitCheck"         => "BoolExact",
+        "ArrayHash"              => "Fixnum",
+        "ArrayPackBuffer"        => "String",
+        "GetLocal"               => "BasicObject",
+        "GetIvar"                => "BasicObject",
+        "GetClassVar"            => "BasicObject",
+        "LoadSelf"               => "BasicObject",
+        "GetConstantPath"        => "BasicObject",
+        "PutSpecialObject"       => "BasicObject",
+        "ArrayArefFixnum"        => "BasicObject",
+        "ArrayPop"               => "BasicObject",
+        "HashAref"               => "BasicObject",
+        "ObjToString"            => "BasicObject",
+        "Send"                   => "BasicObject",
+        "SendWithoutBlock"       => "BasicObject",
+        "SendWithoutBlockDirect" => "BasicObject",
+        "SendForward"            => "BasicObject",
+        "InvokeSuper"            => "BasicObject",
+        "InvokeBlock"            => "BasicObject",
+        "GetSpecialSymbol"       => "BasicObject",
+        "GetSpecialNumber"       => "BasicObject",
+      }
+
+      # `Value(...)` operands of Const whose Ruby type is visible in the dump.
+      CONST_VALUE_TYPES = {
+        "nil"   => "NilClass",
+        "true"  => "TrueClass",
+        "false" => "FalseClass",
+      }
+
+      CONST_OPERAND_TYPES = {
+        "CPtr"    => "CPtr",
+        "CDouble" => "CDouble",
+        "CBool"   => "CBool",
+        "CInt64"  => "CInt64",
+        "CInt32"  => "CInt32",
+        "CInt16"  => "CInt16",
+        "CInt8"   => "CInt8",
+        "CUInt64" => "CUInt64",
+        "CUInt32" => "CUInt32",
+        "CUInt16" => "CUInt16",
+        "CUInt8"  => "CUInt8",
+        "CShape"  => "CShape",
+      }
+
       # Audit a dump file on disk.
       def audit_file(path : String) : Report
         report_from(Parser.parse_file(path))
@@ -119,10 +194,26 @@ module Tartan
         return instruction.operands[1]? if opcode == "GuardType"
         return "Fixnum" if FIXNUM_OPS.includes?(opcode) && !BOOL_OPS.includes?(opcode)
         return "BoolExact" if BOOL_OPS.includes?(opcode)
-        return "CBool" if opcode == "Test"
         return "StringExact" if STRING_OPS.includes?(opcode)
         return "Fixnum" if opcode == "StringGetbyte" || opcode == "StringSetbyteFixnum"
-        nil
+        return const_result_type(instruction) if opcode == "Const"
+        FIXED_RESULT_TYPES[opcode]?
+      end
+
+      private def const_result_type(instruction : Instruction) : String?
+        operand = instruction.operands.first?
+        return unless operand
+        prefix, inner = split_const_operand(operand)
+        return CONST_VALUE_TYPES[inner]? if prefix == "Value" && CONST_VALUE_TYPES.has_key?(inner)
+        return "Fixnum" if prefix == "Value" && inner.matches?(/\A-?\d+\z/)
+        return "RubyValue" if prefix == "Value"
+        CONST_OPERAND_TYPES[prefix]?
+      end
+
+      private def split_const_operand(operand : String) : Tuple(String, String)
+        open = operand.index('(')
+        return {operand, ""} unless open && operand.ends_with?(")")
+        {operand[0, open], operand[(open + 1)..-2]}
       end
 
       private def operand_type(opcode : String, index : Int32) : String?
@@ -141,8 +232,86 @@ module Tartan
         declared_atoms.all? { |atom| atom_covered?(atom, expected_atoms) }
       end
 
+      # The ZJIT type DAG (zjit/src/hir_type/gen_hir_type.rb) that the audit
+      # relies on. A nil value means the atom has no modelled supertypes, so
+      # only an exact match accepts it.
+      SUBTYPES = {
+        "StringExact"     => ["String", "BasicObject"],
+        "StringSubclass"  => ["String", "BasicObject"],
+        "ArrayExact"      => ["Array", "BasicObject"],
+        "ArraySubclass"   => ["Array", "BasicObject"],
+        "HashExact"       => ["Hash", "BasicObject"],
+        "HashSubclass"    => ["Hash", "BasicObject"],
+        "RangeExact"      => ["Range", "BasicObject"],
+        "RangeSubclass"   => ["Range", "BasicObject"],
+        "RegexpExact"     => ["Regexp", "BasicObject"],
+        "RegexpSubclass"  => ["Regexp", "BasicObject"],
+        "SetExact"        => ["Set", "BasicObject"],
+        "SetSubclass"     => ["Set", "BasicObject"],
+        "ModuleExact"     => ["Module", "BasicObject"],
+        "ModuleSubclass"  => ["Module", "BasicObject"],
+        "Class"           => ["Module", "BasicObject"],
+        "Fixnum"          => ["Integer", "Numeric", "BasicObject"],
+        "Bignum"          => ["Integer", "Numeric", "BasicObject"],
+        "Flonum"          => ["Float", "Numeric", "BasicObject"],
+        "HeapFloat"       => ["Float", "Numeric", "BasicObject"],
+        "TrueClass"       => ["BoolExact", "BasicObject"],
+        "FalseClass"      => ["BoolExact", "BasicObject"],
+        "NilClass"        => ["BasicObject"],
+        "StaticSymbol"    => ["Symbol", "BasicObject"],
+        "DynamicSymbol"   => ["Symbol", "BasicObject"],
+        "Symbol"          => ["BasicObject"],
+        "String"          => ["BasicObject"],
+        "Array"           => ["BasicObject"],
+        "Hash"            => ["BasicObject"],
+        "Range"           => ["BasicObject"],
+        "Regexp"          => ["BasicObject"],
+        "Set"             => ["BasicObject"],
+        "Module"          => ["BasicObject"],
+        "Integer"         => ["Numeric", "BasicObject"],
+        "Float"           => ["Numeric", "BasicObject"],
+        "Numeric"         => ["BasicObject"],
+        "BasicObject"     => ["RubyValue"],
+        "HeapBasicObject" => ["BasicObject", "RubyValue"],
+        "HeapObject"      => ["Object", "BasicObject", "RubyValue"],
+        "Object"          => ["BasicObject", "RubyValue"],
+        "RubyValue"       => ["Any"],
+        "Undef"           => ["RubyValue", "Any"],
+        "CBool"           => ["CValue", "Any"],
+        "CPtr"            => ["CValue", "Any"],
+        "CDouble"         => ["CValue", "Any"],
+        "CInt64"          => ["CSigned", "CInt", "CValue", "Any"],
+        "CInt32"          => ["CSigned", "CInt", "CValue", "Any"],
+        "CInt16"          => ["CSigned", "CInt", "CValue", "Any"],
+        "CInt8"           => ["CSigned", "CInt", "CValue", "Any"],
+        "CUInt64"         => ["CUnsigned", "CInt", "CValue", "Any"],
+        "CUInt32"         => ["CUnsigned", "CInt", "CValue", "Any"],
+        "CUInt16"         => ["CUnsigned", "CInt", "CValue", "Any"],
+        "CUInt8"          => ["CUnsigned", "CInt", "CValue", "Any"],
+        "CShape"          => ["CUnsigned", "CInt", "CValue", "Any"],
+        "CSigned"         => ["CInt", "CValue", "Any"],
+        "CUnsigned"       => ["CInt", "CValue", "Any"],
+        "CInt"            => ["CValue", "Any"],
+        "CValue"          => ["Any"],
+        "Any"             => [] of String,
+      }
+
       private def atom_covered?(atom : String, expected : Array(String)) : Bool
-        expected.includes?(atom) || (atom == "StringExact" && expected.includes?("String"))
+        return true if expected.includes?(atom) || expected.includes?("Any")
+        supertypes(atom).any? { |supertype| expected.includes?(supertype) }
+      end
+
+      private def supertypes(atom : String) : Array(String)
+        seen = Set(String).new
+        pending = [atom]
+        while current = pending.pop?
+          SUBTYPES[current]?.try(&.each do |supertype|
+            next if seen.includes?(supertype) || supertype == atom
+            seen << supertype
+            pending << supertype
+          end)
+        end
+        seen.to_a
       end
 
       private def type_atoms(text : String) : Array(String)
