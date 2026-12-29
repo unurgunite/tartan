@@ -29,6 +29,22 @@ module Tartan
         nodes(method.body) + method.params.size + method.hypotheses.size
       end
 
+      # True when any node in the tree matches the predicate.
+      def any?(expr : Expr, &predicate : Expr -> Bool) : Bool
+        seen = Set(UInt64).new
+        stack = [] of Expr
+        stack << expr
+        until stack.empty?
+          node = stack.pop
+          id = node.object_id
+          next if seen.includes?(id)
+          seen << id
+          return true if predicate.call(node)
+          children(node).each { |child| stack << child }
+        end
+        false
+      end
+
       private def children(expr : Expr) : Array(Expr)
         case expr
         when Branch

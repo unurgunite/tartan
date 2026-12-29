@@ -168,6 +168,16 @@ describe Tartan::Frontends::Crystal::Frontend do
     until_loop.condition.as(Tartan::IR::Branch).predicate.should eq(Tartan::IR::Predicate::Truthy)
   end
 
+  it "records a raise path as an assumption" do
+    method = single_method("def pick(x : Int32) : Int32\n  return 0 if x > 0\n  raise \"boom\"\nend")
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "does not record a raise path when the body returns on every path" do
+    method = single_method("def pick(x : Int32) : Int32\n  x\nend")
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
   it "translates begin/rescue into a rescue node" do
     source = "def safe(x : Int32) : Int32\n  begin\n    raise \"boom\" if x < 0\n    x\n  rescue\n    0\n  end\nend"
     method = single_method(source)

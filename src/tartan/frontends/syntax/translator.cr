@@ -18,6 +18,9 @@ module Tartan
         COLLECTIONS = %w[Array Hash String]
 
         # Calls that put a value into a collection the receiver names.
+        # Calls that end a path instead of returning a value.
+        RAISES = %w[raise fail]
+
         WRITES = %w[[]= store << push unshift append prepend concat]
 
         # Calls a hash answers by yielding each entry's key and value.
@@ -130,16 +133,39 @@ module Tartan
           @tail_call = body.is_a?(CallNode)
           expr = translate_expr(body)
           @tail_call = false
+          record_raise_path(expr)
           declared = @declared || inferred_return(expr)
           export_globals
-          assumptions = @assumptions + @hypotheses.map do |hypothesis|
-            IR::Assumption.new("hypothesis", "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})")
-          end
-          deduped = assumptions.uniq
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
-            owner, node.class_method?, deduped,
+            owner, node.class_method?, method_assumptions,
           )
+        end
+
+        private def method_assumptions : Array(IR::Assumption)
+          from_hypotheses = @hypotheses.map do |hypothesis|
+            IR::Assumption.new("hypothesis", "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})")
+          end
+          (@assumptions + from_hypotheses).uniq
+        end
+
+        # A path that raises ends in `Bot`, so the declared return type says
+        # nothing about it.  The report names that path instead of letting
+        # bottom pass silently.
+        private def record_raise_path(expr : IR::Expr) : Nil
+          return unless IR::Size.any?(expr) { |node| raise_node?(node) }
+          record_assumption("raise_path", "#{@symbol} raises on some path instead of returning")
+        end
+
+        private def raise_node?(node : IR::Expr) : Bool
+          case node
+          when IR::Raise
+            true
+          when IR::Call
+            RAISES.includes?(node.callee) || node.return_type.normalize.is_a?(IR::Type::Bot)
+          else
+            false
+          end
         end
 
         private def class_ivar(name : String) : IR::Type?
