@@ -1298,7 +1298,8 @@ openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including th
 remaining limits.
 `tartan c-verify` turns the length clamps of a C body into Lean obligations. A clamp is `if (cond) { len = orig - pos; }`
 with no else branch, recognised in two shapes: the additive `orig < pos + len`, whose sum can wrap in 64-bit signed
-arithmetic, and the subtractive `len > orig - pos`. The obligation is that the stored `len` is at most `orig - pos`.
+arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
+reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
 obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).

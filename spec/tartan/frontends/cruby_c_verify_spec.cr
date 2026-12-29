@@ -74,6 +74,10 @@ describe Tartan::Frontends::CrubyC::ClampScan do
     clamp.span.start_line.should eq(13)
   end
 
+  it "leaves out a comparison over pointer-typed locals" do
+    cruby_clamp_audit("slice_clamp_pointer.c").functions.each(&.clamps.should(be_empty))
+  end
+
   it "finds no clamp in a function without the shape" do
     cruby_clamp_audit("safe.c").functions.each(&.clamps.should(be_empty))
   end

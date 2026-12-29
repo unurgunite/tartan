@@ -155,11 +155,20 @@ module Tartan
             child = object["inner"]?.try(&.as_a?).try(&.first?)
             child.try { |value| expr(value) }
           when "DeclRefExpr"
-            name = object["referencedDecl"]?.try(&.as_h?).try(&.["name"]?).try(&.as_s?)
-            ClampExpr.new(ClampExpr::Op::Var, name) if name
+            variable(object)
           when "BinaryOperator"
             binary_expr(object)
           end
+        end
+
+        # A named local is a clamp operand only when its type is an integer:
+        # pointer difference such as `pend < p + n` has the same shape and a
+        # different meaning, so it is left out instead of refuted.
+        private def variable(object : Hash(String, JSON::Any)) : ClampExpr?
+          name = object["referencedDecl"]?.try(&.as_h?).try(&.["name"]?).try(&.as_s?) || return
+          type = object["type"]?.try(&.as_h?).try(&.["qualType"]?).try(&.as_s?) || return
+          return if type.includes?('*')
+          ClampExpr.new(ClampExpr::Op::Var, name)
         end
 
         private def binary_expr(object : Hash(String, JSON::Any)) : ClampExpr?
