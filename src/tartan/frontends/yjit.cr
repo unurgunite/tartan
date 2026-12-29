@@ -10,9 +10,13 @@ module Tartan
     #     1798471801.809599: grow@corpus/jit/bignum_ivar_in_loop.rb:8 (index: 0)
     #
     # The log carries no type information, so the replay checks the version
-    # lifecycle rather than guard refinement: a second compile of the same
-    # block without a modelled invalidation is a candidate, and a side-exit
-    # sample with no modelled guard is a candidate.
+    # lifecycle rather than guard refinement. YJIT keeps one block version per
+    # encoded type context (`find_block_version`) up to a per-block limit
+    # (`limit_block_versions`, four non-inline versions), so compiles of the
+    # same block id without a modelled invalidation install context versions
+    # until the limit is reached; a compile past the limit is a candidate.
+    # Chain-dependent compiles (`chain_depth`) bypass the limit in YJIT, and a
+    # side-exit sample with no modelled guard is a candidate.
     module YJIT
       extend self
 
@@ -139,6 +143,10 @@ module Tartan
         end
       end
 
+      # The per-block version limit YJIT applies before reusing one generic
+      # context (`--yjit-max-versions`, default 4).
+      MAX_BLOCK_VERSIONS = 4
+
       class BlockInfo
         getter name : String
         getter file : String
@@ -147,8 +155,23 @@ module Tartan
         property compiles : Int32 = 0
         property invalidations : Int32 = 0
         property version : Int32 = 0
+        property versions : Int32 = 0
+        property? chained : Bool = false
 
         def initialize(@name : String, @file : String, @line : Int32, @index : Int32)
+        end
+
+        def install(chain_depth : Int32?) : Nil
+          @compiles += 1
+          @versions += 1
+          @chained = true if (depth = chain_depth) && depth > 0
+        end
+
+        def invalidate : Nil
+          @invalidations += 1
+          @version += 1
+          @versions = 0
+          @chained = false
         end
 
         def to_json(json : JSON::Builder) : Nil
@@ -160,6 +183,8 @@ module Tartan
             json.field "compiles", compiles
             json.field "invalidations", invalidations
             json.field "version", version
+            json.field "versions", versions
+            json.field "chained", chained?
           end
         end
       end
@@ -368,11 +393,10 @@ module Tartan
           functions["#{event.name}@#{event.file}:#{event.line}"] ||= Iseq.new(event.name, event.file, event.line)
           if event.kind == "invalidate"
             invalidations += 1
-            block.invalidations += 1
-            block.version += 1
+            block.invalidate
           else
             compile_events += 1
-            block.compiles += 1
+            block.install(event.chain_depth)
           end
         end
         {compile_events, invalidations}
@@ -381,7 +405,8 @@ module Tartan
       private def version_candidates(states : Hash(String, BlockInfo), path : String) : Array(Candidate)
         candidates = [] of Candidate
         states.each_value do |block|
-          next unless block.compiles > block.invalidations + 1
+          next if block.chained?
+          next unless block.versions > MAX_BLOCK_VERSIONS
           candidates << version_candidate(block, path)
         end
         candidates
@@ -411,7 +436,7 @@ module Tartan
           block.file,
           block.line,
           block.index,
-          "#{block.name}@#{block.file}:#{block.line} (index: #{block.index}) was compiled #{block.compiles} times with #{block.invalidations} modelled invalidations",
+          "#{block.name}@#{block.file}:#{block.line} (index: #{block.index}) was compiled #{block.versions} times without a modelled invalidation, past the #{MAX_BLOCK_VERSIONS}-version block limit",
           repro_for(block.file, log_path, false),
         )
       end
