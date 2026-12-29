@@ -252,13 +252,12 @@ def json_safe(value)
   end
 end
 
-# Reports use a path relative to the working directory when the source lives
-# under it, so the same checkout yields the same JSON on any machine.
+# Reports use a path relative to the working directory, so the same checkout
+# yields the same JSON on any machine. Paths outside it get a leading '..',
+# matching crystal's Path#relative_to (which every path joins to).
 def display_path(path)
   absolute = File.expand_path(path)
-  cwd = Dir.pwd
-  prefix = "#{cwd}#{File::SEPARATOR}"
-  absolute.start_with?(prefix) ? absolute[prefix.size..] : absolute
+  Pathname.new(absolute).relative_path_from(Pathname.new(Dir.pwd)).to_s
 end
 
 exit main(ARGV) if $PROGRAM_NAME == __FILE__

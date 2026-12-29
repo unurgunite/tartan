@@ -198,11 +198,9 @@ module Tartan
   end
 end
 
-# Makes report paths stable across checkouts: an absolute path under the
-# current directory becomes relative, anything else is left untouched.
+# Makes report paths stable across checkouts: an absolute path becomes
+# relative to the current directory.
 def self.normalize_path(path : String) : String
   return path unless Path[path].absolute?
-  cwd = Dir.current
-  prefix = File.join(cwd, "")
-  path.starts_with?(prefix) ? path[prefix.size..] : path
+  Path.new(path).relative_to(Dir.current).to_s
 end

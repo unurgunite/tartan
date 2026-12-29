@@ -163,12 +163,12 @@
     },
     "yarv_dump.rb": {
       "lines": [
-        106,
-        141
+        104,
+        139
       ],
       "branches": [
-        29,
-        57
+        28,
+        55
       ]
     },
     "yarv_insns.rb": {

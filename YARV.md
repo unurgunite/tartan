@@ -79,8 +79,8 @@ ruby scripts/yarv_dump.rb --cross-check my_script.rb > dump.json
 `scripts/yarv_dump.rb` compiles the file with `RubyVM::InstructionSequence.compile_file(path).to_a`, flattens every
 nested iseq into a list of objects (id, name, type, path, locals, params, catch table, label map and instructions),
 and records each instruction's opcode, operands, source line and call metadata (`mid`, `flag`, `orig_argc`). Symbols
-are tagged so a symbol operand cannot be confused with a string. Paths under the working directory are stored
-relative, so the same checkout produces the same JSON anywhere. `--cross-check` compares every iseq's opcode list
+are tagged so a symbol operand cannot be confused with a string. Every path is stored relative to the working
+directory (a path outside it gets a leading `..`), so the same checkout produces the same JSON anywhere. `--cross-check` compares every iseq's opcode list
 with `ruby --dump=insns` and exits 1 on a mismatch; `--self-test` builds a small file and verifies that a tampered
 opcode is caught.
 
