@@ -263,29 +263,29 @@ def run_fixture(ruby, fixture, yjit)
 end
 
 def collect_log(ruby, fixture, log_path)
-  Open3.capture3(ruby, '--disable-gems', '--yjit', '--yjit-call-threshold=2',
-                 "--yjit-log=#{log_path}", fixture)
-  File.write(log_path, '') unless File.exist?(log_path)
-  append_side_exits(log_path, side_exit_lines(collect_exit_dump(ruby, fixture)))
-end
-
-def collect_exit_dump(ruby, fixture)
-  Dir.mktmpdir('tartan-yjit-exits') do |dir|
-    target = link_fixture(dir, fixture)
+  Dir.mktmpdir('tartan-yjit-run') do |dir|
+    FileUtils.mkdir_p(File.dirname(File.join(dir, fixture)))
+    File.symlink(File.expand_path(fixture), File.join(dir, fixture))
+    snapshot = File.join(dir, 'compile-snapshot.log')
+    wrapper = File.join(dir, 'snapshot.rb')
+    File.write(wrapper, snapshot_wrapper(fixture, log_path, snapshot))
     Open3.capture3(ruby, '--disable-gems', '--yjit', '--yjit-call-threshold=2',
-                   '--yjit-trace-exits', '--yjit-stats=quiet', target, chdir: dir)
+                   "--yjit-log=#{log_path}", '--yjit-trace-exits', '--yjit-stats=quiet',
+                   wrapper, chdir: dir)
+    File.write(log_path, File.exist?(snapshot) ? File.read(snapshot) : '')
     dump_path = File.join(dir, 'yjit_exit_locations.dump')
-    File.exist?(dump_path) ? decode_exit_dump(dump_path) : []
+    samples = File.exist?(dump_path) ? decode_exit_dump(dump_path) : []
+    append_side_exits(log_path, side_exit_lines(samples))
   end
 end
 
-def link_fixture(dir, fixture)
-  return fixture if fixture.start_with?('/')
-
-  target = File.join(dir, fixture)
-  FileUtils.mkdir_p(File.dirname(target))
-  File.symlink(File.expand_path(fixture), target)
-  fixture
+# Capture the compile log before Ruby runs the at-exit exit-locations dump,
+# whose own compiled methods would otherwise land in the log.
+def snapshot_wrapper(fixture, log_path, snapshot)
+  <<~RUBY
+    at_exit { File.binwrite(#{snapshot.inspect}, File.binread(#{log_path.inspect})) if File.exist?(#{log_path.inspect}) }
+    load #{fixture.inspect}
+  RUBY
 end
 
 # The dump comes from our own Ruby run in a temporary directory, not from

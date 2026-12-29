@@ -110,12 +110,13 @@ such as `ruby --disable-gems --yjit --yjit-call-threshold=2
 `:samples`, `:missed_samples` and `:gc_samples`. Each `:raw` sample is `[stack_length, frame ids..., instruction, count]`
 where the last id is a YARV opcode pseudo-frame (`file: "nonexistent.def"`, `samples > 0` on the exit instruction, for
 example `opt_plus`) and the preceding ids are Ruby frames with `name`, `file`, `line`, `total_samples`, `edges` and a
-`lines` histogram. The fixture runner runs each fixture a second time with `--yjit-trace-exits --yjit-stats=quiet` in a
-temporary directory, decodes the dump, takes the innermost Ruby frame (`frame ids[-2]`), reads its executing line from
-`lines` (falling back to the method's first line), strips the working-directory prefix, sums counts per location and
-appends one `side_exit NAME@FILE:LINE count: N` line per location to the compile log before auditing. The trace run is
-separate from the `--yjit-log` run because the at-exit stats/dump hook compiles its own helper methods, which would
-otherwise land in the compile log; `--yjit-stats=quiet` only silences the printed stats, not the hook.
+`lines` histogram. The fixture runner runs each fixture once with `--yjit-log`, `--yjit-trace-exits` and
+`--yjit-stats=quiet` in a temporary directory, then decodes the dump, takes the innermost Ruby frame (`frame ids[-2]`),
+reads its executing line from `lines` (falling back to the method's first line), strips the working-directory prefix,
+sums counts per location and appends one `side_exit NAME@FILE:LINE count: N` line per location to the compile log
+before auditing. A small `at_exit` hook copies the compile log before Ruby runs the at-exit stats/dump hook, whose own
+helper methods (`<internal:yjit>`, `Integer#times`) would otherwise land in the log; `--yjit-stats=quiet` only silences
+the printed stats, not the hook.
 
 ```shell
 ruby scripts/yjit_fixtures.rb --decode-exit-dump yjit_exit_locations.dump
