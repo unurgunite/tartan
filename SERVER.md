@@ -185,4 +185,9 @@ unchanged method, from the same connection or another one, reports the same resu
 toolchain change changes the cache key as it does for the CLI.
 
 Sending N files as one batch array on one connection avoids N process starts and N socket dials; a client that only
-needs one file sends one request. The daemon itself keeps no per-request state.
+needs one file sends one request. The daemon itself keeps no per-request state apart from the parsed `runtime_report`
+cache, which is keyed by path, modification time and size and is refreshed when the file changes.
+
+`runtime_report` is accepted by `verify`, `verify_method` and `infer_method` and marks the reports it names as
+`observed`. The client-side integration in docscribe-tartan is out of scope for v0.4.0 and waits for a separate
+decision; this server is intentionally unaware of who writes the report.
