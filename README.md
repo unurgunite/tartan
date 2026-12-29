@@ -738,10 +738,12 @@ The supported subset is deliberately small:
 - Primitive types (`Int*`, `UInt*`, `Float*`, `String`, `Bool`, `Symbol`, `Nil`), unions, generics, and named types.
 - Local variables, assignment, `return`, literals, and sequential bodies.
 - `if` and `unless`, with `is_a?` or `nil?` conditions that narrow the tested local in both branches; a local used
-  as the condition itself drops `nil` in the truthy branch and keeps only the falsy members in the other, and any
-  other condition is a plain branch.
+  as the condition itself drops `nil` in the truthy branch and keeps only the falsy members in the other, `!x` flips
+  the sides, a zero-argument predicate call typed `Bool` narrows its receiver, and any other condition is a plain
+  branch.
 - `case`/`when` and `&&`/`||`, lowered to branches. `when` compares with `===`, which the IR does not model, so the
-  subject stands in as the test and the result type is the union of every arm.
+  subject stands in as the test and the result type is the union of every arm; on a local subject a `when nil` arm
+  keeps only `nil` and any other arm drops the falsy members.
 - `while` and `until` loops, typed as the body's type or `nil` because the body may not run.
 - `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
   its arm.
@@ -824,9 +826,12 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   what was written. A read with nothing written before it is `Top`, because another method may have set it.
 - `if`, `unless`, `case`/`when` and `and`/`or` with any condition. An `is_a?` or `nil?` test narrows the tested local
   in each branch; a local used as the condition drops `nil` in the truthy branch and keeps only `nil` and `Bool` in
-  the falsy one, and `x ||= v`/`x &&= v` keep the truthy or falsy side of the old value. Any other condition keeps the
-  branch and takes the union of both sides, since nothing is known about the tested value. `case` becomes one branch
-  per arm and `and`/`or` a branch that yields one side or the other, so the result is the union of every alternative.
+  the falsy one, and `x ||= v`/`x &&= v` keep the truthy or falsy side of the old value. The same narrowing applies
+  under `!` (the branches flip), through a zero-argument predicate call on the local whose signature says `Bool`
+  (`value.empty?` narrows `value` like `if value` would), and to a `case` on a local: a `when nil` arm keeps only
+  `nil`, any other arm drops the falsy members. Any other condition keeps the branch and takes the union of both
+  sides, since nothing is known about the tested value. `case` becomes one branch per arm and `and`/`or` a branch
+  that yields one side or the other, so the result is the union of every alternative.
   A local assigned in a branch exists after it, typed as the union of the branches with `nil` for the side that never
   ran, which is how Ruby binds it.
 - `begin`/`rescue`, where the value is either the body's type or the rescue's, and `rescue => error` binds the

@@ -64,8 +64,12 @@ module Tartan
           @used_declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
+        # The local a `case` tests, if this case has a plain local subject.
+
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # The local a `case` tests, if this case has a plain local subject.
+        property current_case_subject : String? = nil
         # Globals written by files translated earlier in the same run.
         property shared_globals : Hash(String, IR::Type)? = nil
         # Fields whose type the class's `initialize` establishes.
@@ -464,17 +468,45 @@ module Tartan
         # arm.
         private def translate_case(node : CaseNode) : IR::Expr
           subject = node.subject.try { |child| translate_expr(child) }
+          previous = @current_case_subject
+          @current_case_subject = node.subject.is_a?(VarNode) ? node.subject.as(VarNode).name : nil
           saved = @locals.dup
           result = translate_else_of_case(node)
           arms = [@locals.dup]
           node.whens.reverse_each do |arm|
             @locals = saved.dup
+            narrow_when(arm, saved)
             body = translate_expr(arm.body)
             arms << @locals.dup
             result = IR::Branch.new(IR::Predicate::Truthy, test_for(arm, subject), body, result).with_span(arm.span)
           end
           @locals = merge_locals(saved, arms)
+          @current_case_subject = previous
           result
+        end
+
+        # `when nil` on a local subject narrows the arm to nil; any other arm
+        # narrows the falsy members away, since it is reached only when the
+        # subject is neither nil nor false.
+        private def narrow_when(arm : WhenNode, saved : Hash(String, IR::Type)) : Nil
+          subject = @current_case_subject
+          return unless subject
+          current = saved[subject]?
+          return unless current
+          condition = arm.conditions.first?
+          return unless arm.conditions.size == 1 && condition
+          if condition.is_a?(LitNode) && condition.value.nil?
+            kept = members_of(current).select(IR::Type::NilTy)
+            @locals[subject] = IR::Type::Union.new(kept).normalize unless kept.empty?
+          else
+            narrowed = truthy_type(current)
+            @locals[subject] = narrowed if narrowed
+          end
+        end
+
+        private def members_of(type : IR::Type) : Array(IR::Type)
+          normalized = type.normalize
+          normalized.is_a?(IR::Type::Union) ? normalized.members : [normalized]
         end
 
         # A `when` condition is a `===` call, which is not modelled.  The
@@ -615,12 +647,82 @@ module Tartan
         # the IR has no type for `true` alone, so `Bool` stays on both sides.
         # Anything else keeps its type: `Top` may hold either value, and a
         # method call in the condition is not a test the IR can model.
+        # A condition narrows the slot it talks about: a plain local, a local
+        # under `!` (the branch flips), or a zero-argument predicate call a
+        # declaration types as `Bool` (`value.empty?`), which narrows its
+        # receiver like `if value` would.
         private def narrow_truthy(condition : Node, holds : Bool) : Nil
-          return unless condition.is_a?(VarNode)
-          current = @locals[condition.name]?
+          case condition
+          when VarNode
+            narrow_slot(condition.name, holds)
+          when CallNode
+            if condition.name == "!" && condition.args.empty? && (inner = condition.receiver)
+              narrow_truthy(inner, !holds)
+            elsif (receiver = condition.receiver; receiver.is_a?(VarNode) && condition.args.empty? && predicate_call?(condition))
+              narrow_slot(receiver.name, holds)
+            end
+          end
+        end
+
+        private def narrow_slot(name : String, holds : Bool) : Nil
+          current = @locals[name]?
           return unless current
           narrowed = holds ? truthy_type(current) : falsy_type(current)
-          @locals[condition.name] = narrowed if narrowed
+          @locals[name] = narrowed if narrowed
+        end
+
+        # A zero-argument call whose declaration says it returns `Bool` is a
+        # truthiness test of its receiver, so the branch narrows the receiver.
+        private def predicate_call?(node : CallNode) : Bool
+          receiver = node.receiver
+          return false unless receiver.is_a?(VarNode)
+          current = @locals[receiver.name]?
+          return false unless current
+          owner = owner_of(current)
+          return false unless owner
+          result = @callee_types.try(&.lookup(owner, node.name, 0, false))
+          result = @declarations.try(&.lookup(owner, node.name, false)).try(&.return_type) unless result
+          return result.is_a?(IR::Type::BoolTy) if result
+          primitive_predicate?(current, node.name)
+        end
+
+        # A predicate on a primitive the standard library defines (`String#empty?`,
+        # `Array#any?`, ...) is a truthiness test even when no signature was given.
+        PRIMITIVE_PREDICATES = Set{
+          "empty?", "blank?", "any?", "all?", "none?", "nil?", "zero?", "positive?", "negative?",
+          "include?", "key?", "member?", "has_key?", "even?", "odd?", "frozen?", "tainted?",
+        }
+
+        private def primitive_predicate?(type : IR::Type, method : String) : Bool
+          return false unless PRIMITIVE_PREDICATES.includes?(method)
+          normalized = type.normalize
+          if normalized.is_a?(IR::Type::Union)
+            kept = normalized.members.reject { |member| member.is_a?(IR::Type::NilTy) || member.is_a?(IR::Type::BoolTy) }
+            return false unless kept.size == 1
+            normalized = kept.first
+          end
+          normalized.is_a?(IR::Type::Nominal) || normalized.is_a?(IR::Type::StringTy) ||
+            normalized.is_a?(IR::Type::IntTy) || normalized.is_a?(IR::Type::FloatTy) ||
+            normalized.is_a?(IR::Type::SymbolTy)
+        end
+
+        # The class a predicate call addresses: a nilable local is tested on its
+        # non-nil side, because calling a method on nil raises instead of
+        # returning false.
+        private def owner_of(type : IR::Type) : String?
+          normalized = type.normalize
+          if normalized.is_a?(IR::Type::Union)
+            kept = normalized.members.reject { |member| member.is_a?(IR::Type::NilTy) || member.is_a?(IR::Type::BoolTy) }
+            return if kept.size != 1
+            normalized = kept.first
+          end
+          case normalized
+          when IR::Type::Nominal  then normalized.name
+          when IR::Type::StringTy then "String"
+          when IR::Type::IntTy    then "Integer"
+          when IR::Type::FloatTy  then "Float"
+          when IR::Type::SymbolTy then "Symbol"
+          end
         end
 
         private def truthy_type(type : IR::Type) : IR::Type?
