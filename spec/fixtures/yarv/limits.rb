@@ -33,4 +33,13 @@ class Limits
     end
     i
   end
+
+  def break_loop(n)
+    i = 0
+    while i < n
+      break if i > 3
+      i = i + 1
+    end
+    i
+  end
 end

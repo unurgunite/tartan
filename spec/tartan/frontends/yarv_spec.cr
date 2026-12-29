@@ -95,11 +95,12 @@ describe Tartan::Frontends::YARV do
     pending!("ruby is not on PATH") unless yarv_ruby_available?
     report = Tartan::Frontends::YARV.audit_file(yarv_fixture("limits.rb"), yarv_declarations)
     report.exit_code.should eq(0)
-    report.methods.map(&.name).should eq(["loop_sum", "until_sum"])
+    report.methods.map(&.name).should eq(["loop_sum", "until_sum", "nested_loop"])
     report.methods.each { |method| Tartan::IR::Validator.new(method).validate.should be_empty }
     messages = report.cutoffs.map(&.message)
-    messages.any?(&.includes?("nested loops")).should be_true
+    messages.any?(&.includes?("break out of a loop")).should be_true
     messages.any?(&.includes?("rescue")).should be_true
+    report.methods.map(&.name).should_not contain("break_loop")
   end
 
   it "emits IR::Loop for a while body and merges the local type" do

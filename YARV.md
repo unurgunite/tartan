@@ -106,9 +106,12 @@ error. Text output prints one line per call site, candidate and method cutoff, t
 ## Limits
 
 - The check covers stack depth only; operand values, types and exception edges are out of scope.
-- The bytecode translator supports straight-line code, forward if/else diamonds and top-level `while`/`until`
-  loops (translated to `IR::Loop` from the initial `jump` to the condition block, the body and the backward
-  `branchif`/`branchunless`). Nested loops, other backward branches, `jump` outside a diamond or loop, rescue and
+- The bytecode translator supports straight-line code, forward if/else diamonds and `while`/`until` loops
+  (translated to `IR::Loop` from the initial `jump` to the condition block, the body and the backward
+  `branchif`/`branchunless`), including loops nested inside another loop's body. Loop local types are computed by
+  repeating the body and condition translation with the widened entry types until the locals stop growing, so a
+  variable that depends on its previous iteration is typed at a fixed point; a body that keeps widening for four
+  rounds is a cutoff. `break` out of a loop, other backward branches, `jump` outside a diamond or loop, rescue and
   ensure catch tables, block and yield bodies, splat and block-argument calls, and `opt_*` instructions outside the
   documented call list are cut off per method with `cutoff.unsupported_syntax`. Cut-off methods produce no IR, so
   they are not counted as checked call sites.
