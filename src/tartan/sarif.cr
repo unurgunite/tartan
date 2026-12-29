@@ -76,6 +76,15 @@ module Tartan
       build(results, properties)
     end
 
+    # A log built from results a caller already mapped.  `tartan report` uses
+    # this so one run keeps one set of rules across every file.
+    def from_results(
+      results : Array(Result),
+      properties : Hash(String, String) = {} of String => String,
+    ) : String
+      build(results, properties)
+    end
+
     def from_cutoffs(
       cutoffs : Array(IR::CutoffEvent),
       properties : Hash(String, String) = {} of String => String,
