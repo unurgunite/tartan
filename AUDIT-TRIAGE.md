@@ -137,7 +137,10 @@ inside each `case` body. `default:` and unknown labels drop the guard, the guard
 and a `case` body that accesses the wrong payload still produces a finding (`RSTRING_LEN on v is guarded as
 string, not array`). `SwitchStmt` is no longer an unsupported-syntax cutoff; `GotoStmt` and `IndirectGotoStmt`
 still are. `spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the
-guard not leaking after the switch, and fallthrough between labels.
+guard not leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement
+after `break` / `return` inside the arm is no longer read under the arm's guard and reports a finding
+(`switch_after_break`). The `switch` model still attaches guards to labels rather than paths, so a
+non-terminating arm whose body falls through to the next label keeps the guard, as `switch_fallthrough` shows.
 
 The wrapper case is left as a documented interprocedural limit. `rb_str_new`, `rb_str_buf_new`, `rb_sym2str`
 and `StringValue` only give the model a guarded local when the result is assigned or declared in the same

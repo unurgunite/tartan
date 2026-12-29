@@ -144,6 +144,7 @@ describe Tartan::Frontends::CrubyC do
       {"switch_wrong_branch", "RARRAY_LEN"},
       {"switch_default_access", "RSTRING_LEN"},
       {"switch_guard_does_not_leak", "RSTRING_LEN"},
+      {"switch_after_break", "RSTRING_LEN"},
     ])
     wrong = report.findings.find! { |finding| finding.function == "switch_wrong_branch" }
     wrong.message.should contain("guarded as string, not array")

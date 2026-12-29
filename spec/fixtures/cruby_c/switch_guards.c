@@ -64,3 +64,15 @@ long switch_fallthrough(VALUE v, int mode) {
   }
   return n;
 }
+
+long switch_after_break(VALUE v) {
+  switch (rb_type(v)) {
+  case T_STRING:
+    break;
+    return (long)RSTRING_LEN(v);
+  case T_ARRAY:
+    return (long)RARRAY_LEN(v);
+  default:
+    return 0;
+  }
+}
