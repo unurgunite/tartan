@@ -1,0 +1,3 @@
+# bot is the identity of union only after normalization, not on raw terms.
+law union_bot_identity (t : Ty)
+  ensures union([t, bot]) = t

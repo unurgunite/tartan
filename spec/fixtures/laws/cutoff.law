@@ -1,0 +1,4 @@
+# Normalized unions commute, but there is no proof script and every sampled type
+# satisfies the equality, so Lean rejects the open goal and the law is a cutoff.
+law normalize_union_commutes (a : Ty) (b : Ty)
+  ensures normalize(union([a, b])) = normalize(union([b, a]))

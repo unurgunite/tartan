@@ -576,6 +576,18 @@ model with `lake env lean`. Exit `0` means every obligation was proven, `1` a cl
 input, `2` a Clang, Lean or option error, and `3` an obligation stayed a cutoff. See
 [CRuby C audit](#cruby-c-audit).
 
+### law
+
+```shell
+tartan law spec/fixtures/laws/idempotence.law
+tartan law --format json spec/fixtures/laws/refuted.law
+```
+
+A `.law` file states a property of the type algebra as `ensures a = b` with optional `requires` clauses and an
+optional `proof` script. The law is translated to a Lean theorem and checked with `lake env lean`. Exit `0` means
+every law was proven, `1` a law was refuted with a concrete type assignment that Lean accepted, and `2` a cutoff,
+parse, Lean or option error. See [Laws over the type algebra](#laws-over-the-type-algebra).
+
 ### zjit-audit
 
 ```shell
@@ -1372,6 +1384,30 @@ because CRuby's own header accessors cast a `VALUE` to a pointer, which is the s
 `--strict` a missing tool is reported and skipped; CI installs the whole set and runs it with `--strict`. The C
 fixtures are syntax-only, so the sanitizers and the profilers named in the tooling list need runnable C code and
 wait for one.
+
+## Laws over the type algebra
+
+`tartan law` checks properties written over the type algebra `Tartan.Ty`. A law file has one declaration:
+
+```text
+law normalize_idempotent (t : Ty)
+  ensures normalize(normalize(t)) = normalize(t)
+  proof exact Tartan.normalize_idempotent t
+```
+
+`requires` adds a premise, `ensures` is the equality to prove, and the optional `proof` is the Lean tactic script that
+closes the goal. Parameters bind as theorem parameters, so the script starts with `intro` only for the premises. A law
+without a `proof` is tried with `decide`, which only closes a law over closed terms. Terms are variables, the primitive
+atoms `bot`, `top`, `nil`, `bool`, `int`, `float`, `string` and `symbol`, the list constructors `union([...])`,
+`inter([...])`, `tuple([...])`, `nominal("Name", [...])`, and `normalize(t)`.
+
+A law is `proven` when Lean accepts the emitted theorem. When Lean rejects it, the evaluator samples concrete types from
+a fixed pool (`Evaluate.pool`) for a violation of the ensures clause, shrinks it greedily to an earlier pool entry, and
+emits a second module that negates the ensures clause at that assignment. The law is `refuted` only when Lean accepts
+that witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never
+means the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
+`spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip, a congruence law after refactoring, a
+refuted law and a cutoff.
 
 ## Mutation self-tests
 

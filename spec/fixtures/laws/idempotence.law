@@ -1,0 +1,4 @@
+# Normalizing a type twice is the same as normalizing it once.
+law normalize_idempotent (t : Ty)
+  ensures normalize(normalize(t)) = normalize(t)
+  proof exact Tartan.normalize_idempotent t
