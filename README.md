@@ -925,6 +925,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   A field built by any other call stays unanswered, because the call's type would be a guess. `attr_writer` and
   `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
   answered this way.
+- Instance variable reads across methods. A read of `@x` in one method is typed from what every method of the class
+  writes into `@x`, including a write through `self.x = v`, and the answer no longer depends on the order the methods
+  are defined in. A field the class writes with a value nobody typed is unknown rather than `nil`: a read of it can cut
+  a goal off, but it cannot refute one.
 - Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
   class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still
   needs a contract. When the file assigns the path itself (`Config::MAX = 10`) the read answers with the assigned type

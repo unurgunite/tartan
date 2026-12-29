@@ -205,8 +205,9 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
         ) : Bool
+          before = {@class_ivars.dup, @untyped_ivars.dup}
           learned = collect(defs, table, file, contracts, provider, untyped_params, declarations, constants)
-          changed = false
+          changed = tables_moved?(before)
           learned.each do |key, types|
             type = IR::Type::Union.new(types).normalize
             next if @types[key]? == type
@@ -250,19 +251,19 @@ module Tartan
         ) : IR::Type?
           @defined << key(owner, node.name, node.params.size, node.class_method?)
           @names << key(owner, node.name, node.class_method?)
-          learn_ivars(owner, node)
-          learn_class_ivars(owner, node)
+          learn_ivars(owner, node, declarations)
+          learn_class_ivars(owner, node, declarations)
           learn_setter(owner, node, declarations)
           type_of(node, owner, table, file, contracts, provider, untyped_params, declarations, constants)
         end
 
-        # The type a reader outside `initialize` may use: the constructor is the
-        # method that establishes the object's fields, so only its writes seed
-        # the class-wide table.  Assignments in later methods are not part of
-        # the type of every object of the class.
-        private def learn_class_ivars(owner : String?, node : DefNode) : Nil
+        # The constructor runs before anything else, so its literal writes seed
+        # the class-wide table before the first round.  Writes in other methods
+        # join it as each body is translated, which is what keeps the answer
+        # independent of the order the methods are defined in.
+        private def learn_class_ivars(owner : String?, node : DefNode, declarations : Contracts::Declarations::Set?) : Nil
           return unless owner && node.name == "initialize"
-          ivars_of(node.body, owner, @class_ivars)
+          ivars_of(node.body, owner, @class_ivars, declared_params(owner, node, declarations))
         end
 
         # A setter with a declared parameter type gives its attribute that type:
@@ -276,50 +277,133 @@ module Tartan
             signature = declarations.try(&.lookup(owner, node.name, node.class_method?))
             type = signature.try(&.params.first?).try(&.type) if signature.try(&.bindable?)
           end
-          return unless type
-          remember_ivar(owner, "@#{node.name.rchop('=')}", type.normalize)
+          name = "@#{node.name.rchop('=')}"
+          unless type
+            @untyped_ivars << ivar_key(owner, name)
+            return
+          end
+          remember_ivar(owner, name, type.normalize)
+          remember_ivar(owner, name, type.normalize, @class_ivars)
         end
 
         # What the tree says an instance variable holds, which is enough to
         # answer an `attr_reader` when every assignment agrees.
-        private def learn_ivars(owner : String?, node : DefNode) : Nil
+        private def learn_ivars(owner : String?, node : DefNode, declarations : Contracts::Declarations::Set?) : Nil
           scope = owner
           return unless scope
-          ivars_of(node.body, scope)
+          ivars_of(node.body, scope, nil, declared_params(owner, node, declarations))
+        end
+
+        # The types a definition's parameters carry: the annotation the adapter
+        # kept, or the declaration for the same method.  A write of such a
+        # parameter is typed, so the field it lands in is known rather than
+        # unknown.
+        private def declared_params(
+          owner : String?,
+          node : DefNode,
+          declarations : Contracts::Declarations::Set?,
+        ) : Hash(String, IR::Type)
+          types = {} of String => IR::Type
+          node.params.each do |param|
+            type = param.type
+            types[param.name] = type.normalize if type
+          end
+          return types unless owner
+          signature = declarations.try(&.lookup(owner, node.name, node.class_method?))
+          return types unless signature.try(&.bindable?)
+          signature.try(&.params).try &.each do |param|
+            types[param.name] = param.type.normalize unless types.has_key?(param.name)
+          end
+          types
         end
 
         # A literal and a constructed object are read, because both carry their
         # own type.  A value built by any other call would need the call's type,
         # and answering an accessor with a guess is worse than leaving the call
         # a cutoff.
-        private def ivars_of(node : Node?, owner : String, table : Hash(String, IR::Type)? = nil) : Nil
+        private def ivars_of(
+          node : Node?,
+          owner : String,
+          table : Hash(String, IR::Type)? = nil,
+          params : Hash(String, IR::Type) = {} of String => IR::Type,
+        ) : Nil
           target = table || @ivars
           case node
           when Nil           then nil
-          when IvarWriteNode then assigned_ivar(node, owner, target)
-          when SeqNode       then node.nodes.each { |child| ivars_of(child, owner, target) }
-          when IfNode        then branches_of(node, owner, target)
-          when CaseNode      then node.whens.each { |arm| ivars_of(arm.body, owner, target) }
-          when RescueNode    then nested_of([node.body, node.rescue_body], owner, target)
-          when BlockNode     then ivars_of(node.body, owner, target)
+          when IvarWriteNode then assigned_ivar(node, owner, target, params)
+          when CallNode      then setter_of(node, owner, target, params)
+          when SeqNode       then node.nodes.each { |child| ivars_of(child, owner, target, params) }
+          when IfNode        then branches_of(node, owner, target, params)
+          when CaseNode      then node.whens.each { |arm| ivars_of(arm.body, owner, target, params) }
+          when RescueNode    then nested_of([node.body, node.rescue_body], owner, target, params)
+          when BlockNode     then ivars_of(node.body, owner, target, params)
           end
         end
 
-        private def assigned_ivar(node : IvarWriteNode, owner : String, table : Hash(String, IR::Type)) : Nil
+        private def assigned_ivar(
+          node : IvarWriteNode,
+          owner : String,
+          table : Hash(String, IR::Type),
+          params : Hash(String, IR::Type) = {} of String => IR::Type,
+        ) : Nil
           case value = node.value
           when LitNode
             remember_ivar(owner, node.name, IR::Literal.new(value.value).static_type.normalize, table)
           when ConstructNode
             remember_ivar(owner, node.name, value.type.normalize, table)
+          when VarNode
+            if type = params[value.name]?
+              remember_ivar(owner, node.name, type.normalize, table)
+            else
+              @untyped_ivars << ivar_key(owner, node.name)
+            end
+          else
+            @untyped_ivars << ivar_key(owner, node.name)
           end
         end
 
-        private def branches_of(node : IfNode, owner : String, table : Hash(String, IR::Type)) : Nil
-          nested_of([node.then_node, node.else_node].compact, owner, table)
+        # `self.x = v` writes `@x` through the attribute's setter.  The value's
+        # type is known when the write is literal or a constructed object;
+        # anything else leaves the field unknown, which is not the same as `nil`.
+        private def setter_of(
+          node : CallNode,
+          owner : String,
+          table : Hash(String, IR::Type),
+          params : Hash(String, IR::Type) = {} of String => IR::Type,
+        ) : Nil
+          return unless node.receiver.is_a?(SelfNode)
+          return unless node.name.matches?(/\A[A-Za-z_]\w*=\z/) && node.args.size == 1
+          name = "@#{node.name.rchop('=')}"
+          case value = node.args.first
+          when LitNode       then remember_ivar(owner, name, IR::Literal.new(value.value).static_type.normalize, table)
+          when ConstructNode then remember_ivar(owner, name, value.type.normalize, table)
+          when VarNode
+            if type = params[value.name]?
+              remember_ivar(owner, name, type.normalize, table)
+            else
+              @untyped_ivars << ivar_key(owner, name)
+            end
+          else
+            @untyped_ivars << ivar_key(owner, name)
+          end
         end
 
-        private def nested_of(nodes : Array(Node), owner : String, table : Hash(String, IR::Type)) : Nil
-          nodes.each { |child| ivars_of(child, owner, table) }
+        private def branches_of(
+          node : IfNode,
+          owner : String,
+          table : Hash(String, IR::Type),
+          params : Hash(String, IR::Type),
+        ) : Nil
+          nested_of([node.then_node, node.else_node].compact, owner, table, params)
+        end
+
+        private def nested_of(
+          nodes : Array(Node),
+          owner : String,
+          table : Hash(String, IR::Type),
+          params : Hash(String, IR::Type),
+        ) : Nil
+          nodes.each { |child| ivars_of(child, owner, table, params) }
         end
 
         # Keyed by the class, not by the method that assigns it: `initialize`
@@ -339,6 +423,35 @@ module Tartan
 
         # The class-wide field types, keyed like the accessor table.
         getter class_ivars : Hash(String, IR::Type)
+
+        # Fields the class writes with a value nobody typed.  A read in another
+        # method cannot claim a type for such a field: what is stored there is
+        # whatever the writer passed, so the read is unknown rather than `nil`.
+        getter untyped_ivars = Set(String).new
+
+        # Whether a round learned a field type, which is as much a fact for the
+        # next round as a method type is.
+        private def tables_moved?(before : Tuple(Hash(String, IR::Type), Set(String))) : Bool
+          @class_ivars != before[0] || @untyped_ivars != before[1]
+        end
+
+        private def ivar_key(owner : String, name : String) : String
+          "#{owner}/@#{name.lchop('@')}"
+        end
+
+        # A translated body knows the types it gave each instance variable,
+        # including a `self.x = v` setter write.  Those writes are the class-wide
+        # answer another method reads, so they join the table the next round uses.
+        private def harvest_ivars(owner : String?, ivars : Hash(String, IR::Type)) : Nil
+          return unless owner
+          ivars.each do |name, type|
+            if type.normalize.is_a?(IR::Type::Top)
+              @untyped_ivars << ivar_key(owner, name)
+              next
+            end
+            remember_ivar(owner, name, type.normalize, @class_ivars)
+          end
+        end
 
         # An alias is a method of this class under another name, so it wins over
         # a mixed-in module exactly as a `def` would.  The guard stops an alias
@@ -385,6 +498,7 @@ module Tartan
           translator = Translator.new(table, file, contracts, provider, untyped_params, declarations, constants)
           translator.callee_types = self
           method = translator.translate(node, owner)
+          harvest_ivars(owner, translator.ivars)
           return unless translator.cutoffs.empty? && method.hypotheses.empty?
           type = method.body.static_type.normalize
           # `Top` says nothing, so recording it would answer a later call with a
@@ -401,7 +515,9 @@ module Tartan
           owner, name = split_method_key(exact)
           names = @accessors[owner]?
           return unless names.try(&.includes?(name))
-          @ivars["#{owner}/@#{name.lchop('@')}"]?
+          key = "#{owner}/@#{name.lchop('@')}"
+          return if @untyped_ivars.includes?(key)
+          @ivars[key]?
         end
 
         private def split_method_key(exact : String) : Tuple(String, String)
