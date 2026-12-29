@@ -111,7 +111,10 @@ Several recent changes show the protocol applied end to end.
    and keeping only `NilTy`/`BoolTy` in the else branch is sound for every runtime value; a type that has no
    falsy member leaves the branch unchanged rather than claiming `Bot`. This is a tested translation rule, not a
    Lean theorem, and the gap is stated in [TRUST.md](TRUST.md).
-4. **Theorem dependency check.** No Lean change, so no new audited theorem is required.
+4. **Theorem dependency check.** `lean/Tartan/TruthyNarrow.lean` mirrors the filter in the type algebra and proves
+   `truthy_filter_subtype`: `truthyFilter t <: t`, so dropping members is a sound narrowing. It is listed in
+   `lean/Tartan/Tests/Claims.lean` and accepted by `#audit_axioms` (`[propext, Quot.sound]`). The other direction —
+   which runtime values reach the branch — is not a Lean statement.
 5. **Adapter tests.** `ruby_spec` pins `String`/`Nil` for the two sides, `Bool` kept on both sides, the `unless`
    orientation, a condition that does not name a local, and `||=`/`&&=`; `crystal_spec` pins the truthy side for
    `String?`. The positive specs fail on the previous translator.
