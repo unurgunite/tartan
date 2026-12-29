@@ -22,6 +22,8 @@ describe "scripts/yarv_dump.rb" do
     code.should eq(0)
     payload = JSON.parse(text)
     payload["schema_version"].should eq(1)
+    payload["path"].as_s.should eq("corpus/ruby/proven_refl.rb")
+    payload["iseqs"].as_a.each(&.["path"].as_s.should_not(start_with("/")))
     method = payload["iseqs"].as_a.find! { |iseq| iseq["type"] == "method" }
     method["name"].should eq("refl")
     instructions = method["instructions"].as_a

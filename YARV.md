@@ -79,9 +79,13 @@ ruby scripts/yarv_dump.rb --cross-check my_script.rb > dump.json
 `scripts/yarv_dump.rb` compiles the file with `RubyVM::InstructionSequence.compile_file(path).to_a`, flattens every
 nested iseq into a list of objects (id, name, type, path, locals, params, catch table, label map and instructions),
 and records each instruction's opcode, operands, source line and call metadata (`mid`, `flag`, `orig_argc`). Symbols
-are tagged so a symbol operand cannot be confused with a string. `--cross-check` compares every iseq's opcode list
+are tagged so a symbol operand cannot be confused with a string. Every path is stored relative to the working
+directory (a path outside it gets a leading `..`), so the same checkout produces the same JSON anywhere. `--cross-check` compares every iseq's opcode list
 with `ruby --dump=insns` and exits 1 on a mismatch; `--self-test` builds a small file and verifies that a tampered
 opcode is caught.
+
+`tartan yarv-audit` only needs Ruby when it compiles a `.rb` source; `--dump` audits a saved JSON dump without
+looking for a Ruby binary at all. When Ruby is required and missing, the CLI exits 2 with `ruby is not on PATH`.
 
 `src/tartan/frontends/yarv/parser.cr` reads that JSON into `Document`, `Iseq` and `Instruction` values, and
 `translator.cr` turns each method iseq into `Tartan::IR::Method`: locals become `Var`, assignments become `Assign`,

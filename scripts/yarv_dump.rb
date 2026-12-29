@@ -143,7 +143,7 @@ def self_check(run_ruby)
 end
 
 def dump_file(path, run_ruby)
-  flatten(compile_file(path, run_ruby), path, run_ruby)
+  flatten(compile_file(path, run_ruby), display_path(path), run_ruby)
 end
 
 # Compiles in a child so the dump reflects the Ruby that will run the audit.
@@ -211,7 +211,7 @@ def register(iseq, path, run_ruby, iseqs)
     'id' => id,
     'name' => iseq[5].to_s,
     'type' => iseq[9].to_s,
-    'path' => iseq[7] || iseq[6] || path,
+    'path' => display_path(iseq[7] || iseq[6] || path),
     'first_lineno' => iseq[8],
     'locals' => (iseq[10] || []).map(&:to_s),
     'params' => json_safe(iseq[11] || {}),
@@ -250,6 +250,14 @@ def json_safe(value)
   else
     value
   end
+end
+
+# Reports use a path relative to the working directory, so the same checkout
+# yields the same JSON on any machine. Paths outside it get a leading '..',
+# matching crystal's Path#relative_to (which every path joins to).
+def display_path(path)
+  absolute = File.expand_path(path)
+  Pathname.new(absolute).relative_path_from(Pathname.new(Dir.pwd)).to_s
 end
 
 exit main(ARGV) if $PROGRAM_NAME == __FILE__
