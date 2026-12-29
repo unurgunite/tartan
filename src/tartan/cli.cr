@@ -39,6 +39,7 @@ module Tartan
         lean     Emit a Lean module from method JSON
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
+        c-verify Prove CRuby C length clamps against the CRuby model in Lean
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         yjit-audit Audit YJIT block logs for block-version mismatches
         yarv-audit Audit YARV bytecode against declarations
@@ -360,6 +361,25 @@ module Tartan
       2 a clang or option error.
       TEXT
 
+    C_VERIFY_USAGE = <<-TEXT
+      Usage: tartan c-verify [options] PATH...
+
+      Emit a Lean obligation for every length clamp recognised in CRuby C
+      sources and check it against the `Tartan.CRuby` model with
+      `lake env lean`. A clamp is `if (cond) { len = orig - pos; }` with no else
+      branch; the obligation is that the stored `len` is at most `orig - pos`.
+      A failed proof is called refuted only when Lean accepts the negated bound
+      at one concrete input.
+
+      Options:
+        --include DIR      Add an include directory for Clang (repeatable)
+        --format FORMAT    text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 every obligation was proven, 1 a clamp was refuted, 2 a
+      clang, Lean or option error, 3 an obligation stayed a cutoff.
+      TEXT
+
     ZJIT_AUDIT_USAGE = <<-TEXT
       Usage: tartan zjit-audit [options] PATH...
 
@@ -523,6 +543,7 @@ module Tartan
         audit_command(argv.first, argv[1..], output, error, input)
       when "declarations", "callers"
         tool_command(argv.first, argv[1..], output, error, input)
+      when "c-verify" then c_verify(argv[1..], output, error)
       when "doctor"   then doctor(argv[1..], output, error)
       when "lean"     then lean(argv[1..], output, error, input)
       when "verify"   then verify(argv[1..], output, error, input)
@@ -2134,6 +2155,143 @@ module Tartan
         file.cutoffs.each { |cutoff| output.puts "#{file.path}: #{cutoff.reason.to_token}: #{cutoff.message}" }
       end
       output.puts "No missing type checks." if report.findings.empty? && report.files.all?(&.cutoffs.empty?)
+    end
+
+    class CVerifyOptions
+      getter paths = [] of String
+      getter includes = [] of String
+      property format = "text"
+    end
+
+    private def self.c_verify(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print C_VERIFY_USAGE
+        return EXIT_OK
+      end
+      options = parse_c_verify_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan c-verify: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan c-verify: no input paths"
+        return EXIT_ERROR
+      end
+      c_verify_run(options, output, error)
+    end
+
+    private def self.c_verify_run(options : CVerifyOptions, output : IO, error : IO) : Int32
+      lake = Process.find_executable("lake")
+      unless lake
+        error.puts "tartan c-verify: lake is not on PATH"
+        return EXIT_ERROR
+      end
+      results = begin
+        Diagnostics::CrubyVerifier.check(options.paths, options.includes, lake)
+      rescue ex : Frontends::CrubyC::ParseError
+        error.puts "tartan c-verify: #{ex.message}"
+        return EXIT_ERROR
+      end
+      if options.format == "json"
+        output.puts JSON.build { |json| json_c_verify(json, results) }
+      else
+        c_verify_text(results, output)
+      end
+      c_verify_exit(results)
+    end
+
+    private def self.c_verify_exit(results : Array(Diagnostics::CrubyVerifier::Result)) : Int32
+      if results.any?(&.verdict.refuted?)
+        EXIT_REFUTED
+      elsif results.any?(&.verdict.cutoff?)
+        EXIT_UNPROVEN_ASSUMPTIONS
+      else
+        EXIT_OK
+      end
+    end
+
+    private def self.parse_c_verify_args(args : Array(String), error : IO) : CVerifyOptions?
+      options = CVerifyOptions.new
+      index = 0
+      while index < args.size
+        consumed = parse_c_verify_flag(args, index, options, error)
+        return unless consumed
+        if consumed == 0
+          arg = args[index]
+          if arg.starts_with?("-")
+            error.puts "tartan c-verify: unknown option #{arg}"
+            return
+          end
+          options.paths << arg
+          index += 1
+        else
+          index += consumed
+        end
+      end
+      options
+    end
+
+    private def self.parse_c_verify_flag(args : Array(String), index : Int32, options : CVerifyOptions, error : IO) : Int32?
+      arg = args[index]
+      case arg
+      when "--format", "--include"
+        value = args[index + 1]?
+        unless value
+          error.puts "tartan c-verify: #{arg} requires a value"
+          return
+        end
+        arg == "--format" ? options.format = value : options.includes << value
+        2
+      else
+        0
+      end
+    end
+
+    private def self.c_verify_text(results : Array(Diagnostics::CrubyVerifier::Result), output : IO) : Nil
+      results.each do |result|
+        line = "#{result.span}: #{result.function}: clamp bound #{result.verdict.to_token}"
+        if witness = result.witness
+          line += " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
+        elsif reason = result.reason
+          line += " (#{reason})"
+        end
+        output.puts line
+      end
+      output.puts "No length clamps found." if results.empty?
+    end
+
+    private def self.json_c_verify(json : JSON::Builder, results : Array(Diagnostics::CrubyVerifier::Result)) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "results" do
+          json.array { results.each { |result| write_c_verify_result(json, result) } }
+        end
+      end
+    end
+
+    private def self.write_c_verify_result(json : JSON::Builder, result : Diagnostics::CrubyVerifier::Result) : Nil
+      json.object do
+        json.field "file", result.file
+        json.field "line", result.span.start_line
+        json.field "column", result.span.start_column
+        json.field "function", result.function
+        json.field "shape", result.shape
+        json.field "verdict", result.verdict.to_token
+        if witness = result.witness
+          write_c_verify_witness(json, witness)
+        end
+        json.field "reason", result.reason if result.reason
+      end
+    end
+
+    private def self.write_c_verify_witness(json : JSON::Builder, witness : Backends::Lean4::CrubyEmitter::Witness) : Nil
+      json.field "witness" do
+        json.object do
+          json.field "orig", witness.orig
+          json.field "pos", witness.pos
+          json.field "len", witness.len
+        end
+      end
     end
 
     class ZjitAuditOptions

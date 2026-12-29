@@ -1,5 +1,6 @@
 require "../../ir"
 require "../../contracts/declarations"
+require "./clamp"
 
 module Tartan
   module Frontends
@@ -56,6 +57,7 @@ module Tartan
         getter checks : Array(LowCheck)
         getter accesses : Array(LowFieldAccess)
         getter findings : Array(Finding)
+        getter clamps : Array(Clamp)
         getter span : IR::SourceSpan?
         # The RBS-derived declaration matched to this C symbol, if any.
         property contract : Contracts::Declarations::Signature?
@@ -68,6 +70,7 @@ module Tartan
           @accesses : Array(LowFieldAccess),
           @findings : Array(Finding),
           @span : IR::SourceSpan?,
+          @clamps : Array(Clamp) = [] of Clamp,
           @contract : Contracts::Declarations::Signature? = nil,
         )
         end

@@ -528,6 +528,17 @@ Reads CRuby C sources through Clang's JSON AST and checks array and string paylo
 visible in the function. Exit `0` means every access is guarded, `1` reports a missing guard, and `2` is a Clang or
 option error. See [CRuby C audit](#cruby-c-audit).
 
+### c-verify
+
+```shell
+tartan c-verify --include spec/fixtures/cruby_c spec/fixtures/cruby_c/slice_clamp.c
+```
+
+Emits a Lean obligation for every length clamp recognised in CRuby C sources and checks it against the `Tartan.CRuby`
+model with `lake env lean`. Exit `0` means every obligation was proven, `1` a clamp was refuted with a witnessed
+input, `2` a Clang, Lean or option error, and `3` an obligation stayed a cutoff. See
+[CRuby C audit](#cruby-c-audit).
+
 ### zjit-audit
 
 ```shell
@@ -1285,6 +1296,13 @@ functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
 openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
 remaining limits.
+`tartan c-verify` turns the length clamps of a C body into Lean obligations. A clamp is `if (cond) { len = orig - pos; }`
+with no else branch, recognised in two shapes: the additive `orig < pos + len`, whose sum can wrap in 64-bit signed
+arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
+reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
+A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
+obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
+`slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
