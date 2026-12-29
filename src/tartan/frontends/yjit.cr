@@ -172,6 +172,7 @@ module Tartan
           @version += 1
           @versions = 0
           @chained = false
+          nil
         end
 
         def to_json(json : JSON::Builder) : Nil
