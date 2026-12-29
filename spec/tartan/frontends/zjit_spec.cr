@@ -68,6 +68,42 @@ private def zjit_bad_string_dump : String
     HIR
 end
 
+private def zjit_const_and_array_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn values@sample.rb:1:
+    bb0():
+      EntryPoint interpreter
+      v1:NilClass = Const Value(nil)
+      v2:TrueClass = Const Value(true)
+      v3:FalseClass = Const Value(false)
+      v4:Fixnum = Const Value(7)
+      v5:ArrayExact = NewArray v4
+      v6:HashExact = NewHash
+      v7:StringExact = Const Value(VALUE(0x100cb41d8))
+      v8:StringExact = StringCopy v7
+      v9:CInt64 = ArrayLength v5
+      Return v5
+
+    HIR
+end
+
+private def zjit_bad_const_and_array_dump : String
+  <<-HIR
+    Optimized HIR:
+    fn bad_values@sample.rb:1:
+    bb0():
+      EntryPoint interpreter
+      v1:Fixnum = Const Value(nil)
+      v2:StringExact = Const Value(false)
+      v3:ArrayExact = NewArray
+      v4:HashExact = NewHash
+      v5:Fixnum = ArrayLength v3
+      Return v4
+
+    HIR
+end
+
 private def zjit_bad_dump : String
   <<-HIR
     Optimized HIR:
@@ -133,6 +169,20 @@ describe Tartan::Frontends::ZJIT do
     report = Tartan::Frontends::ZJIT.audit_dump(zjit_string_dump)
     report.functions.size.should eq(2)
     report.candidates.should be_empty
+  end
+
+  it "accepts literal constants, fixed-result instructions and the ZJIT subtype chain" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_const_and_array_dump)
+    report.functions.size.should eq(1)
+    report.candidates.should be_empty
+  end
+
+  it "reports mismatched Const literals and fixed result types" do
+    report = Tartan::Frontends::ZJIT.audit_dump(zjit_bad_const_and_array_dump)
+    messages = report.candidates.map(&.message)
+    messages.any?(&.includes?("Const yields NilClass")).should be_true
+    messages.any?(&.includes?("Const yields FalseClass")).should be_true
+    messages.any?(&.includes?("ArrayLength yields CInt64")).should be_true
   end
 
   it "rejects a String operand in StringCopy" do

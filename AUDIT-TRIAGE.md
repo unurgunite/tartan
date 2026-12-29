@@ -257,9 +257,16 @@ The 107 + 80 + 93 findings across all three targets were all `StringConcat` oper
 extracted from the interleaved test stdout and kept under `/tmp`; the full recipe, counts and recommendation are in
 [ZJIT.md](ZJIT.md). No real ZJIT bug was found, and a full test-suite gate is not recommended yet.
 
+A follow-up widening added `Const` literal types, fixed result types from `infer_type` (`NewArray`, `NewHash`,
+`ToRegexp`, `ArrayLength`, `IsA`, `BoxBool`, `StringIntern`, `ObjectAlloc`, `AnyToString`, `LoadPC`, the
+`BasicObject`-returning calls and loads) and the ZJIT subtype DAG (`StringExact <: String`, `Fixnum <: Integer`,
+`TrueClass|FalseClass <: BoolExact`, Ruby values `<: BasicObject <: RubyValue`, C types separate). Re-running the
+same three pilot dumps gives 0 candidates and about 98% of typed instructions covered; `corpus/jit` stays at
+0 candidates. The remaining unmodelled frequent instruction is `CCallWithFrame`, whose return type is an operand.
+
 ## Documented limits
 
 - `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards and `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels in local control flow, and string factory results assigned to a local by Ruby C API family prefix. It has been comparing the guarded type with the access type since the type-tracking pass, so a mismatched `case` label is still reported. It does not infer types from local helper return values (including StringValue wrappers), struct fields, class-equality checks, caller dispatch, or inline factory expressions, so real code produces both false negatives and false positives.
 - `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements are recorded as cutoffs.
-- `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions.
+- `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions. `CCallWithFrame` and `CCall*` return types are printed as operands and are not checked.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.
