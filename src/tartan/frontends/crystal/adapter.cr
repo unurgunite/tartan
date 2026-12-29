@@ -136,6 +136,10 @@ module Tartan
             convert_unless(node, file, span)
           when ::Crystal::And, ::Crystal::Or
             convert_boolean(node, file, span)
+          when ::Crystal::Not
+            convert_not(node, file, span)
+          when ::Crystal::Cast, ::Crystal::NilableCast
+            convert_cast(node, file, span)
           when ::Crystal::Case
             convert_case(node, file, span)
           when ::Crystal::While, ::Crystal::Until
@@ -153,6 +157,32 @@ module Tartan
         # branches trade places and the condition stays the same.
         private def convert_unless(node : ::Crystal::Unless, file : String, span : IR::SourceSpan?) : Node
           IfNode.new(convert(node.cond, file), convert(node.else, file), convert(node.then, file), span)
+        end
+
+        # `!x` is the same negation the Ruby frontend sees: a call named `!`
+        # with the operand as its receiver.  The shared truthy narrowing then
+        # flips the branch for `if !x`, so both frontends narrow alike.
+        private def convert_not(node : ::Crystal::Not, file : String, span : IR::SourceSpan?) : Node
+          CallNode.new(convert(node.exp, file), "!", [] of Node, nil, span)
+        end
+
+        # `x.as(T)` checks `x` at run time and yields `x` at `T`; `x.as?(T)`
+        # yields `nil` when the check fails.  Both are the `is_a?` branch the
+        # translator already narrows, and the passing side reads `x` back as the
+        # narrowed local, so `y = x.as(T)` gets `y`'s type from the passing arm.
+        # `as` raises on the failing side, so that arm is unreachable and reads
+        # the operand back at its non-passing type; `as?` yields `nil` there.
+        private def convert_cast(node : ::Crystal::Cast | ::Crystal::NilableCast, file : String, span : IR::SourceSpan?) : Node
+          subject = convert(node.obj, file)
+          type = type_of(node.to, span)
+          test = IsANode.new(subject, type, false, span)
+          passed = VarNode.new(cast_subject_name(subject), span)
+          failing = node.is_a?(::Crystal::NilableCast) ? LitNode.new(nil, nil) : passed
+          IfNode.new(test, passed, failing, span)
+        end
+
+        private def cast_subject_name(subject : Node) : String
+          subject.is_a?(VarNode) ? subject.name : "__tartan_cast"
         end
 
         # `a && b` and `a || b` yield one side or the other, so the value is a
@@ -269,7 +299,7 @@ module Tartan
         end
 
         private def var_node(node : ::Crystal::Var, span : IR::SourceSpan?) : Node
-          raise Unsupported.new(IR::CutoffReason::UnsupportedSyntax, "self is not supported", span) if node.name == "self"
+          return SelfNode.new(span) if node.name == "self"
           VarNode.new(node.name, span)
         end
 
