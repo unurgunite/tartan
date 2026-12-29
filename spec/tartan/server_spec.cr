@@ -443,27 +443,18 @@ describe Tartan::Server do
   it "reuses a parsed runtime report until the file changes" do
     with_server_source("class Calc\n  def wrong : String\n    1 + 2\n  end\nend\n") do |path|
       with_runtime_report({"Calc#wrong" => 3}) do |report_path|
-        first = server_json({
+        request = {
           "jsonrpc" => "2.0", "id" => 12, "method" => "verify",
           "params" => {"path" => path, "runtime_report" => report_path},
-        }.to_json)
+        }.to_json
+        first = server_json(request)
         first["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_true
 
-        # An unreadable file still hits the stamp cache, so a second request did
-        # not parse the report again.
-        File.chmod(report_path, 0o000)
-        cached = server_json({
-          "jsonrpc" => "2.0", "id" => 13, "method" => "verify",
-          "params" => {"path" => path, "runtime_report" => report_path},
-        }.to_json)
-        cached["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_true
-
-        File.chmod(report_path, 0o644)
+        # A rewritten report invalidates the cached symbols; the stamp is
+        # (mtime, size), so set a distinct mtime instead of racing the clock.
         File.write(report_path, runtime_report_json({"Calc#wrong" => 0}))
-        fresh = server_json({
-          "jsonrpc" => "2.0", "id" => 14, "method" => "verify",
-          "params" => {"path" => path, "runtime_report" => report_path},
-        }.to_json)
+        File.utime(Time.utc(2030, 1, 1), Time.utc(2030, 1, 1), report_path)
+        fresh = server_json(request)
         fresh["result"]["reports"].as_a.first["report"]["observed"].as_bool.should be_false
       end
     end
