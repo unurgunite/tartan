@@ -75,8 +75,21 @@ The comparison sees only positions the compiler emits a context for: a method th
 method, a position inside a file the driver cannot compile, or a type in a macro expansion does not appear. A gap is a
 disagreement about one variable, not a theorem about the method's return type, and the check does not run Lean.
 
+## CRuby C model fidelity
+
+`tartan c-verify` proves obligations over the `Tartan.CRuby` model, not over the CRuby interpreter. The C frontend
+reads a single translation unit through Clang's JSON AST: macros are expanded only by Clang, calls are not inlined,
+and facts are dropped at function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop
+writes, with the last three reported as cutoffs. `scripts/check_cruby_model.rb` checks the model against real CRuby on
+a finite grid: a C extension compiled against the running Ruby's headers observes `RB_TYPE_P`, `RARRAY_LEN` and
+`RSTRING_LEN` on real `VALUE`s, the same inputs are evaluated through `Tartan.CRuby` with `lake env lean`, and the two
+observation sets are compared. It runs in the CRuby corpus CI job on the pinned Ruby version and keeps its baseline in
+`scripts/cruby_model.json`; the report is in [CRUBY-MODEL.md](CRUBY-MODEL.md).
+
 ## Limits
 
+- The CRuby model fidelity check is a finite grid over 17 values and nine tags, not a proof about all CRuby values;
+  it does not exercise the C AST walk, the clamp recogniser or the emitted proof script.
 - This is a testing strategy, not a verified translator. A full source-to-IR metatheory proof is out of scope.
 - Expectations are hand-written from a small set of source cases and the checked-in corpus. A translator bug that
   affects a shape not covered by those cases can still pass.

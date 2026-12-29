@@ -24,6 +24,10 @@ The kernel checks that the proof matches the emitted statement. It does not chec
 source file. The trusted base therefore includes:
 
 - the frontend that parses Ruby or Crystal and the AST-to-IR translator;
+- the Clang JSON AST frontend, the clamp recogniser and the `Tartan.CRuby` model used by `tartan c-verify`. The C
+  path reads one translation unit as Clang expands it, without inlining or interprocedural facts, and loses facts at
+  function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop writes; the last three
+  are reported as cutoffs rather than assumed;
 - the canonical serializer, IR validator and proof-cache key;
 - the Lean emitter, including the early-return normalizer and the IR bridge encoders;
 - the declaration type parser and writer, and the bundled contract manifests under `contracts/`;
@@ -46,6 +50,11 @@ agreement with it is tested by examples rather than proved.
   who produced it.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
+- `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
+  covers tags, lengths and length clamps; the emitted statement is only as faithful as the Clang JSON AST walk, the
+  clamp recogniser and the model. The C path sees one translation unit, relies on Clang for macro expansion, does not
+  inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
+  cutoffs.
 - A cutoff is not counted as a proof in coverage or agreement numbers.
 
 ## Where the boundary is tested
@@ -55,6 +64,7 @@ Several checks keep the trusted base honest without making it verified:
 - [FIDELITY.md](FIDELITY.md) checks source-to-IR structure and round-trips the pure fragment back to Ruby.
 - [MUTATIONS.md](MUTATIONS.md) proves the verifier fails on known-bad input.
 - [CRUBY-CORPUS.md](CRUBY-CORPUS.md) compares proven primitive types with what CRuby returns on a pinned corpus.
+- [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid.
 - [lean/SEMANTICS.md](lean/SEMANTICS.md) and [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) describe the pure IR
   semantics and the bridge agreement theorem.
 - [THREAT-MODEL.md](THREAT-MODEL.md) lists assets, limits and untrusted inputs.

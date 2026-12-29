@@ -1072,6 +1072,7 @@ ruby scripts/extract_zjit_hir.rb --self-test
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
+ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
@@ -1091,7 +1092,9 @@ the built binary, `ruby`, `crystal` and Lean. `ruby scripts/check_rbs_corpus.rb 
 signature files into declarations documents and fails when conversion drops or a diagnostic appears; `--write-baseline`
 refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_core_drift.rb --check` drives the 1,582 converted rbs 4.3.0
 core signatures against real CRuby, classifies mismatches as documented overrides, converter limitations or drift, and
-keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_cruby_model.rb --check` compares
+the `Tartan.CRuby` model with real CRuby values on a finite grid, keeps `scripts/cruby_model.json` and reports in
+[CRUBY-MODEL.md](CRUBY-MODEL.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
@@ -1295,6 +1298,8 @@ types onto the wrong arguments. The access table recognizes both the lowercase s
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
 checked as Lean obligations: 8 obligations in 3 files, all proven, and the pre-fix slice clamp refuted.
+[CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid
+(`ruby scripts/check_cruby_model.rb --check`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
 openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
 remaining limits.
