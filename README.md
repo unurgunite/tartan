@@ -1272,13 +1272,18 @@ tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/unsafe.c
 ```
 
 It exits 0 when every access is guarded, 1 when a missing guard is found, and 2 when Clang or an option fails.
-`--format json` emits each finding with its file, function and source span. The audit is deliberately narrow: guards are
-tracked through function bodies and `if` branches, and constructs outside that slice stay visible in the LowIR instead
-of being claimed as proved.
+`--format json` emits each finding with its file, function and source span. Each check and access in the JSON also
+carries its path facts: the `(variable, type, positive)` list of type facts that hold on the path reaching it,
+including negated conditions, so `if (RB_TYPE_P(x, T_ARRAY)) ... else ... RSTRING_LEN(x)` records `array` as false on
+the else path. The audit is deliberately narrow: guards are tracked through function bodies and `if` branches, and
+constructs outside that slice stay visible in the LowIR instead of being claimed as proved.
 
 Guard tracking follows negated conditions, early-return guards and loop conditions:
-`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`, a `while` or `for` condition protects its
-body, and a `do` body is checked before its condition. The recognized guards are `RB_TYPE_P` (including the
+`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a non-returning
+`rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its condition.
+Facts stop at a write to the variable and at control flow that joins paths the audit cannot order: a `goto` label
+reached with facts in force, a fallthrough into the next `switch` case, and a loop body that writes a guarded
+variable each record a `cutoff.unsupported_syntax` cutoff with the reason instead of assuming the facts still hold. The recognized guards are `RB_TYPE_P` (including the
 `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
 `rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
 a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
@@ -1288,6 +1293,8 @@ records the type it checks, and an access is cleared only by a guard of the matc
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as
 per-function cutoffs. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
+`spec/fixtures/cruby_c/branch_guard.c` pins the path-fact cases: a guard on one branch only, an early-return
+negation, an `rb_raise` negation, and a `goto` label join.
 `--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
 function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
