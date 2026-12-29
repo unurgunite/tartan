@@ -93,17 +93,25 @@ All five gems have zero static refutations.
 
 ### Remaining runtime violations
 
-- multi_xml: `MultiXML::Helpers#empty_value?` is declared `bool` in RBS but
-  returns `nil` when `hash["nil"] != "true"` and the type is falsy (2 calls).
-- prism: `Prism::IntegerNode#initialize` and `Prism::ArgumentsNode#initialize`
-  are declared with `Prism::Location`, while the C extension receives an
-  integer location argument (3 calls).
-- rbs: `Gem::Requirement#initialize` and `Gem::Requirement.create` declare
-  `*String | Gem::Version` while the implementation flattens its arguments and
-  accepts arrays of those values, so 23 calls pass an `Array` to a rest
-  parameter. The RBS signature is narrower than the implementation, not a
-  converter gap: `check_gem_rbs.rb` unwraps the rest array and reports that an
-  element is an `Array`, which is exactly what the implementation receives.
+Each of the three gems' remaining violations is a signature/implementation disagreement in the pinned gem
+signatures or a harness limit, not a converter gap. They stay in the table as reported drift, with the decision
+recorded here:
 
-These are signature/implementation disagreements in the pinned gem signatures,
-not converter gaps, and they stay in the table as reported drift.
+- multi_xml: `MultiXML::Helpers#empty_value?` is declared `(xmlHash hash, xmlValue type) -> bool`. In
+  `lib/multi_xml/helpers.rb` the body ends with `(type && hash.size == 1 && !type.is_a?(Hash))`; when `type` is
+  `nil`, Ruby evaluates `&&` to `nil`, so the method returns `nil` rather than `false` (2 calls). This is real
+  Ruby behaviour in the gem (`nil` is a valid `xmlValue`), not a lost type in the translator; fixing it belongs
+  in the gem (`!!` or `bool | nil` in its RBS), outside this repo.
+- prism: `Prism::IntegerNode#initialize` and `Prism::ArgumentsNode#initialize` are declared with
+  `Prism::Location` and `Array(untyped)`, while the C extension's constructors receive the raw integer offset and a
+  single node (3 calls). The bundled RBI is generated from the extension's C signatures and describes the
+  internal constructor rather than the Ruby-visible `Prism::ParseResult` API; this is a harness call-shape
+  limitation, not a converter gap.
+- rbs: `Gem::Requirement#initialize` and `Gem::Requirement.create` declare `*String | Gem::Version` and
+  `*String | Gem::Version | Gem::Requirement | nil` while the implementation flattens its arguments and accepts
+  arrays of those values, so 23 calls pass an `Array` to a rest parameter. The RBS signature is narrower than
+  the implementation, not a converter gap: the harness unwraps the rest array and reports that an element is an
+  `Array`, which is exactly what the implementation receives.
+
+No code change was required; `spec/fixtures/rbs_drift/` still reproduces the counts in the table with
+`scripts/check_gem_rbs.rb`, and static refutations stay at zero on all five gems.
