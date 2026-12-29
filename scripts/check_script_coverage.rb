@@ -22,7 +22,6 @@ EXCLUDED = {
   'install_clang_wheels.rb' => 'downloads the pinned wheels over the network',
   'jit_diff_pilot.rb' => 'needs several Ruby builds',
   'runtime_collector.rb' => 'loaded by RUBYOPT as a TracePoint collector; exercised by runtime_spec',
-  'yjit_fixtures.rb' => 'needs a Ruby build with YJIT',
   'zjit_fixtures.rb' => 'needs a Ruby build with ZJIT'
 }.freeze
 

@@ -1118,8 +1118,10 @@ records the categories, the registries and what the check cannot see.
 `ruby scripts/yarv_insns.rb --check` compares the YARV instruction table parsed from CRuby's `insns.def` with
 `scripts/yarv_insns.json`, and `ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit` compares YARV
 and YJIT on every `corpus/jit` fixture and runs `tartan yjit-audit` over each collected `--yjit-log`, reporting
-functions, blocks, candidates and unparsed lines; `--fail-on-diff` and `--fail-on-candidate` turn fingerprint
-differences and audit candidates into exit `1`, and the audit step is skipped with a note when `./bin/tartan` is absent.
+functions, blocks, candidates and unparsed lines; it also decodes the `yjit_exit_locations.dump` from a separate
+`--yjit-trace-exits` run into synthetic `side_exit` lines (`--decode-exit-dump`, `--self-test`). `--fail-on-diff` and
+`--fail-on-candidate` turn fingerprint differences and audit candidates into exit `1`, and the audit step is skipped
+with a note when `./bin/tartan` is absent.
 
 `ruby scripts/yarv_insns.rb` walks `ruby --dump=insns` output for `corpus/ruby` and
 `samples/ruby` to check stack depth at every `leave`; `--table` (with `--json`), `--dump`, `--save` and
@@ -1228,7 +1230,8 @@ with a repro (exit `0` clean, `1` candidates, `2` parse or option error). To run
 YARV and YJIT and audit their logs with the built binary, use `ruby scripts/yjit_fixtures.rb --ruby
 "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit --fail-on-diff` (add `--fail-on-candidate` to fail on
 audit candidates); each fingerprint difference or audit candidate is reported with a repro. The model does not cover
-machine code, side-exit reconstruction, shape transitions, inline caches or invalidation triggers.
+machine code, reconstructing a side exit into the guard that failed (the dump is decoded into frame-level samples),
+shape transitions, inline caches or invalidation triggers.
 
 ## CRuby C audit
 

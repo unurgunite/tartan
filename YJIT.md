@@ -87,8 +87,8 @@ becomes a `side_exit` candidate because the model has no guard at that point to 
 non-empty line is counted in `unparsed`. Exit codes are `0` with no candidates, `1` with a candidate and `2` for a
 parse or option error.
 
-`scripts/yjit_fixtures.rb` collects one log per `corpus/jit` fixture, calls `./bin/tartan yjit-audit --format json` on
-it, and adds `functions`, `blocks`, `candidates` and `unparsed` to the text and JSON report:
+`scripts/yjit_fixtures.rb` collects one compile log per `corpus/jit` fixture, calls `./bin/tartan yjit-audit --format json`
+on it, and adds `functions`, `blocks`, `candidates` and `unparsed` to the text and JSON report:
 
 ```shell
 ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit
@@ -96,15 +96,46 @@ ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --c
 ```
 
 The audit step is skipped with a note when the binary is absent, so the job that does not build Crystal still runs the
-YARV/YJIT fingerprint comparison. On Ruby 4.0.10 the run reports 17 fixtures, 65 functions, 167 blocks, 47 candidates
-and 0 unparsed lines. All 47 candidates are `block_version`, spread over 15 fixtures; `constant_ic_redefinition` and
+YARV/YJIT fingerprint comparison. On Ruby 4.0.10 the run reports 17 fixtures, 65 functions, 167 blocks, 48 candidates
+and 0 unparsed lines. 47 candidates are `block_version`, spread over 15 fixtures; `constant_ic_redefinition` and
 `super_redefinition_after_warm` are clean. YJIT legitimately compiles several block versions for one block id when the
 type context changes (`find_block_version` matches the encoded context), while `Tartan.YJIT.State` keeps a single active
 `Entry` per block. The candidates therefore mark that model gap rather than a YJIT bug, and each one carries a repro
 such as `ruby --disable-gems --yjit --yjit-call-threshold=2
---yjit-log=/tmp/yjit.log corpus/jit/bignum_ivar_in_loop.rb`. The side-exit half is exercised by synthetic lines in the
-specs: `--yjit-trace-exits` on Ruby 4.0.10 wrote a Marshal dump with zero samples on the corpus, so the fixture run
-reports 0 side-exit samples.
+--yjit-log=/tmp/yjit.log corpus/jit/bignum_ivar_in_loop.rb`. The remaining candidate is a real side-exit sample.
+
+### Decoding `yjit_exit_locations.dump`
+
+`--yjit-trace-exits` writes a Marshal dump of `RubyVM::YJIT.exit_locations`: a Hash with `:raw`, `:lines`, `:frames`,
+`:samples`, `:missed_samples` and `:gc_samples`. Each `:raw` sample is `[stack_length, frame ids..., instruction, count]`
+where the last id is a YARV opcode pseudo-frame (`file: "nonexistent.def"`, `samples > 0` on the exit instruction, for
+example `opt_plus`) and the preceding ids are Ruby frames with `name`, `file`, `line`, `total_samples`, `edges` and a
+`lines` histogram. The fixture runner runs each fixture a second time with `--yjit-trace-exits --yjit-stats=quiet` in a
+temporary directory, decodes the dump, takes the innermost Ruby frame (`frame ids[-2]`), reads its executing line from
+`lines` (falling back to the method's first line), strips the working-directory prefix, sums counts per location and
+appends one `side_exit NAME@FILE:LINE count: N` line per location to the compile log before auditing. The trace run is
+separate from the `--yjit-log` run because the at-exit stats/dump hook compiles its own helper methods, which would
+otherwise land in the compile log; `--yjit-stats=quiet` only silences the printed stats, not the hook.
+
+```shell
+ruby scripts/yjit_fixtures.rb --decode-exit-dump yjit_exit_locations.dump
+ruby scripts/yjit_fixtures.rb --self-test
+```
+
+`--decode-exit-dump PATH` prints the synthetic `side_exit` lines for a dump, and `--self-test` writes a synthetic dump
+to a temporary file and checks decoding, count merging and an empty dump. On Ruby 4.0.10 only
+`fixnum_overflow_guard.rb` produces samples: 2 exits on `Object#add_step@corpus/jit/fixnum_overflow_guard.rb:3`
+(opcode `opt_plus`, Fixnum overflow), which becomes one `side_exit` candidate. The other 16 fixtures produce no samples:
+their guards either chain to a new block version or raise from the interpreter without recording an exit stack.
+
+### Invalidation events
+
+`--yjit-log` records compiles only and has no invalidation lines. `RubyVM::YJIT.runtime_stats` (and the `--yjit-stats`
+output) exposes aggregate counters — `invalidation_count` plus `invalidate_method_lookup`, `invalidate_bop_redefined`,
+`invalidate_constant_state_bump`, `invalidate_constant_ic_fill`, `invalidate_no_singleton_class`,
+`invalidate_ep_escape`, `invalidate_everything` — with no block or iseq identity. The fixture runner reports those
+counts in its `inv` column and JSON (`invalidations`, `method_lookup`, `constant`, `constant_ic`), but per-block
+`invalidate` lines in a log remain synthetic and are covered by the specs.
 
 ## What remains a runtime hypothesis
 
@@ -112,12 +143,14 @@ Proving the Lean step does not prove YJIT correct. The following stay outside th
 
 - the actual runtime type of a `VALUE` and whether a guard's machine-code test matches `Type::diff`;
 - machine code, register allocation and stack maps;
-- side-exit reconstruction; the `--yjit-trace-exits` Marshal dump is not decoded into guard events yet;
+- side-exit reconstruction: the fixture runner decodes the `--yjit-trace-exits` dump into frame-level `side_exit`
+  samples, but not into which guard or type assumption failed;
 - object shape transitions, inline caches and polymorphic call sites;
 - context-specialized block versions: YJIT keeps several versions per block id keyed by type context while the Lean
   `State` keeps one active `Entry`, which is why 47 `block_version` candidates come out of the 17 fixtures;
 - which events invalidate a block version and whether every affected block is reached; `--yjit-log` records neither
-  invalidation nor side exits, so the audit only sees them through synthetic lines;
+  invalidation nor side exits, and `runtime_stats` gives only aggregate invalidation counts without block identity, so
+  per-block invalidation lines stay synthetic while side-exit samples come from the decoded dump;
 - the differential fixtures themselves, which observe YARV, YJIT and ZJIT behaviour rather than the Lean model.
 
 A mismatch reported by the differential harness is a candidate with a Ruby repro to triage, not a Lean theorem about

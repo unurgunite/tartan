@@ -4,6 +4,7 @@
 # Run the real corpus/jit fixtures under YARV and YJIT, require a matching
 # Lean model case for each fixture, and report any behavioural discrepancy as
 # a candidate with the command to reproduce it.
+require 'fileutils'
 require 'json'
 require 'open3'
 require 'optparse'
@@ -70,10 +71,13 @@ WRAPPER = <<~RUBY
 RUBY
 
 Options = Struct.new(:ruby, :corpus_dir, :lean_file, :bin, :json, :fail_on_diff, :fail_on_candidate,
-                     :models_only, keyword_init: true)
+                     :models_only, :decode_dump, :self_test, keyword_init: true)
 
 def main(argv)
   options = parse_options(argv)
+  return self_test if options.self_test
+  return decode_dump(options.decode_dump) if options.decode_dump
+
   files = fixture_files(options.corpus_dir)
   if files.empty?
     warn "no fixtures found in #{options.corpus_dir}"
@@ -164,7 +168,8 @@ def parse_options(argv)
   options = Options.new(ruby: nil, corpus_dir: 'corpus/jit',
                         lean_file: 'lean/Tartan/Tests/YjitFixtures.lean',
                         bin: './bin/tartan', json: false, fail_on_diff: false,
-                        fail_on_candidate: false, models_only: false)
+                        fail_on_candidate: false, models_only: false,
+                        decode_dump: nil, self_test: false)
   parser = OptionParser.new do |opts|
     opts.banner = 'Usage: ruby scripts/yjit_fixtures.rb [options]'
     opts.on('--ruby PATH', 'Ruby binary to run the fixtures with') { |value| options.ruby = value }
@@ -175,9 +180,48 @@ def parse_options(argv)
     opts.on('--fail-on-diff', 'Exit 1 on a YARV/YJIT discrepancy') { options.fail_on_diff = true }
     opts.on('--fail-on-candidate', 'Exit 1 when yjit-audit reports a candidate') { options.fail_on_candidate = true }
     opts.on('--models-only', 'Check fixture/model wiring without running Ruby') { options.models_only = true }
+    opts.on('--decode-exit-dump PATH', 'Print side_exit lines for a yjit_exit_locations.dump') do |value|
+      options.decode_dump = value
+    end
+    opts.on('--self-test', 'Check the exit-locations decoder without running fixtures') { options.self_test = true }
   end
   parser.parse!(argv)
   options
+end
+
+def self_test
+  Dir.mktmpdir('tartan-yjit-selftest') do |dir|
+    dump_path = File.join(dir, 'yjit_exit_locations.dump')
+    frame = { name: 'demo', file: File.join(Dir.pwd, 'sample.rb'), line: 1, samples: 0, total_samples: 7,
+              edges: { 20 => 7 }, lines: { 7 => [7, 0] } }
+    instruction = { name: 'opt_plus', file: 'nonexistent.def', line: nil, samples: 7, total_samples: 7,
+                    edges: {}, lines: { 0 => [7, 0], 1 => [0, 7] } }
+    dump = { raw: [2, 10, 20, 4, 2, 10, 20, 3], lines: [2, 7, 0, 4, 2, 7, 0, 3],
+             frames: { 10 => frame, 20 => instruction }, samples: 7, missed_samples: 0, gc_samples: 0 }
+    File.binwrite(dump_path, Marshal.dump(dump))
+    lines = side_exit_lines(decode_exit_dump(dump_path))
+    unless lines == ['side_exit demo@sample.rb:7 count: 7']
+      warn "yjit fixtures self-test: expected side_exit demo@sample.rb:7 count: 7, got #{lines.inspect}"
+      return 1
+    end
+    empty_path = File.join(dir, 'empty.dump')
+    File.binwrite(empty_path, Marshal.dump(raw: [], lines: [], frames: {}, samples: 0))
+    unless side_exit_lines(decode_exit_dump(empty_path)).empty?
+      warn 'yjit fixtures self-test: an empty dump produced side-exit lines'
+      return 1
+    end
+  end
+  puts 'yjit fixtures self-test: exit dump decoded into side_exit lines'
+  0
+end
+
+def decode_dump(path)
+  lines = side_exit_lines(decode_exit_dump(path))
+  puts lines unless lines.empty?
+  0
+rescue StandardError => error
+  warn "yjit fixtures: cannot decode #{path}: #{error.message}"
+  2
 end
 
 def fixture_files(dir)
@@ -222,6 +266,89 @@ def collect_log(ruby, fixture, log_path)
   Open3.capture3(ruby, '--disable-gems', '--yjit', '--yjit-call-threshold=2',
                  "--yjit-log=#{log_path}", fixture)
   File.write(log_path, '') unless File.exist?(log_path)
+  append_side_exits(log_path, side_exit_lines(collect_exit_dump(ruby, fixture)))
+end
+
+def collect_exit_dump(ruby, fixture)
+  Dir.mktmpdir('tartan-yjit-exits') do |dir|
+    target = link_fixture(dir, fixture)
+    Open3.capture3(ruby, '--disable-gems', '--yjit', '--yjit-call-threshold=2',
+                   '--yjit-trace-exits', '--yjit-stats=quiet', target, chdir: dir)
+    dump_path = File.join(dir, 'yjit_exit_locations.dump')
+    File.exist?(dump_path) ? decode_exit_dump(dump_path) : []
+  end
+end
+
+def link_fixture(dir, fixture)
+  return fixture if fixture.start_with?('/')
+
+  target = File.join(dir, fixture)
+  FileUtils.mkdir_p(File.dirname(target))
+  File.symlink(File.expand_path(fixture), target)
+  fixture
+end
+
+# The dump comes from our own Ruby run in a temporary directory, not from
+# untrusted input; Marshal is the only reader for the format.
+def decode_exit_dump(path)
+  decode_exit_locations(Marshal.send(:load, File.binread(path)))
+end
+
+def decode_exit_locations(dump)
+  frames = dump[:frames] || {}
+  raw = dump[:raw] || []
+  samples = []
+  index = 0
+  while index < raw.length
+    stack_length = raw[index].to_i
+    count = raw[index + stack_length + 1].to_i
+    frame_ids = raw[(index + 1), stack_length] || []
+    sample = sample_from_frames(frames, frame_ids, count)
+    samples << sample if sample
+    index += stack_length + 2
+  end
+  merge_samples(samples)
+end
+
+def sample_from_frames(frames, frame_ids, count)
+  real_id = frame_ids.length > 1 ? frame_ids[-2] : nil
+  frame = real_id && frames[real_id]
+  return unless frame && frame[:file] && frame[:file] != 'nonexistent.def'
+
+  { name: frame[:name].to_s, file: normalize_frame_file(frame[:file].to_s),
+    line: frame_line(frame), count: count }
+end
+
+def normalize_frame_file(file)
+  prefix = "#{Dir.pwd}#{File::SEPARATOR}"
+  file.start_with?(prefix) ? file.delete_prefix(prefix) : file
+end
+
+def frame_line(frame)
+  lines = frame[:lines] || {}
+  line = lines.keys.map(&:to_i).max
+  return line if line&.positive?
+
+  frame[:line].to_i
+end
+
+def merge_samples(samples)
+  merged = {}
+  samples.each do |sample|
+    key = [sample[:name], sample[:file], sample[:line]]
+    merged[key] = (merged[key] || 0) + sample[:count]
+  end
+  merged.map { |(name, file, line), count| { name: name, file: file, line: line, count: count } }
+end
+
+def side_exit_lines(samples)
+  samples.map { |sample| "side_exit #{sample[:name]}@#{sample[:file]}:#{sample[:line]} count: #{sample[:count]}" }
+end
+
+def append_side_exits(log_path, lines)
+  return if lines.empty?
+
+  File.open(log_path, 'a') { |file| file.puts(lines) }
 end
 
 def audit_log(bin, log_path)
