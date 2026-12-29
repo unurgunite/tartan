@@ -24,16 +24,21 @@ The Lean model in `Tartan.YJIT` keeps YJIT's vocabulary rather than translating 
 - `lowTy` maps each YJIT type into `Tartan.LowTy`, and `RefinesType y t` means `Refines (lowTy y) t` using the existing
   refinement relation from ADR 0004.
 - `guard expected current` returns either the narrowed type or a side exit.
-- `State` carries a monotone block version and an optional installed `Entry`; `Step` covers a compatible guard, an
-  incompatible guard side exit, invalidation and a fresh install.
+- `State` carries a monotone block-version epoch and a list of installed `Entry` versions, one per compiled type
+  context (`Entry.ctx`, the encoded `Block::ctx` in `yjit/src/core.rs`); `Step` covers a compatible guard narrowing
+  the version of one context, an incompatible guard side exit, invalidation (clears the list and advances the epoch)
+  and a fresh install for a new context (fits in the four-version limit `limit_block_versions` applies to non-inline
+  contexts).
 
 ## What is proved
 
 `guard_preserves` proves that a compatible guard never loses the source contract: if the previous YJIT type refined
 `t`, the narrowed type still refines `t`. `step_preserves` lifts that to the block lifecycle: a guard keeps the
-invariant, a side exit leaves the block assumption untouched, invalidation clears the assumption and advances the
-version, and a recompiled block installs a new assumption only when it refines its contract. `invalidate_version`
-records that invalidation strictly advances the block version.
+invariant for every installed context version, a side exit leaves the version list untouched, invalidation clears it
+and advances the epoch, and a recompiled block installs a new context version only when it refines its contract and
+fits the per-block version limit. The invariant also states that two versions of one block never share a context, so
+lookup by context is unambiguous. `invalidate_version` records that invalidation strictly advances the block
+version.
 
 `lean/Tartan/Tests/YjitFixtures.lean` names one theorem `fixture_<stem>` per program in `corpus/jit/`, covering the
 Fixnum guards (`nil_after_warm_arithmetic`, `fixnum_overflow_guard`), family and exact heap guards
@@ -80,12 +85,14 @@ invalidate grow@corpus/jit/bignum_ivar_in_loop.rb:8 (index: 0)
 side_exit grow@corpus/jit/bignum_ivar_in_loop.rb:8 (index: 0) count: 3
 ```
 
-`tartan yjit-audit LOG [--format text|json]` keys every event by `name@file:line (index)`, installs a version on the
-first compile, advances the version on an `invalidate`, and reports a `block_version` candidate when one block compiles
-more often than its modelled invalidations allow (more than one version without an invalidation). A `side_exit` sample
-becomes a `side_exit` candidate because the model has no guard at that point to consume the sample. Any other
-non-empty line is counted in `unparsed`. Exit codes are `0` with no candidates, `1` with a candidate and `2` for a
-parse or option error.
+`tartan yjit-audit LOG [--format text|json]` keys every event by `name@file:line (index)`. The log does not record
+the type context, so each compile of a block id without a modelled invalidation installs one context version in order
+(matching YJIT's `find_block_version`, which compiles a new version for a context it has not seen); an `invalidate`
+clears the installed versions and advances the epoch, and a block compiled past the four-version limit
+(`--yjit-max-versions`) becomes a `block_version` candidate. Compiles with `chain_depth > 0` are exempt from the limit
+because `limit_block_versions` returns the context unchanged for them. A `side_exit` sample becomes a `side_exit`
+candidate because the model has no guard at that point to consume the sample. Any other non-empty line is counted in
+`unparsed`. Exit codes are `0` with no candidates, `1` with a candidate and `2` for a parse or option error.
 
 `scripts/yjit_fixtures.rb` collects one compile log per `corpus/jit` fixture, calls `./bin/tartan yjit-audit --format json`
 on it, and adds `functions`, `blocks`, `candidates` and `unparsed` to the text and JSON report:
@@ -97,12 +104,12 @@ ruby scripts/yjit_fixtures.rb --ruby "$(command -v ruby)" --bin ./bin/tartan --c
 
 The audit step is skipped with a note when the binary is absent, so the job that does not build Crystal still runs the
 YARV/YJIT fingerprint comparison. On Ruby 4.0.10 the run reports 17 fixtures, 65 functions, 167 blocks, 48 candidates
-and 0 unparsed lines. 47 candidates are `block_version`, spread over 15 fixtures; `constant_ic_redefinition` and
-`super_redefinition_after_warm` are clean. YJIT legitimately compiles several block versions for one block id when the
-type context changes (`find_block_version` matches the encoded context), while `Tartan.YJIT.State` keeps a single active
-`Entry` per block. The candidates therefore mark that model gap rather than a YJIT bug, and each one carries a repro
-such as `ruby --disable-gems --yjit --yjit-call-threshold=2
---yjit-log=/tmp/yjit.log corpus/jit/bignum_ivar_in_loop.rb`. The remaining candidate is a real side-exit sample.
+and 0 unparsed lines: no `block_version` candidates, and one `side_exit` candidate from `fixnum_overflow_guard`, the
+only fixture whose decoded exit dump carries samples. Every block in the 17 logs compiled at most four times without
+a modelled invalidation, which is the per-block version limit YJIT applies before reusing one generic context, so the
+context-version model accounts for the repeats that previously came out as 47 `block_version` candidates. A block
+compiled past the limit without an `invalidate` line is still reported with a repro such as `ruby --disable-gems --yjit
+--yjit-call-threshold=2 --yjit-log=/tmp/yjit.log corpus/jit/bignum_ivar_in_loop.rb`.
 
 ### Decoding `yjit_exit_locations.dump`
 
@@ -136,7 +143,9 @@ output) exposes aggregate counters — `invalidation_count` plus `invalidate_met
 `invalidate_constant_state_bump`, `invalidate_constant_ic_fill`, `invalidate_no_singleton_class`,
 `invalidate_ep_escape`, `invalidate_everything` — with no block or iseq identity. The fixture runner reports those
 counts in its `inv` column and JSON (`invalidations`, `method_lookup`, `constant`, `constant_ic`), but per-block
-`invalidate` lines in a log remain synthetic and are covered by the specs.
+`invalidate` lines in a log remain synthetic and are covered by the specs. The compile log also has no context id, so
+the audit infers one fresh context per compile in order; the engine's own `max_versions` fallback does not print
+anything, so a compile past the limit is the signal that the modelled epoch missed an invalidation.
 
 ## What remains a runtime hypothesis
 
@@ -147,8 +156,9 @@ Proving the Lean step does not prove YJIT correct. The following stay outside th
 - side-exit reconstruction: the fixture runner decodes the `--yjit-trace-exits` dump into frame-level `side_exit`
   samples, but not into which guard or type assumption failed;
 - object shape transitions, inline caches and polymorphic call sites;
-- context-specialized block versions: YJIT keeps several versions per block id keyed by type context while the Lean
-  `State` keeps one active `Entry`, which is why 47 `block_version` candidates come out of the 17 fixtures;
+- the actual type context of a logged block version: the Lean `State` models the list of context-keyed versions and
+  the four-version limit, but `--yjit-log` prints no context id, so `yjit-audit` installs one inferred context per
+  compile in order and the real context `find_block_version` matched is not checked;
 - which events invalidate a block version and whether every affected block is reached; `--yjit-log` records neither
   invalidation nor side exits, and `runtime_stats` gives only aggregate invalidation counts without block identity, so
   per-block invalidation lines stay synthetic while side-exit samples come from the decoded dump;

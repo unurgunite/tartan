@@ -559,8 +559,9 @@ tartan yjit-audit --format json /tmp/yjit.log
 ```
 
 Reads a YJIT `--yjit-log` compile log (plus synthetic `invalidate` and `side_exit` lines), replays block installs and
-invalidations against `Tartan.YJIT`, and reports a second version of a block without a modelled invalidation or a
-side-exit sample without a modelled guard as a candidate. Exit `0` means no candidates, `1` means a candidate was
+invalidations against `Tartan.YJIT`, and reports a block compiled past the four-version per-block limit (YJIT's
+`--yjit-max-versions`) without a modelled invalidation, or a side-exit sample without a modelled guard, as a
+candidate. Exit `0` means no candidates, `1` means a candidate was
 found, and `2` is a parse or option error. See [YJIT abstract types](#yjit-abstract-types).
 
 ### cache
@@ -1233,9 +1234,12 @@ narrows a value without losing the source contract it refines, invalidation drop
 version, and a fresh block installs a new assumption that again refines its contract. The examples in
 `lean/Tartan/Tests.lean` follow the shapes of the `corpus/jit` fixtures; the runtime differential harness remains
 `scripts/jit_diff_pilot.rb`, and a mismatch from it is a candidate with a repro rather than a Lean proof about YJIT.
-`tartan yjit-audit LOG` parses `ruby --yjit-log` compile events and replays them against the same model: a second
-compile of a block with no modelled invalidation, or a side-exit sample with no modelled guard, becomes a candidate
-with a repro (exit `0` clean, `1` candidates, `2` parse or option error). To run the real `corpus/jit` fixtures under
+`Tartan.YJIT.State` keeps one version per compiled type context, up to the four-version per-block limit
+`limit_block_versions` applies before reusing one generic context.
+`tartan yjit-audit LOG` parses `ruby --yjit-log` compile events and replays them against the same model: the log
+carries no type context, so each compile of a block id installs one context version and a compile past the
+four-version limit with no modelled invalidation — like a side-exit sample with no modelled guard — becomes a
+candidate with a repro (exit `0` clean, `1` candidates, `2` parse or option error). To run the real `corpus/jit` fixtures under
 YARV and YJIT and audit their logs with the built binary, use `ruby scripts/yjit_fixtures.rb --ruby
 "$(command -v ruby)" --bin ./bin/tartan --corpus-dir corpus/jit --fail-on-diff` (add `--fail-on-candidate` to fail on
 audit candidates); each fingerprint difference or audit candidate is reported with a repro. The model does not cover

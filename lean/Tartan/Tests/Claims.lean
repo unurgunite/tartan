@@ -88,7 +88,7 @@ def stepPreservesClaim : Prop :=
 /-- Invalidating a YJIT block version moves the version forward. -/
 def invalidateVersionClaim : Prop :=
   ∀ (s : Tartan.YJIT.State),
-    ({ version := s.version + 1, active := none } : Tartan.YJIT.State).version > s.version
+    ({ version := s.version + 1, versions := [] } : Tartan.YJIT.State).version > s.version
 
 /-- A declaration type is accepted by its computed kernel subtype. -/
 def meaningSoundClaim : Prop :=

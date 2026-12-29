@@ -24,16 +24,35 @@ describe Tartan::Frontends::YJIT do
     report.candidates.should be_empty
   end
 
-  it "reports a second version of a block without an invalidation" do
+  it "installs a context version for a second compile of the same block" do
     report = Tartan::Frontends::YJIT.audit_log(yjit_log([
       "1798471801.809599: grow@sample.rb:8 (index: 0)",
       "1798471801.810028: grow@sample.rb:8 (index: 0)",
+      "1798471801.810100: grow@sample.rb:8 (index: 0, chain_depth: 1)",
     ]))
+    report.candidates.should be_empty
+    block = report.blocks.first
+    block.compiles.should eq(3)
+    block.versions.should eq(3)
+    block.chained?.should be_true
+  end
+
+  it "reports a block compiled past the per-block version limit without invalidation" do
+    lines = Array.new(6) { |i| "1798471801.81000#{i}: grow@sample.rb:8 (index: 0)" }
+    report = Tartan::Frontends::YJIT.audit_log(yjit_log(lines))
     report.candidates.size.should eq(1)
     candidate = report.candidates.first
     candidate.kind.should eq("block_version")
-    candidate.message.should contain("compiled 2 times with 0 modelled invalidations")
+    candidate.message.should contain("compiled 6 times without a modelled invalidation")
+    candidate.message.should contain("4-version block limit")
     candidate.repro.should contain("--yjit-log=")
+  end
+
+  it "does not apply the version limit to chain-dependent compiles" do
+    lines = Array.new(6) { |i| "1798471801.81000#{i}: grow@sample.rb:8 (index: 0, chain_depth: #{i + 1})" }
+    report = Tartan::Frontends::YJIT.audit_log(yjit_log(lines))
+    report.candidates.should be_empty
+    report.blocks.first.chained?.should be_true
   end
 
   it "accepts a recompile after a modelled invalidation" do
@@ -45,6 +64,7 @@ describe Tartan::Frontends::YJIT do
     report.invalidations.should eq(1)
     report.candidates.should be_empty
     report.blocks.first.version.should eq(1)
+    report.blocks.first.versions.should eq(1)
   end
 
   it "keeps side-exit samples in a separate list with counters" do
@@ -74,17 +94,15 @@ describe Tartan::Frontends::YJIT do
 
   it "reports candidates as JSON with exit 1" do
     File.tempfile("tartan-yjit", ".log") do |file|
-      file.print yjit_log([
-        "1798471801.809599: grow@sample.rb:8 (index: 0)",
-        "1798471801.810028: grow@sample.rb:8 (index: 0)",
-      ])
+      file.print yjit_log(Array.new(5) { |i| "1798471801.81000#{i}: grow@sample.rb:8 (index: 0)" })
       file.flush
       code, output, error = yjit_audit_cli(["--format", "json", file.path])
       code.should eq(1)
       error.should be_empty
       json = JSON.parse(output)
       json["version"].as_i.should eq(1)
-      json["blocks"].as_a.first["compiles"].as_i.should eq(2)
+      json["blocks"].as_a.first["compiles"].as_i.should eq(5)
+      json["blocks"].as_a.first["versions"].as_i.should eq(5)
       json["candidates"].as_a.first["kind"].as_s.should eq("block_version")
     end
   end
