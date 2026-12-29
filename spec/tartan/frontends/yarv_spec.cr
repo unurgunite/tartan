@@ -87,9 +87,10 @@ describe Tartan::Frontends::YARV do
     pending!("ruby is not on PATH") unless yarv_ruby_available?
     report = Tartan::Frontends::YARV.audit_file(yarv_fixture("args_simple.rb"), yarv_declarations)
     report.candidates.map(&.message).none?(&.includes?("Counter")).should be_true
-    assumption = report.cutoffs.find! { |event| event.message.includes?("ARGS_SIMPLE operator assumption") }
-    assumption.message.should contain("Wallet")
+    assumption = report.cutoffs.find! { |event| event.reason == Tartan::IR::CutoffReason::MissingContract }
+    assumption.symbol.should eq("Wallet#add")
     assumption.reason.to_token.should eq("cutoff.missing_contract")
+    assumption.message.should contain("Wallet")
   end
 
   it "translates if/else branches into valid IR" do
