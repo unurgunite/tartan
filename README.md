@@ -608,7 +608,8 @@ Numbers outside this repository are snapshots, not live measurements. The docscr
 methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
 declaration document, ratio 0.2683; recorded 2026-12-15) came from
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
-are marked with their date and are not checked by `--check`.
+are marked with their date and are not checked by `--check`. [STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe
+and arfi with the commands and raw counts.
 
 ## Benchmarking the wall clock
 
