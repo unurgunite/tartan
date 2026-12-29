@@ -145,7 +145,8 @@ describe Tartan::Frontends::Ruby::Frontend do
        "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
        "return_type": "String | nil"}
       JSON
-    branch = translate_declared(source, entries).methods.first.body.as(Tartan::IR::Branch)
+    method = translate_declared(source, entries).methods.find! { |entry| entry.name == "check" }
+    branch = method.body.as(Tartan::IR::Branch)
     branch.then_branch.static_type.should eq(string_type)
     branch.else_branch.static_type.should eq(Tartan::IR::Type::NilTy.new)
   end
@@ -217,6 +218,78 @@ describe Tartan::Frontends::Ruby::Frontend do
     union = Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::NilTy.new]).normalize
     branch.then_branch.static_type.should eq(union)
     branch.else_branch.static_type.should eq(union)
+  end
+
+  it "flips the narrowed side under !" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if !value
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String | nil"}
+      JSON
+    branch = translate_declared(source, entries).methods.first.body.as(Tartan::IR::Branch)
+    branch.then_branch.static_type.should eq(Tartan::IR::Type::NilTy.new)
+    branch.else_branch.static_type.should eq(string_type)
+  end
+
+  it "narrows the receiver of a Bool predicate call" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if value.empty?
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String | nil"},
+      {"owner": "String", "method": "empty?", "class_method": false,
+       "params": [], "return_type": "Bool"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    branch = method.body.as(Tartan::IR::Branch)
+    branch.then_branch.static_type.should eq(string_type)
+    branch.else_branch.static_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "narrows a local through a when nil arm" do
+    source = <<-RUBY
+      class Calc
+        def pick(value)
+          case value
+          when nil
+            value
+          else
+            value
+          end
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "pick", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "String | nil"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    branch = method.body
+    branch.should be_a(Tartan::IR::Branch)
+    branch = branch.as(Tartan::IR::Branch)
+    branch.then_branch.static_type.should eq(Tartan::IR::Type::NilTy.new)
   end
 
   it "keeps only the truthy side of the old value through ||=" do
