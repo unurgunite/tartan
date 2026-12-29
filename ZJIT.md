@@ -151,8 +151,16 @@ The audit now also checks:
 
 With these rules the audit covers about 98% of the typed instructions in the three pilot dumps and still reports
 0 candidates on all of them; `corpus/jit` (17 fixtures) stays at 0 candidates. The remaining frequent instructions
-are `CCallWithFrame`/`CCall*` (whose return type is an explicit operand, not a fixed transfer rule) and
-`PatchPoint`/`EntryPoint`/`IncrCounter`/`Jump`/`IfTrue`/`IfFalse`, which have no result type.
+are `CCall`/`CCallWithFrame`/`CCallVariadic` and `PatchPoint`/`EntryPoint`/`IncrCounter`/`Jump`/`IfTrue`/`IfFalse`,
+which have no result type to check.
+
+`CCall*` results are deliberately outside the model. ZJIT takes their type from the CRuby annotations in
+`zjit/src/cruby_methods.rs`, and the two lowering paths disagree: a call reduced from `SendWithoutBlock` carries the
+annotation (`String#to_s` is annotated `StringExact`), while a call reduced from `Send` hardcodes `BasicObject` in
+`reduce_send_to_ccall`. Checking a dump's `CCall*` type against a table copied from those annotations would only
+compare ZJIT with itself, and it already produced five false candidates in the ERB suite dump where annotated
+`String#to_s` calls are printed as `BasicObject`. The transfer-rule check therefore leaves them out and reports only
+instructions whose type ZJIT derives from its own rules.
 
 Recommendation: keep `zjit-audit` as a local triage tool with the `corpus/jit` CI dump check, and do not add a
 full test-suite capture gate yet. The capture is noisy (test output on the same stream), the widened model still
