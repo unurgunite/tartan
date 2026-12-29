@@ -19,6 +19,12 @@
      "return_type": "String"},
     {"owner": "Money", "method": "add", "class_method": false,
      "params": [{"name": "amount", "type": "Money", "kind": "required"}],
-     "return_type": "Money"}
+     "return_type": "Money"},
+    {"owner": "Money", "method": "+", "class_method": false,
+     "params": [{"name": "other", "type": "Integer", "kind": "required"}],
+     "return_type": "Money"},
+    {"owner": "Counter", "method": "add", "class_method": false,
+     "params": [{"name": "amount", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"}
   ]
 }

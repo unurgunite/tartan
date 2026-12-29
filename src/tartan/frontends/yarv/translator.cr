@@ -75,6 +75,7 @@ module Tartan
         getter cutoffs = [] of IR::CutoffEvent
         getter candidates = [] of Candidate
         getter instructions : Int32 = 0
+        getter declarations : Contracts::Declarations::Set?
 
         @parents : Hash(Int32, Int32)
 
@@ -731,9 +732,10 @@ module Tartan
           receiver_type = receiver.expr.static_type.normalize
           argument_type = args.first?.try(&.expr.static_type.normalize)
           if receiver_type.is_a?(IR::Type::Nominal)
+            return unless overrides_operator?(receiver_type, calldata.mid)
             @outer.add_candidate(
               @iseq, "args_simple",
-              "ARGS_SIMPLE assumes built-in #{calldata.mid} on a number, but the receiver is #{receiver_type.to_lean} (a subclass or an overridden #{calldata.mid})",
+              "ARGS_SIMPLE assumes built-in #{calldata.mid} on a number, but #{receiver_type.to_lean} declares its own #{calldata.mid}",
               insn.line,
             )
           elsif receiver_type.is_a?(IR::Type::IntTy) && argument_type.is_a?(IR::Type::FloatTy)
@@ -743,6 +745,14 @@ module Tartan
               insn.line,
             )
           end
+        end
+
+        # A user class only breaks the ARGS_SIMPLE built-in operator assumption
+        # when the declarations show that the class defines the operator itself.
+        private def overrides_operator?(receiver_type : IR::Type::Nominal, mid : String) : Bool
+          declarations = @outer.declarations
+          return false unless declarations
+          !declarations.lookup(receiver_type.name, mid, false).nil?
         end
 
         private def fallback_type(mid : String, receiver : Val, args : Array(Val)) : IR::Type
