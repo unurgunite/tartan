@@ -14,7 +14,7 @@ describe "scripts/extract_zjit_hir.rb" do
     code, output, error = extract_zjit_run(["--self-test"])
     code.should eq(0)
     error.should be_empty
-    output.should contain("zjit_extract self-test: interleaved HIR separated, foreign lines counted and output written")
+    output.should contain("zjit_extract self-test: interleaved HIR separated, framing checked and foreign lines counted")
   end
 
   it "extracts HIR from stdin and counts foreign lines" do
@@ -23,6 +23,18 @@ describe "scripts/extract_zjit_hir.rb" do
     code.should eq(0)
     output.should eq("Optimized HIR:\nfn f@x.rb:1\nbb0:\n  Return v0\n")
     error.should contain("1 functions, 2 foreign lines")
+  end
+
+  it "drops indented test output and rejects malformed framing" do
+    raw = "Optimized HIR:\nfn f@x.rb:1\nbb0():\n  Return v0\n     12:     assert_equal(1, 2)\n"
+    code, output, error = extract_zjit_run(["-"], raw)
+    code.should eq(0)
+    output.should eq("Optimized HIR:\nfn f@x.rb:1\nbb0():\n  Return v0\n")
+    error.should contain("1 functions, 1 foreign lines")
+
+    code, _, error = extract_zjit_run(["-"], "Optimized HIR:\nfn f@x.rb:1\n  Return v0\n")
+    code.should eq(2)
+    error.should contain("instruction outside a block")
   end
 
   it "rejects a capture without HIR functions" do

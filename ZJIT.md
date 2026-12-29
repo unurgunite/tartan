@@ -110,7 +110,10 @@ cd "$CRUBY" && ruby --zjit --zjit-call-threshold=1 --zjit-dump-hir -Itool/lib -I
 
 Because `--zjit-dump-hir` writes to stdout, the test runner output is interleaved with `Optimized HIR:` blocks.
 `scripts/extract_zjit_hir.rb` strips the runner output, keeps the HIR blocks and reports the function and foreign
-line counts (foreign lines in the three captures were 27, 68 and 16):
+line counts (2667, 930 and 894 foreign lines on the three captures, including test-runner source snippets such as
+`     133:     assert_equal(...)` that a shape-only filter used to keep inside a block). Kept lines must satisfy the
+instruction grammar and the `fn`/`bb` framing, so a stray indented line or a dump format change is reported as
+`zjit_extract: <malformed line>` with exit 2 instead of being passed to the audit:
 
 ```bash
 ruby scripts/extract_zjit_hir.rb /tmp/erb_zjit.raw --out /tmp/target_erb.hir

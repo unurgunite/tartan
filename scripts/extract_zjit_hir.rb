@@ -3,7 +3,9 @@
 
 # Extracts ZJIT HIR blocks from a stream interleaved with test-runner output.
 # `ruby --zjit --zjit-dump-hir` writes HIR to stdout, so suite output lands in
-# the same stream. The accepted HIR lines are exactly the ones zjit-audit parses.
+# the same stream. Kept lines must keep the dump's `fn` / `bb` framing and
+# instruction grammar, so a stray indented test line or a format change is
+# reported instead of being passed to zjit-audit silently.
 
 require 'English'
 require 'rbconfig'
@@ -15,11 +17,19 @@ USAGE = <<~TEXT
 
   Reads a raw --zjit-dump-hir capture (or stdin), keeps only HIR function
   blocks, writes the cleaned dump to stdout or --out, and prints the function
-  count plus the number of foreign lines to stderr. Exits 1 when the input has
-  no HIR functions.
+  count plus the number of foreign lines to stderr. Exits 2 on malformed
+  framing (an instruction outside a block, a block outside a function) or when
+  the input has no HIR functions.
 TEXT
 
-HIR_LINE = /^(?:fn\s|bb\d|  |\})/
+MARKER = 'Optimized HIR:'
+FUNCTION_HEADER = /^fn /
+BLOCK_HEADER = /^bb\d+[:(]/
+BLOCK_CLOSE = /^\}$/
+INSTRUCTION_LINE = /^  (?:v\d+(?::\S+)? = )?[A-Z][A-Za-z0-9_]*\b/
+
+# Raised when kept lines do not form complete function/block framing.
+class MalformedHir < StandardError; end
 
 def main(argv)
   if argv.include?('-h') || argv.include?('--help')
@@ -67,12 +77,14 @@ def self_check
   raw = <<~TEXT
     ...Finished in 0.01sOptimized HIR:
     fn <main>@sample.rb:1
-    bb0:
+    bb0():
       v0:Fixnum = Const Value(1)
+      Return v0
+    bb1():
       Return v0
     Optimized HIR:
     fn foo@sample.rb:4
-    bb0:
+    bb0():
       v1:StringExact = Const Value("x")
       Return v1
     ...
@@ -80,8 +92,16 @@ def self_check
   TEXT
   cleaned, foreign, functions = extract(raw)
   raise "expected 2 functions, got #{functions}" unless functions == 2
-  raise "foreign count should be 2, got #{foreign}" unless foreign == 2
+  raise "foreign count should be 3, got #{foreign}" unless foreign == 3
   raise 'cleaned dump should start with Optimized HIR:' unless cleaned.start_with?('Optimized HIR:')
+
+  broken = "Optimized HIR:\nfn f@x.rb:1\n  Return v0\n"
+  begin
+    extract(broken)
+    raise 'instruction without a block was accepted'
+  rescue MalformedHir
+    nil
+  end
 
   Dir.mktmpdir do |dir|
     raw_path = File.join(dir, 'raw.txt')
@@ -91,35 +111,62 @@ def self_check
     raise 'CLI exit nonzero' unless $CHILD_STATUS.success?
     raise 'CLI output mismatch' unless File.read(out_path) == cleaned
   end
-  puts 'zjit_extract self-test: interleaved HIR separated, foreign lines counted and output written'
+  puts 'zjit_extract self-test: interleaved HIR separated, framing checked and foreign lines counted'
   0
 end
 
-# Splits the raw stream into HIR and non-HIR lines. A line such as
-# "Finished in ...Optimized HIR:" starts a block after the marker, so the
-# marker itself is cut and the remainder is considered as HIR.
+# Splits the raw stream into HIR and non-HIR lines and checks the framing: every
+# instruction must sit inside a `bb` block and every `fn` must have at least one
+# block, so a format change or a stray indented test line is reported instead of
+# silently kept. Blocks end at the next `bb`, `fn` or marker; a `}` also closes.
 def extract(text)
   kept = []
   foreign = 0
-  current = nil
+  in_function = false
+  block_seen = false
+  in_block = false
   text.each_line do |raw|
     line = raw.chomp
-    if (index = line.index('Optimized HIR:'))
-      line = line[(index + 'Optimized HIR:'.size)..]
-      kept << 'Optimized HIR:'
-      current = line
+    index = line.index(MARKER)
+    if index
+      raise MalformedHir, 'function without a block' if in_function && !block_seen
+
+      foreign += 1 unless line[0...index].strip.empty?
+      kept << MARKER
+      in_function = false
+      in_block = false
+      line = line[(index + MARKER.size)..]
       next if line.empty?
-    elsif line.empty? && current
-      line = current
     end
-    current = nil
-    if HIR_LINE.match?(line)
+    if FUNCTION_HEADER.match?(line)
+      raise MalformedHir, 'function without a block' if in_function && !block_seen
+
+      in_function = true
+      block_seen = false
+      in_block = false
+      kept << line
+    elsif BLOCK_HEADER.match?(line)
+      raise MalformedHir, "block outside a function: #{line}" unless in_function
+
+      in_block = true
+      block_seen = true
+      kept << line
+    elsif BLOCK_CLOSE.match?(line)
+      raise MalformedHir, "closing brace outside a block: #{line}" unless in_block
+
+      in_block = false
+      kept << line
+    elsif INSTRUCTION_LINE.match?(line)
+      raise MalformedHir, "instruction outside a block: #{line}" unless in_block
+
       kept << line
     else
       foreign += 1
     end
   end
-  [kept.join("\n") + (kept.empty? ? '' : "\n"), foreign, kept.count { |line| line.start_with?('Optimized HIR:') }]
+  raise MalformedHir, 'function without a block' if in_function && !block_seen
+
+  [kept.join("\n") + (kept.empty? ? '' : "\n"), foreign, kept.count { |line| line.start_with?(MARKER) }]
 end
 
 exit main(ARGV) if $PROGRAM_NAME == __FILE__
