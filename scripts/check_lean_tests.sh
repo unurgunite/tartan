@@ -36,10 +36,13 @@ check_imports() {
 }
 
 check_theorems() {
-  local base="$1" audited="$1/scripts/audited_theorems.txt" name
+  local base="$1" audited="$1/scripts/audited_theorems.txt" name escaped
   while IFS= read -r name; do
     case "$name" in ''|'#'*) continue ;; esac
-    if ! grep -REq "^[[:space:]]*theorem[[:space:]]+$name([[:space:]]|$)" "$base/lean" --include='*.lean'; then
+    # Escape the name so a theorem called `aref?_some_of_lt` is matched literally
+    # instead of `?` acting as an ERE quantifier.
+    escaped="$(printf '%s' "$name" | sed 's/[][\\.^$*+?(){}|]/\\&/g')"
+    if ! grep -REq "^[[:space:]]*theorem[[:space:]]+$escaped([[:space:]]|$)" "$base/lean" --include='*.lean'; then
       echo "check_lean_tests.sh: audited theorem $name is missing from lean/" >&2
       return 1
     fi
@@ -58,6 +61,13 @@ if [ "$self_test" -eq 1 ]; then
   printf 'import Tartan.Tests.One\n' > "$tmp/lean/Tartan/Tests.lean"
   printf 'kept\n' > "$tmp/scripts/audited_theorems.txt"
   check_structure "$tmp"
+
+  # A theorem name with a `?` is matched literally, not as an ERE quantifier.
+  printf 'theorem kept : True := trivial\ntheorem aref?_kept : True := trivial\n' > "$tmp/lean/Tartan/Tests/One.lean"
+  printf 'kept\naref?_kept\n' > "$tmp/scripts/audited_theorems.txt"
+  check_structure "$tmp"
+  printf 'theorem kept : True := trivial\n' > "$tmp/lean/Tartan/Tests/One.lean"
+  printf 'kept\n' > "$tmp/scripts/audited_theorems.txt"
 
   printf 'theorem other : True := trivial\n' > "$tmp/lean/Tartan/Tests/Two.lean"
   if check_structure "$tmp" >/dev/null 2>&1; then

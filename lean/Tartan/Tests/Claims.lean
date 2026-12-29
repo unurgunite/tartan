@@ -129,6 +129,31 @@ def heapRefinesNominalClaim : Prop :=
   ∀ (o : Tartan.CRuby.HeapObject),
     Tartan.Refines (Tartan.CRuby.VALUE.heap o).toLowTy (Tartan.Ty.nominal o.klass [])
 
+/-- The subtraction clamp keeps a length inside the remaining capacity. -/
+def clampBoundClaim : Prop :=
+  ∀ (orig pos len : Int64), Tartan.CRuby.Length.clamp orig pos len ≤ orig - pos
+
+/-- The subtraction clamp of a non-negative range never returns a negative length. -/
+def clampNonnegClaim : Prop :=
+  ∀ (orig pos len : Int64), 0 ≤ pos → pos ≤ orig → 0 ≤ len →
+    0 ≤ Tartan.CRuby.Length.clamp orig pos len
+
+/-- The pre-fix additive check lets a wrapped sum through. -/
+def clampLegacyUnsafeClaim : Prop :=
+  ∃ orig pos len : Int64,
+    Tartan.CRuby.Length.clampLegacy orig pos len > orig - pos
+
+/-- An in-range index has an element. -/
+def arefSomeOfLtClaim : Prop :=
+  ∀ (b : Tartan.CRuby.Buffer), Tartan.CRuby.BufferInvariant b →
+    ∀ {i : Nat}, i < b.length → (Tartan.CRuby.Bounds.aref? b i).isSome
+
+/-- A returned element always came from an in-range index. -/
+def arefSomeLengthClaim : Prop :=
+  ∀ (b : Tartan.CRuby.Buffer), Tartan.CRuby.BufferInvariant b →
+    ∀ {i : Nat} {v : Tartan.CRuby.VALUE},
+      Tartan.CRuby.Bounds.aref? b i = some v → i < b.length
+
 /-! ## The claims hold, by the theorems themselves -/
 
 theorem evalMPreservesTypeClaim_holds : evalMPreservesTypeClaim :=
@@ -191,6 +216,21 @@ theorem liveSubsetPreservesInvariantClaim_holds : liveSubsetPreservesInvariantCl
 theorem heapRefinesNominalClaim_holds : heapRefinesNominalClaim :=
   Tartan.CRuby.heap_refines_nominal
 
+theorem clampBoundClaim_holds : clampBoundClaim :=
+  Tartan.CRuby.Length.clamp_bound
+
+theorem clampNonnegClaim_holds : clampNonnegClaim :=
+  Tartan.CRuby.Length.clamp_nonneg
+
+theorem clampLegacyUnsafeClaim_holds : clampLegacyUnsafeClaim :=
+  Tartan.CRuby.Length.clampLegacy_unsafe
+
+theorem arefSomeOfLtClaim_holds : arefSomeOfLtClaim :=
+  Tartan.CRuby.Bounds.aref?_some_of_lt
+
+theorem arefSomeLengthClaim_holds : arefSomeLengthClaim :=
+  Tartan.CRuby.Bounds.aref?_some_length
+
 /-- Collect the axiom closure of each audited theorem and reject anything outside
 the three standard Lean axioms.  `sorryAx` and custom axioms fail here. -/
 elab "#audit_axioms" names:ident* : command => do
@@ -224,5 +264,10 @@ elab "#audit_axioms" names:ident* : command => do
   Tartan.CRuby.Heap.freeze_preserves_invariant
   Tartan.CRuby.Heap.liveSubset_preserves_invariant
   Tartan.CRuby.heap_refines_nominal
+  Tartan.CRuby.Length.clamp_bound
+  Tartan.CRuby.Length.clamp_nonneg
+  Tartan.CRuby.Length.clampLegacy_unsafe
+  Tartan.CRuby.Bounds.aref?_some_of_lt
+  Tartan.CRuby.Bounds.aref?_some_length
 
 end Tartan.Tests.Claims
