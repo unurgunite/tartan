@@ -193,6 +193,27 @@ def intAddOverflowWitnessClaim : Prop :=
     (Tartan.CRuby.VALUE.fixnum Tartan.CRuby.Primitives.fixnumMax)
     (Tartan.CRuby.VALUE.fixnum 1) = Tartan.CRuby.Primitives.Outcome.bignum
 
+/-- Acquiring the lock keeps the lock invariant. -/
+def mutexAcquirePreservesInvariantClaim : Prop :=
+  ∀ {pid : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.acquire pid m = some m' → Tartan.Concurrency.Invariant m'
+
+/-- A held lock rejects a second acquire. -/
+def mutexAcquireRejectsSecondOwnerClaim : Prop :=
+  ∀ {p q : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.acquire p m = some m' → Tartan.Concurrency.acquire q m' = none
+
+/-- A synchronize block keeps the lock invariant. -/
+def mutexSynchronizePreservesInvariantClaim : Prop :=
+  ∀ {pid n : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.synchronize pid n m = some m' → Tartan.Concurrency.Invariant m'
+
+/-- A synchronize block increments the counter once and releases the lock. -/
+def mutexSynchronizeIncrementsClaim : Prop :=
+  ∀ {pid n : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.synchronize pid n m = some m' →
+      m'.counter = m.counter + n ∧ m'.lock = Tartan.Concurrency.Lock.free ∧ m'.owner = none
+
 /-! ## The claims hold, by the theorems themselves -/
 
 theorem evalMPreservesTypeClaim_holds : evalMPreservesTypeClaim :=
@@ -282,6 +303,22 @@ theorem stringSizeContractClaim_holds : stringSizeContractClaim :=
 theorem intAddOverflowWitnessClaim_holds : intAddOverflowWitnessClaim :=
   Tartan.CRuby.Primitives.int_add_overflow_witness
 
+theorem mutexAcquirePreservesInvariantClaim_holds :
+    mutexAcquirePreservesInvariantClaim :=
+  @Tartan.Concurrency.acquire_preserves_invariant
+
+theorem mutexAcquireRejectsSecondOwnerClaim_holds :
+    mutexAcquireRejectsSecondOwnerClaim :=
+  @Tartan.Concurrency.acquire_rejects_second_owner
+
+theorem mutexSynchronizePreservesInvariantClaim_holds :
+    mutexSynchronizePreservesInvariantClaim :=
+  @Tartan.Concurrency.synchronize_preserves_invariant
+
+theorem mutexSynchronizeIncrementsClaim_holds :
+    mutexSynchronizeIncrementsClaim :=
+  @Tartan.Concurrency.synchronize_increments
+
 /-- Collect the axiom closure of each audited theorem and reject anything outside
 the three standard Lean axioms.  `sorryAx` and custom axioms fail here. -/
 elab "#audit_axioms" names:ident* : command => do
@@ -324,5 +361,10 @@ elab "#audit_axioms" names:ident* : command => do
   Tartan.CRuby.Primitives.int_lt_contract
   Tartan.CRuby.Primitives.string_size_contract
   Tartan.CRuby.Primitives.int_add_overflow_witness
+
+  Tartan.Concurrency.acquire_preserves_invariant
+  Tartan.Concurrency.acquire_rejects_second_owner
+  Tartan.Concurrency.synchronize_preserves_invariant
+  Tartan.Concurrency.synchronize_increments
 
 end Tartan.Tests.Claims

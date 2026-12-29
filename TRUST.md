@@ -44,6 +44,9 @@ agreement with it is tested by examples rather than proved.
 - Parameter types at the public boundary are assumed. In-file calls and literal or constructor shapes are inferred, but
   an external caller is not checked.
 - Calls without a contract or a declaration become hypotheses rather than proved facts.
+- Concurrency is not modelled. Threads, fibers, ractors, mutexes and queues are outside the IR, so a verdict says nothing
+  about interleavings or data races. `lean/Tartan/Mutex.lean` is a standalone prototype of `Mutex#synchronize` with a
+  lock invariant; it is not connected to the IR or to any method body, and no CLI command checks it.
 - Declarations and contracts are validated for shape, size and consistency, not for whether they describe the program
   correctly. A wrong declaration can make a proof meaningless while still being accepted.
 - A certificate bundle is a content-addressed record for reproducibility. It is not a signature and does not establish

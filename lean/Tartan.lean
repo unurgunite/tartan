@@ -13,3 +13,4 @@ import Tartan.Decl
 import Tartan.ZJIT
 import Tartan.YJIT
 import Tartan.TruthyNarrow
+import Tartan.Mutex
