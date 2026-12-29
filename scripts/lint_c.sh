@@ -10,4 +10,5 @@ clang_bin="${TARTAN_CLANG:-clang}"
   "$fixtures/safe.c" \
   "$fixtures/unsafe.c" \
   "$fixtures/cruby_subset.c" \
-  "$fixtures/inline_accessors.c"
+  "$fixtures/inline_accessors.c" \
+  "$fixtures/goto_guard.c"

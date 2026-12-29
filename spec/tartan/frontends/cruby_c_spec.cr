@@ -112,7 +112,7 @@ describe Tartan::Frontends::CrubyC do
     result.cutoffs.size.should eq(2)
     result.methods.first.return_type.normalize.to_lean.should eq("Tartan.Ty.top")
   end
-  it "parses a real CRuby subset and records unsupported statements as cutoffs" do
+  it "parses a real CRuby subset and walks goto labels in source order" do
     report = cruby_audit("cruby_subset.c")
     functions = report.files.first.functions.map(&.name)
     functions.should contain("rb_ary_length")
@@ -121,8 +121,14 @@ describe Tartan::Frontends::CrubyC do
     functions.should contain("rb_num2long")
     functions.should contain("vm_check_if_namespace")
     report.findings.map(&.function).should contain("rb_ary_length")
-    report.files.first.cutoffs.map(&.symbol).should contain("rb_num2long")
-    report.files.first.cutoffs.first.message.should contain("GotoStmt")
+    report.files.first.cutoffs.should be_empty
+  end
+
+  it "walks goto labels in source order without inventing guards" do
+    report = cruby_audit("goto_guard.c")
+    report.findings.map(&.function).should eq(["after_goto", "backward_goto"])
+    report.findings.first.message.should contain("RSTRING_LEN on v")
+    report.files.first.cutoffs.should be_empty
   end
   it "tracks guards through negated conditions, early returns and loops" do
     report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("control_flow.c"), [File.dirname(cruby_fixture("control_flow.c"))])

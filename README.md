@@ -1262,8 +1262,8 @@ records the type it checks, and an access is cleared only by a guard of the matc
 `RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
-exercised on real CRuby shapes; unsupported statements such as `goto` and switches become per-function cutoffs instead
-of crashing the audit. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
+exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as
+per-function cutoffs. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
 `--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
 function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
