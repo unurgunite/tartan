@@ -25,6 +25,9 @@
      "return_type": "Money"},
     {"owner": "Counter", "method": "add", "class_method": false,
      "params": [{"name": "amount", "type": "Integer", "kind": "required"}],
-     "return_type": "Integer"}
+     "return_type": "Integer"},
+    {"owner": "Wallet", "method": "add", "class_method": false,
+     "params": [{"name": "amount", "type": "Wallet", "kind": "required"}],
+     "return_type": "Wallet"}
   ]
 }

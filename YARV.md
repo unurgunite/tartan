@@ -95,10 +95,12 @@ Call sites reuse `Tartan::Callers.analyze_call_sites`: argument types are the st
 (literals, declared parameter types, call results), and each site is proven, refuted with a witness, or a cutoff
 when no declaration matches. Calldata that contradicts the declaration's arity is reported as refuted with a
 witness instead of a cutoff. When `ARGS_SIMPLE` is set on an arithmetic or comparison call, an Integer receiver
-with a Float argument is reported as an `args_simple` candidate. A user-class receiver is reported only when the
-declarations document gives that class its own method for the operator (`Money#+`); a class that does not override
-the operator is not flagged, because it may inherit the built-in one. Candidates carry the source line and a
-`ruby --disable-gems --dump=insns` repro.
+with a Float argument is reported as an `args_simple` candidate. A user-class receiver is reported when the
+declarations document gives that class its own method for the operator (`Money#+`). When the declarations have no
+entry for that operator at all, the assumption stays unverified and is recorded as a `cutoff.missing_contract`
+event for the method (`ARGS_SIMPLE operator assumption on <class>#<op> has no declaration`), so an override that
+the declarations do not mention is visible in the report instead of being dropped. Candidates carry the source line
+and a `ruby --disable-gems --dump=insns` repro.
 
 Exit codes: 0 no refuted call and no candidate, 1 a refuted call or a candidate, 2 a parse, option, file or tool
 error. Text output prints one line per call site, candidate and method cutoff, then the summary
@@ -121,8 +123,9 @@ error. Text output prints one line per call site, candidate and method cutoff, t
 - The dump is produced by the local Ruby; the pinned instruction table in `scripts/yarv_insns.json` still comes from
   CRuby 4.0.3, so a newer Ruby can emit opcodes unknown to that table.
 - The YARV frontend has no Lean semantics of its own; it reuses the IR and the call-site comparison, and an
-  `args_simple` candidate is a triage hint, not a proof of miscompilation. A user-class receiver is flagged only
-  when the declarations define the operator on that class; a subclass that inherits the built-in operator is not.
+  `args_simple` candidate is a triage hint, not a proof of miscompilation. A user-class receiver is flagged when
+  the declarations define the operator on that class; when they do not, the assumption is recorded as a
+  `cutoff.missing_contract` method cutoff, since the dump cannot show whether the class inherits or overrides it.
 - `leave` is assumed to return the value on top of the frame, so its entry depth is 1 on every path.
 - Only `jump`, `branchif`, `branchunless` and `branchnil` are treated as control flow; other transfers such as
   `throw` or `opt_case_dispatch` are walked as straight-line instructions.
