@@ -5,6 +5,7 @@
 /lib/
 /docs/*
 !/docs/adr/
+!/docs/talk/
 *.dwarf
 .cache/
 
