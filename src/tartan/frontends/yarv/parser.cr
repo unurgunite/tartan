@@ -104,7 +104,7 @@ module Tartan
 
         def parse(text : String, origin : String = "<dump>") : Document
           root = JSON.parse(text)
-          path = root["path"]?.try(&.as_s) || origin
+          path = normalize_path(root["path"]?.try(&.as_s) || origin)
           list = root["iseqs"]?.try(&.as_a)
           raise ParseError.new("#{origin}: missing iseqs array") unless list
           iseqs = list.map { |item| parse_iseq(item, origin, path) }
@@ -124,7 +124,7 @@ module Tartan
             int_field(item, "id", origin),
             item["name"].as_s,
             item["type"].as_s,
-            item["path"]?.try(&.as_s) || path,
+            normalize_path(item["path"]?.try(&.as_s) || path),
             start_line,
             locals,
             item["params"]? || JSON::Any.new({} of String => JSON::Any),
@@ -196,4 +196,13 @@ module Tartan
       end
     end
   end
+end
+
+# Makes report paths stable across checkouts: an absolute path under the
+# current directory becomes relative, anything else is left untouched.
+def self.normalize_path(path : String) : String
+  return path unless Path[path].absolute?
+  cwd = Dir.current
+  prefix = File.join(cwd, "")
+  path.starts_with?(prefix) ? path[prefix.size..] : path
 end

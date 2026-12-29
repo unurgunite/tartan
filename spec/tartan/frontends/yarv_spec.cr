@@ -32,6 +32,30 @@ describe Tartan::Frontends::YARV do
     calldata.args_simple?.should be_true
   end
 
+  it "normalizes absolute source paths under the working directory" do
+    source = yarv_fixture("wrong_argc.json")
+    text = File.read(source).gsub("spec/fixtures/yarv/wrong_argc.rb", File.expand_path("spec/fixtures/yarv/wrong_argc.rb"))
+    document = Tartan::Frontends::YARV::Parser.parse(text, source)
+    document.path.should eq("spec/fixtures/yarv/wrong_argc.rb")
+    document.iseqs.each { |iseq| iseq.path.should eq("spec/fixtures/yarv/wrong_argc.rb") }
+  end
+
+  it "audits a saved dump without a ruby binary" do
+    previous = ENV["RUBY"]?
+    ENV["RUBY"] = "/nonexistent/ruby"
+    code, output, error = yarv_cli(["--dump", yarv_fixture("wrong_argc.json"), "--declarations", yarv_fixture("declarations.json"), "--format", "json"])
+    code.should eq(1)
+    error.should be_empty
+    payload = JSON.parse(output)
+    payload["files"].as_a.map(&.as_s).should eq(["spec/fixtures/yarv/wrong_argc.rb"])
+  ensure
+    if previous
+      ENV["RUBY"] = previous
+    else
+      ENV.delete("RUBY")
+    end
+  end
+
   it "rejects a malformed dump" do
     expect_raises(Tartan::Frontends::YARV::ParseError, /missing iseqs/) do
       Tartan::Frontends::YARV::Parser.parse("{}", "broken.json")

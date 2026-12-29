@@ -1131,10 +1131,10 @@ with a note when `./bin/tartan` is absent.
 `ruby scripts/yarv_dump.rb --cross-check FILE.rb` writes the flattened YARV dump and compares every iseq's opcode
 list with `ruby --dump=insns`; `./bin/tartan yarv-audit --declarations decls.json corpus/ruby` translates the
 straight-line subset into IR and checks each call site, reporting refuted arguments with a witness and `ARGS_SIMPLE`
-assumptions as candidates. A wrong calldata arity is refuted rather than cut off, while loops (including nested ones) are translated
-to `IR::Loop` with a fixed-point local type, and `break`, rescue/ensure tables, blocks and splat calls stay
-per-method cutoffs. [YARV.md](YARV.md) has the modelled subset, the limits and the exit
-codes.
+assumptions as candidates. A wrong calldata arity is refuted rather than cut off, while loops (including nested ones)
+are translated to `IR::Loop` with a fixed-point local type, and `break`, rescue/ensure tables, blocks and splat calls
+stay per-method cutoffs. A saved dump (`--dump`) needs no Ruby binary; source auditing uses the local Ruby and stores
+paths relative to the working directory. [YARV.md](YARV.md) has the modelled subset, the limits and the exit codes.
 
 `ruby scripts/check_external_targets.rb --fetch --check` runs the pinned CRuby, RBS corpus and docscribe-tartan
 (gem 0.3.3, installed with `gem install` on demand) measurements together against `scripts/external_targets.json`, reporting methods, proven, agreement, unsupported and
