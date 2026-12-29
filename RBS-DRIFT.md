@@ -27,12 +27,25 @@ done
 ```
 
 The runtime drivers live in `spec/fixtures/rbs_drift/`: one script per gem that
-requires the gem and runs a short sample of its public API. They must load the
-gem from the cached tree (with `-I$cache/lib`), because
-the installed gem can be a different version: prism 1.6.0 was not installed and
-a plain `require "prism"` loads Ruby's bundled 2.3.0, while rbs 4.3.0 needs a
-Ruby whose native `rbs_extension.bundle` has the matching arity (Ruby 4.0.3 in
-this environment; Ruby 4.0.10 in the repo has rbs 4.1.3 installed).
+requires the gem, runs a short sample of its public API and also calls the
+entry points whose signatures are known to disagree with the implementation, so
+every documented discrepancy is exercised rather than only whatever the sample
+happens to load. They must load the gem from the cached tree (with
+`-I$cache/lib`), because the installed gem can be a different version and the
+Ruby must match the gem's native extension: prism 1.6.0 parses under Ruby 3.4.13
+(`Prism::CallNode#initialize` has a different arity on 4.0.x, where a plain
+`require "prism"` loads the bundled 2.3.0), and rbs 4.3.0 needs a Ruby whose
+native `rbs_extension.bundle` has the matching arity (Ruby 4.0.3 here; Ruby
+4.0.10 has rbs 4.1.3 installed). bigdecimal, prime and multi_xml run on the
+default Ruby.
+
+| Driver | Ruby | Calls the entry points |
+|---|---|---|
+| `bigdecimal.rb` | default | `BigMath.PI`, `BigDecimal#sqrt` |
+| `prime.rb` | default | `Prime.prime?`, `Prime.prime_division`, `Integer#prime?`, `Integer#prime_division` |
+| `multi_xml.rb` | default | `MultiXML.parse` (plain and `nil="true"`), `MultiXML::Helpers.empty_value?` with an empty hash, a non-empty hash and a nil-flagged hash |
+| `prism.rb` | 3.4.13 | `Prism.parse` (arithmetic and call), `Prism.parse_file` |
+| `rbs.rb` | 4.0.3 | `RBS::Parser.parse_signature`, `Gem::Requirement.new`/`.create` with a string and with an array |
 
 ## Measurements
 
@@ -40,9 +53,9 @@ this environment; Ruby 4.0.10 in the repo has rbs 4.1.3 installed).
 |---|---:|---:|---|---:|---:|
 | bigdecimal 4.1.2 | 62 | 745 | 16 / 729 / 0 | 2 | 0 |
 | prime 0.1.4 | 15 | 703 | 1 / 702 / 0 | 7 | 0 |
-| multi_xml 0.9.1 | 67 | 553 | 16 / 537 / 0 | 15 | 2 |
-| prism 1.6.0 | 1444 | 80,608 | 198 / 80,410 / 0 | 4 | 3 |
-| rbs 4.3.0 | 1582 | 12,442 | 74 / 12,368 / 0 | 37 | 23 |
+| multi_xml 0.9.1 | 67 | 553 | 16 / 537 / 0 | 16 | 4 |
+| prism 1.6.0 | 1444 | 80,608 | 198 / 80,410 / 0 | 15 | 57 |
+| rbs 4.3.0 | 1582 | 12,442 | 74 / 12,368 / 0 | 38 | 46 |
 
 Converter diagnostics (overloads, block/proc types, intersections, empty RBS
 types) are 64 for bigdecimal, 4 for prime, 4 for multi_xml, 478 for prism and
@@ -93,17 +106,35 @@ All five gems have zero static refutations.
 
 ### Remaining runtime violations
 
-- multi_xml: `MultiXML::Helpers#empty_value?` is declared `bool` in RBS but
-  returns `nil` when `hash["nil"] != "true"` and the type is falsy (2 calls).
-- prism: `Prism::IntegerNode#initialize` and `Prism::ArgumentsNode#initialize`
-  are declared with `Prism::Location`, while the C extension receives an
-  integer location argument (3 calls).
-- rbs: `Gem::Requirement#initialize` and `Gem::Requirement.create` declare
-  `*String | Gem::Version` while the implementation flattens its arguments and
-  accepts arrays of those values, so 23 calls pass an `Array` to a rest
-  parameter. The RBS signature is narrower than the implementation, not a
-  converter gap: `check_gem_rbs.rb` unwraps the rest array and reports that an
-  element is an `Array`, which is exactly what the implementation receives.
+The broader drivers make each documented disagreement deterministic, and they
+also show that two of them cover more entry points than the earlier API sample
+happened to reach.
+
+- multi_xml (4 calls): `MultiXML::Helpers#empty_value?` is declared `bool` in
+  RBS but returns `nil` when `hash["nil"] != "true"` and the type is falsy. The
+  driver calls the singleton directly on an empty hash, a non-empty hash and a
+  nil-flagged hash, and `MultiXML.parse` on a `nil="true"` document reaches the
+  same method once more.
+- prism (57 calls, 15 symbols): every node constructor is declared with
+  `Prism::Location` (or `nil | Prism::Location` for optional locations), while
+  the C extension receives an integer location argument. The driver reaches
+  `IntegerNode`, `ArgumentsNode`, `CallNode`, `StatementsNode`, `ProgramNode`,
+  `SourceFileNode`, `ConstantReadNode` and `StringNode#initialize`; the
+  `#initialize` arity and the location layout are both C-extension details, so
+  a per-node card would only restate the same signature gap.
+- rbs (46 calls): `Gem::Requirement#initialize` and `Gem::Requirement.create`
+  declare `*String | Gem::Version`, while the implementation flattens its
+  arguments and accepts arrays of those values, so calls that pass an `Array`
+  to a rest parameter are reported. The RBS signature is narrower than the
+  implementation, not a converter gap: `check_gem_rbs.rb` unwraps the rest
+  array and reports that an element is an `Array`, which is exactly what the
+  implementation receives. The driver calls both entry points with a string and
+  with an array, and `require "rbs"` reaches them through RubyGems as well.
 
 These are signature/implementation disagreements in the pinned gem signatures,
-not converter gaps, and they stay in the table as reported drift.
+not converter gaps, and they stay in the table as reported drift. The rbs and
+prism counts rise with the broader drivers because more entry points are
+exercised; the static side stays at zero refutations. Each class is recorded
+here rather than filed against the gems: a pinned gem cannot be fixed from this
+repository, and the harness reports the disagreement without claiming a
+frontend bug.
