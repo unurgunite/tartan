@@ -741,7 +741,11 @@ The supported subset is deliberately small:
 - `if` and `unless`, with `is_a?` or `nil?` conditions that narrow the tested local in both branches; a local used
   as the condition itself drops `nil` in the truthy branch and keeps only the falsy members in the other, `!x` flips
   the sides, a zero-argument predicate call typed `Bool` narrows its receiver, and any other condition is a plain
-  branch.
+  branch. `!x` is a call on `x` named `!`, so the same flip applies to `!x` as a condition and as a value (`Bool`).
+- `x.as(T)` and `x.as?(T)`, lowered onto the `is_a?` branch: the passing side has the narrowed type, `as?` yields
+  `nil` on the failing side, and `as` keeps the operand at its non-passing type on the failing side because it
+  raises there instead of returning.
+- `self` inside a method, which reads as the enclosing class (`SelfNode`).
 - `case`/`when` and `&&`/`||`, lowered to branches. `when` compares with `===`, which the IR does not model, so the
   subject stands in as the test and the result type is the union of every arm; on a local subject a `when nil` arm
   keeps only `nil` and any other arm drops the falsy members.
