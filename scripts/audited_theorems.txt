@@ -18,3 +18,8 @@ liveSubset_preserves_invariant
 heap_refines_nominal
 check_none_iff
 check_some_not_meaning
+clamp_bound
+clamp_nonneg
+clampLegacy_unsafe
+aref?_some_of_lt
+aref?_some_length

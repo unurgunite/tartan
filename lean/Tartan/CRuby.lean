@@ -13,6 +13,10 @@
   `VALUE`, or the C representation of ivars and buffers. Those stay runtime
   hypotheses; in particular `HeapInvariant` is an assumption about a heap
   snapshot, not a theorem about CRuby's GC.
+
+  `rb_len_t` is modelled as a wrapping 64-bit signed integer, so the length
+  arithmetic of a clamp is the modelled arithmetic, and a buffer carries the
+  invariant that an index is readable exactly below its length.
 -/
 import Tartan.Types
 import Tartan.LowTypes
@@ -267,6 +271,92 @@ theorem reshape_klass (v : VALUE) (shapeId : Nat) :
   | _ => rfl
 
 end VALUE
+
+/-! ### Machine lengths
+
+`rb_len_t` is a signed 64-bit integer on the supported platforms, so a sum of
+two lengths can wrap. The clamps below are the shapes array code uses after a
+slice position was fixed up: the pre-fix check adds `pos` and `len` before
+comparing, the fixed check subtracts the already-bounded `pos` from `orig`.
+-/
+
+namespace Length
+
+/-- `RB_LEN_MAX` on a platform where `rb_len_t` is a signed 64-bit integer. -/
+def rbLenMax : Int64 := Int64.maxValue
+
+/-- Clamp `len` to the remaining length `orig - pos`, without adding. -/
+def clamp (orig pos len : Int64) : Int64 :=
+  if len > orig - pos then orig - pos else len
+
+/-- The pre-fix clamp: the check adds `pos` and `len` before comparing. -/
+def clampLegacy (orig pos len : Int64) : Int64 :=
+  if orig < pos + len then orig - pos else len
+
+theorem clamp_bound (orig pos len : Int64) : clamp orig pos len ≤ orig - pos := by
+  unfold clamp
+  split
+  · exact Int64.le_refl _
+  · rename_i hlt
+    rw [Int64.le_iff_toInt_le]
+    have hlt' : ¬ Int64.toInt (orig - pos) < Int64.toInt len := by
+      simpa [Int64.lt_iff_toInt_lt] using hlt
+    omega
+
+theorem clamp_nonneg (orig pos len : Int64) (hpos : 0 ≤ pos) (hle : pos ≤ orig)
+    (hlen : 0 ≤ len) : 0 ≤ clamp orig pos len := by
+  unfold clamp
+  split
+  · rw [Int64.le_iff_toInt_le, Int64.toInt_zero, Int64.toInt_sub_of_le orig pos hpos hle]
+    have hle' : Int64.toInt pos ≤ Int64.toInt orig := Int64.le_iff_toInt_le.mp hle
+    have hpos' : 0 ≤ Int64.toInt pos := by simpa using Int64.le_iff_toInt_le.mp hpos
+    omega
+  · exact hlen
+
+/-- The pre-fix check lets a wrapped sum through: with `orig_len = 1` and
+`pos = 1`, `pos + len` wraps negative and the clamp is skipped. -/
+theorem clampLegacy_wraps : clampLegacy 1 1 rbLenMax = rbLenMax := by decide
+
+theorem clampLegacy_unsafe : ∃ orig pos len : Int64, clampLegacy orig pos len > orig - pos :=
+  ⟨1, 1, rbLenMax, by decide⟩
+
+end Length
+
+/-- A modelled element buffer: the logical length and the lookup that answers an
+in-range index. -/
+structure Buffer where
+  /-- The logical length, the modelled result of `RARRAY_LEN`. -/
+  length : Nat
+  /-- Element lookup, the modelled `RARRAY_AREF` as an option. -/
+  get? : Nat → Option VALUE
+
+/-- The invariant of a live buffer: an index is readable exactly when it lies
+below the logical length. -/
+structure BufferInvariant (b : Buffer) : Prop where
+  get?_some_iff : ∀ i : Nat, (b.get? i).isSome ↔ i < b.length
+
+namespace Bounds
+
+/-- Reading an element at an index, the modelled `RARRAY_AREF`. -/
+def aref? (b : Buffer) (i : Nat) : Option VALUE := b.get? i
+
+theorem aref?_some_of_lt (b : Buffer) (hinv : BufferInvariant b) {i : Nat}
+    (h : i < b.length) : (aref? b i).isSome := (hinv.get?_some_iff i).mpr h
+
+theorem aref?_none_of_ge (b : Buffer) (hinv : BufferInvariant b) {i : Nat}
+    (h : ¬ i < b.length) : aref? b i = none := by
+  cases hget : b.get? i with
+  | none => simp [aref?, hget]
+  | some v => exact absurd ((hinv.get?_some_iff i).mp (by simp [hget])) h
+
+theorem aref?_some_length (b : Buffer) (hinv : BufferInvariant b) {i : Nat}
+    {v : VALUE} (h : aref? b i = some v) : i < b.length := by
+  have hsome : (b.get? i).isSome := by
+    simp [aref?] at h
+    simp [h]
+  exact (hinv.get?_some_iff i).mp hsome
+
+end Bounds
 
 /-- A snapshot of live heap objects and the shape table that justifies their
 `(shapeId, class)` pairs. -/
