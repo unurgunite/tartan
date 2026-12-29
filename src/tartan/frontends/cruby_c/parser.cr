@@ -207,7 +207,14 @@ module Tartan
             each_case_statement(object, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
           else
             visit_with_post_guard(node, function, path, calls, checks, accesses, findings, cutoffs, guards)
+            guards.delete(variable) if variable && terminates_case?(object)
           end
+        end
+
+        # An arm that leaves through break or return does not hand its type
+        # guard to the statements the AST still lists after it.
+        private def terminates_case?(object : Hash(String, JSON::Any)) : Bool
+          object["kind"]?.try(&.as_s?).in?({"BreakStmt", "ReturnStmt"})
         end
 
         private def each_case_statement(
