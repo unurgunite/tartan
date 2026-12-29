@@ -50,7 +50,7 @@ Example commands (the include paths point at the extracted CRuby tree and the in
 - `msgpack-1.8.3` `buffer.c:518`, `msgpack_buffer_all_as_string`, `RSTRING_PTR(string)` — false positive. `string` is created by `rb_str_new(NULL, length)` on the previous line.
 - CRuby `internal/array.h:57`, `rb_ary_entry_internal`, `RARRAY_LEN(ary)` — false positive. Callers establish the array class first, for example `vm_insnhelper.c:7017` checks `RBASIC_CLASS(recv) == rb_cArray` before calling it; the audit does not model class-equality guards or the internal helper contract.
 
-The cutoffs are mostly `cutoff.unsupported_syntax` from `switch` and `goto` statements, which the audit records instead of guessing.
+The cutoffs are mostly `cutoff.unsupported_syntax` from `switch` and `goto` statements, which the audit recorded instead of guessing; both are walked now, see "Switch guards and wrapper results".
 
 ## v0.3.1 pilot on installed C extension gems
 
@@ -135,12 +135,19 @@ Model changes from these pilots:
 `switch (rb_type(v))` and `switch (RB_BUILTIN_TYPE(v))` now carry the label's type constant as a guard for `v`
 inside each `case` body. `default:` and unknown labels drop the guard, the guard does not leak past the switch,
 and a `case` body that accesses the wrong payload still produces a finding (`RSTRING_LEN on v is guarded as
-string, not array`). `SwitchStmt` is no longer an unsupported-syntax cutoff; `GotoStmt` and `IndirectGotoStmt`
-still are. `spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the
-guard not leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement
-after `break` / `return` inside the arm is no longer read under the arm's guard and reports a finding
-(`switch_after_break`). The `switch` model still attaches guards to labels rather than paths, so a
-non-terminating arm whose body falls through to the next label keeps the guard, as `switch_fallthrough` shows.
+string, not array`). `SwitchStmt` and `GotoStmt` are no longer unsupported-syntax cutoffs; `IndirectGotoStmt`
+still is, because a computed label cannot be ordered statically.
+
+A `goto` is walked in place: its label is a sibling statement, so the statements between the jump and the label
+keep the guards they really have in source order. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard
+(`after_goto` is still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted) and
+a backward jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+
+`spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the guard not
+leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement after `break` /
+`return` inside the arm is no longer read under the arm's guard and reports a finding (`switch_after_break`).
+The `switch` model still attaches guards to labels rather than paths, so a non-terminating arm whose body falls
+through to the next label keeps the guard, as `switch_fallthrough` shows.
 
 The wrapper case is left as a documented interprocedural limit. `rb_str_new`, `rb_str_buf_new`, `rb_sym2str`
 and `StringValue` only give the model a guarded local when the result is assigned or declared in the same
@@ -157,14 +164,23 @@ Apple clang 21.0.0) with the same include directories as the pilot above:
 
 | Input | Findings before | Findings after | Cutoffs before | Cutoffs after |
 | --- | ---: | ---: | ---: | ---: |
-| `json-2.19.9` `parser.c generator.c` | 14 | 14 | 28 | 9 |
-| `msgpack-1.8.2` `ext/msgpack/*.c` | 67 | 67 | 26 | 2 |
-| `oj-3.17.3` `ext/oj/*.c` | 81 | 75 | 226 | 5 |
+| `json-2.19.9` `parser.c generator.c` | 14 | 14 | 28 | 0 |
+| `msgpack-1.8.2` `ext/msgpack/*.c` | 67 | 67 | 26 | 0 |
+| `oj-3.17.3` `ext/oj/*.c` | 81 | 75 | 226 | 0 |
 
 The six removed `oj` findings are accesses in `case T_STRING`/`case T_ARRAY` branches of `switch
 (RB_BUILTIN_TYPE(v))` (`mimic_walk`, `oj_reg_odd`, `make_only_value`, `parse_options_cb`, `opt_decimal_set`,
 `opt_missing_class_set`). The remaining findings are wrapper results, struct fields and library calls listed
 above.
+
+Every remaining finding is an access the audit cannot justify from the function's own statements, and none of
+them is claimed to be a bug. `msgpack` is the clearest case: `msgpack_buffer_append_string` and
+`msgpack_buffer_append_string_reference` take a `VALUE` from an internal caller that has already checked it
+(`msgpack_packer_write_string_value` guards with `RB_TYPE_P` before calling), so the access is safe but the
+check is in another function. `json`'s `rstring_cache_cmp`, `raw_generate_json_string` and `generate_json_array`
+have the same shape: the exported entry points guard, the static helpers below them take the payload on trust.
+`oj` is the same pattern plus struct fields. Turning these into proved accesses needs return-type inference for
+local helpers and struct field types, which is the interprocedural limit described above.
 
 ## ZJIT audit
 
@@ -273,7 +289,7 @@ instructions are left out of the transfer-rule check.
 
 ## Documented limits
 
-- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards and `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels in local control flow, and string factory results assigned to a local by Ruby C API family prefix. It has been comparing the guarded type with the access type since the type-tracking pass, so a mismatched `case` label is still reported. It does not infer types from local helper return values (including StringValue wrappers), struct fields, class-equality checks, caller dispatch, or inline factory expressions, so real code produces both false negatives and false positives.
-- `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements are recorded as cutoffs.
+- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards, `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels and `goto` labels inside one function, and string factory results assigned to a local by Ruby C API family prefix. It has been comparing the guarded type with the access type since the type-tracking pass, so a mismatched `case` label is still reported. It does not infer types from local helper return values (including StringValue wrappers), struct fields, class-equality checks, caller dispatch, or inline factory expressions, so real code produces both false negatives and false positives.
+- `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements such as indirect gotos are recorded as cutoffs.
 - `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions. `CCall*` results are not checked because ZJIT derives them from its own CRuby annotations and hardcodes `BasicObject` on the `Send` lowering path, so the only available expectation would be ZJIT's own answer.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.

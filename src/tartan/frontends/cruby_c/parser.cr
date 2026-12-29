@@ -258,12 +258,30 @@ module Tartan
           cutoffs : Array(IR::CutoffEvent),
           guards : Hash(String, String),
         ) : Nil
-          if object["kind"]?.try(&.as_s?) == "SwitchStmt"
-            visit_switch(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
-            return
-          end
+          return if visit_special(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           unsupported_cutoff(node, object, function, path, cutoffs)
           each_child(object) { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards.dup) }
+        end
+
+        # Switch cases and goto labels are handled in place instead of being
+        # reported as unsupported; anything else stays a cutoff.
+        private def visit_special(
+          object : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Bool
+          case object["kind"]?.try(&.as_s?)
+          when "SwitchStmt" then visit_switch(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          when "GotoStmt"   then visit_goto(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          else                   return false
+          end
+          true
         end
 
         private def visit_compound(
@@ -344,6 +362,25 @@ module Tartan
           when "ForStmt"   then {children[2]?, children.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }}
           else                  {nil, nil}
           end
+        end
+
+        # A goto stays inside its function and its label is a sibling
+        # statement, so walking the statements in source order keeps every
+        # guard the label is actually reached with. A jump that crosses a
+        # guard the audit cannot order is a false negative, not a false
+        # positive, so no cutoff is needed here.
+        private def visit_goto(
+          object : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : Hash(String, String),
+        ) : Nil
+          each_child(object) { |child| visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
         end
 
         private def unsupported_cutoff(

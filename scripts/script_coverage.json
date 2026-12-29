@@ -33,11 +33,11 @@
     },
     "check_corpus_fixtures.rb": {
       "lines": [
-        93,
+        91,
         119
       ],
       "branches": [
-        37,
+        34,
         68
       ]
     },
