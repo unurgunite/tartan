@@ -61,6 +61,45 @@ module Tartan
           end
         end
 
+        # The module for a guarded element access: the obligation is that the
+        # index is below the buffer length, under the hypotheses the rejecting
+        # condition established (`0 ≤ index`, `length ≤ index` is excluded).
+        def emit_bounds(access : Frontends::CrubyC::BoundsAccess) : String
+          name = bounds_name(access)
+          String.build do |io|
+            io.puts preamble
+            io.puts "/-- `#{access.function}`: `RARRAY_AREF` index bound. -/"
+            io.puts "theorem #{name} (len #{access.index} : Int64)"
+            io.puts "    (hge : (0 : Int64) ≤ #{access.index}) (hlen : #{access.index} < len) :"
+            io.puts "    (Int64.toInt #{access.index}).toNat < (Int64.toInt len).toNat := by"
+            io.puts "  have hge' : 0 ≤ Int64.toInt #{access.index} := Int64.le_iff_toInt_le.mp hge"
+            io.puts "  have hlt' : Int64.toInt #{access.index} < Int64.toInt len := Int64.lt_iff_toInt_lt.mp hlen"
+            io.puts "  omega"
+            io.puts ""
+            io.puts "end Tartan.CRuby.Obligations"
+          end
+        end
+
+        # The module that refutes an unguarded access: the negation of the
+        # bound at one concrete index and length, checked by `decide`.
+        def emit_bounds_witness(access : Frontends::CrubyC::BoundsAccess, index : Int64, length : Int64) : String
+          name = bounds_name(access)
+          String.build do |io|
+            io.puts preamble
+            io.puts "/-- `#{access.function}`: counterexample to the `RARRAY_AREF` index bound. -/"
+            io.puts "theorem #{name}_witness :"
+            io.puts "    ¬ ((Int64.toInt #{literal(index)}).toNat < (Int64.toInt #{literal(length)}).toNat) := by"
+            io.puts "  decide"
+            io.puts ""
+            io.puts "end Tartan.CRuby.Obligations"
+          end
+        end
+
+        def bounds_name(access : Frontends::CrubyC::BoundsAccess) : String
+          cleaned = access.function.chars.map { |char| char.alphanumeric? || char.in?('_', '?', '!') ? char : '_' }.join
+          "bounds_#{cleaned}"
+        end
+
         # `orig_len`, `pos` and `len` as the clamp named them.
         private def binder(clamp : Frontends::CrubyC::Clamp) : String
           "#{clamp.orig} #{clamp.pos} #{clamp.len} : Int64"

@@ -185,3 +185,52 @@ describe Tartan::CLI do
     end
   end
 end
+
+describe Tartan::Frontends::CrubyC::BoundsScan do
+  it "recognises a guarded RARRAY_AREF and ties it to the length local" do
+    bounds = cruby_clamp_audit("bounds_guarded.c").functions.first.bounds
+
+    bounds.size.should eq(1)
+    access = bounds.first
+    access.array.should eq("ary")
+    access.index.should eq("i")
+    access.length.should eq("len")
+    access.guarded?.should be_true
+    access.span.start_line.should eq(13)
+  end
+
+  it "marks an RARRAY_AREF with no bounds check as unguarded" do
+    bounds = cruby_clamp_audit("bounds_unguarded.c").functions.first.bounds
+
+    bounds.size.should eq(1)
+    bounds.first.guarded?.should be_false
+  end
+end
+
+describe Tartan::Backends::Lean4::CrubyEmitter do
+  it "states the bounds obligation and its witness" do
+    access = cruby_clamp_audit("bounds_guarded.c").functions.first.bounds.first
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit_bounds(access)
+    source.should contain("theorem bounds_bounds_guarded (len i : Int64)")
+    source.should contain("(Int64.toInt i).toNat < (Int64.toInt len).toNat")
+    witness = Tartan::Backends::Lean4::CrubyEmitter.emit_bounds_witness(access, 0_i64, 0_i64)
+    witness.should contain("theorem bounds_bounds_guarded_witness :")
+    witness.should contain("decide")
+  end
+end
+
+describe Tartan::CLI do
+  it "proves a guarded element access and refutes an unguarded one" do
+    script = "#!/bin/sh\nfor a in \"$@\"; do f=\"$a\"; done\ncase \"$(cat \"$f\")\" in *witness*) exit 0 ;; esac\nexit 0\n"
+    with_c_verify_lake(script) do
+      code, output, _error = run_c_verify(["bounds_guarded.c", "bounds_unguarded.c"], "json")
+      results = JSON.parse(output)["results"].as_a
+      results.find! { |item| item["function"].as_s == "bounds_guarded" }["verdict"].as_s.should eq("proven")
+      unguarded = results.find! { |item| item["function"].as_s == "bounds_unguarded" }
+      unguarded["verdict"].as_s.should eq("refuted")
+      unguarded["witness"]["index"].as_i64.should eq(0)
+      unguarded["witness"]["len"].as_i64.should eq(0)
+      code.should eq(1)
+    end
+  end
+end

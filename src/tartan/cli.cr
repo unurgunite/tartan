@@ -385,12 +385,15 @@ module Tartan
     C_VERIFY_USAGE = <<-TEXT
       Usage: tartan c-verify [options] PATH...
 
-      Emit a Lean obligation for every length clamp recognised in CRuby C
-      sources and check it against the `Tartan.CRuby` model with
-      `lake env lean`. A clamp is `if (cond) { len = orig - pos; }` with no else
-      branch; the obligation is that the stored `len` is at most `orig - pos`.
-      A failed proof is called refuted only when Lean accepts the negated bound
-      at one concrete input.
+      Emit a Lean obligation for every length clamp and every RARRAY_AREF
+      element access recognised in CRuby C sources and check it against the
+      `Tartan.CRuby` model with `lake env lean`. A clamp is
+      `if (cond) { len = orig - pos; }` with no else branch; the obligation is
+      that the stored `len` is at most `orig - pos`. An element access guarded
+      by a rejecting check (`i < 0 || len <= i` then return or raise) has
+      `0 <= i < len` proved; an unguarded one is refuted with a witness index.
+      A failed proof is called refuted only when Lean accepts a concrete
+      counterexample.
 
       Options:
         --include DIR      Add an include directory for Clang (repeatable)
@@ -2629,9 +2632,12 @@ module Tartan
 
     private def self.c_verify_text(results : Array(Diagnostics::CrubyVerifier::Result), output : IO) : Nil
       results.each do |result|
-        line = "#{result.span}: #{result.function}: clamp bound #{result.verdict.to_token}"
+        label = result.shape == "bounds" ? "element bound" : "clamp bound"
+        line = "#{result.span}: #{result.function}: #{label} #{result.verdict.to_token}"
         if witness = result.witness
           line += " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
+        elsif bounds = result.bounds_witness
+          line += " (index=#{bounds[:index]}, len=#{bounds[:length]})"
         elsif reason = result.reason
           line += " (#{reason})"
         end
@@ -2659,6 +2665,14 @@ module Tartan
         json.field "verdict", result.verdict.to_token
         if witness = result.witness
           write_c_verify_witness(json, witness)
+        end
+        if bounds = result.bounds_witness
+          json.field "witness" do
+            json.object do
+              json.field "index", bounds[:index]
+              json.field "len", bounds[:length]
+            end
+          end
         end
         json.field "reason", result.reason if result.reason
       end

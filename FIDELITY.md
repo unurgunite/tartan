@@ -80,7 +80,10 @@ disagreement about one variable, not a theorem about the method's return type, a
 `tartan c-verify` proves obligations over the `Tartan.CRuby` model, not over the CRuby interpreter. The C frontend
 reads a single translation unit through Clang's JSON AST: macros are expanded only by Clang, calls are not inlined,
 and facts are dropped at function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop
-writes, with the last three reported as cutoffs. `scripts/check_cruby_model.rb` checks the model against real CRuby on
+writes, with the last three reported as cutoffs. Length clamps become `Int64` bound obligations over `Length.clamp`;
+`RARRAY_AREF(ary, i)` accesses guarded by a rejecting `i < 0 || len <= i` check on the local `len = RARRAY_LEN(ary)`
+become `0 ≤ i < len` obligations, and an unguarded access is refuted at the witness index 0 and length 0. The
+recogniser is syntactic: it does not model array resizing, aliasing or `RARRAY_PTR` offsets. `scripts/check_cruby_model.rb` checks the model against real CRuby on
 a finite grid: a C extension compiled against the running Ruby's headers observes `RB_TYPE_P`, `RARRAY_LEN` and
 `RSTRING_LEN` on real `VALUE`s, the same inputs are evaluated through `Tartan.CRuby` with `lake env lean`, and the two
 observation sets are compared. It runs in the CRuby corpus CI job on the pinned Ruby version and keeps its baseline in

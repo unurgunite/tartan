@@ -1379,7 +1379,11 @@ with no else branch, recognised in two shapes: the additive `orig < pos + len`, 
 arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
 reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
-obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
+obligation stays a cutoff.
+`tartan c-verify` also recognises `RARRAY_AREF(ary, i)` element accesses. When the function reads `len = RARRAY_LEN(ary)`
+and an enclosing check rejects `i < 0 || len <= i` with `return` or `raise`, the access is an obligation that Lean
+proves `0 ≤ i < len`; an access with no such guard is refuted at the witness `index = 0, len = 0`. The guarded fixture is
+`spec/fixtures/cruby_c/bounds_guarded.c` and the unguarded one `bounds_unguarded.c`. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
