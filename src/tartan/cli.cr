@@ -4,6 +4,7 @@ require "./premises"
 require "./premise_digest"
 require "./diagnostics"
 require "./coverage"
+require "./report"
 require "./corpus"
 require "./certificate"
 require "./backends/lean4/emitter"
@@ -32,6 +33,7 @@ module Tartan
         verify   Verify type obligations and print diagnostics
         ir       Translate a Crystal file into canonical IR JSON
         coverage Report how much of a Crystal file is covered
+        report   Write one audit report for a tree in markdown, json or sarif
         corpus   Prove the soundness corpus and compare with expectations
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
@@ -529,6 +531,12 @@ module Tartan
       end
     end
 
+    # Coverage and report are two shapes of the same run, so they share one
+    # dispatch arm instead of two branches that only differ in the printer.
+    private def self.reporting_command(command : String, args : Array(String), output : IO, error : IO, input : IO) : Int32
+      command == "coverage" ? coverage(args, output, error, input) : report_command(args, output, error, input)
+    end
+
     private def self.audit_command(command : String, args : Array(String), output : IO, error : IO) : Int32
       case command
       when "c-audit"    then c_audit(args, output, error)
@@ -548,7 +556,8 @@ module Tartan
       when "lean"     then lean(argv[1..], output, error, input)
       when "verify"   then verify(argv[1..], output, error, input)
       when "ir"       then ir(argv[1..], output, error, input)
-      when "coverage" then coverage(argv[1..], output, error, input)
+      when "coverage", "report"
+        reporting_command(argv.first, argv[1..], output, error, input)
       when "corpus", "cert", "premises", "premise-digests", "runtime"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
@@ -1461,6 +1470,145 @@ module Tartan
       error.puts "tartan coverage: #{message}"
       EXIT_ERROR
     end
+
+    private def self.report_command(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print REPORT_USAGE
+        return EXIT_OK
+      end
+      options = parse_report_args(args, error) || return EXIT_ERROR
+      return report_error(error, "missing input path") if options.inputs.empty?
+      return report_error(error, "unknown format #{options.format}") unless Report::FORMATS.includes?(options.format)
+      run_report(options, output, error, input_io)
+    rescue ex
+      report_error(error, frontend_failure(ex))
+    end
+
+    private def self.parse_report_args(args : Array(String), error : IO) : ReportOptions?
+      options = ReportOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if REPORT_VALUE_FLAGS.includes?(arg)
+          index += 1
+          value = args[index]?
+          return report_arg_error(error, "#{arg} requires a value") unless value
+          set_report_option(options, arg, value)
+        elsif arg.starts_with?('-')
+          return report_arg_error(error, "unknown option #{arg}")
+        else
+          options.inputs << arg
+        end
+        index += 1
+      end
+      options
+    end
+
+    private def self.report_arg_error(error : IO, message : String) : Nil
+      error.puts "tartan report: #{message}"
+      nil
+    end
+
+    private def self.set_report_option(options : ReportOptions, arg : String, value : String) : Nil
+      case arg
+      when "--format"       then options.format = value
+      when "--out"          then options.output_path = value
+      when "--declarations" then options.declarations = value
+      when "--runtime"      then options.runtime = value
+      end
+    end
+
+    private def self.run_report(options : ReportOptions, output : IO, error : IO, input_io : IO) : Int32
+      lake = Process.find_executable("lake")
+      return report_error(error, "lake not found on PATH") unless lake
+      files = expansion(options.inputs)
+      return report_error(error, "no .cr or .rb files found") if files.empty?
+      observed = report_observed(options.runtime, error)
+      return EXIT_ERROR if options.runtime && observed.nil?
+      document = report_document(files, lake, options, observed, input_io, error)
+      write_report(document, options, output)
+      document.exit_code
+    end
+
+    private def self.report_observed(path : String?, error : IO) : Set(String)?
+      return unless path
+      load_observed_symbols(path, error)
+    end
+
+    # One unreadable file becomes one file-level cutoff: dropping the verdicts of
+    # every other file is a much bigger loss than that.
+    private def self.report_document(
+      files : Array(String),
+      lake : String,
+      options : ReportOptions,
+      observed : Set(String)?,
+      input_io : IO,
+      error : IO,
+    ) : Report::Document
+      declarations = declarations(options.declarations, input_io)
+      outcomes = [] of Verify::Outcome
+      failures = [] of Tuple(String, String)
+      files.each do |file|
+        outcome = Verify.file(file, declarations, lake: lake, observed: observed)
+        report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, file, error)
+        report_warnings(outcome.warnings, error)
+        outcomes << outcome
+      rescue ex : Frontends::Syntax::ParseError | Frontends::Syntax::InternalError
+        failures << {file, frontend_failure(ex)}
+      end
+      Report.build(outcomes, failures: failures)
+    end
+
+    private def self.write_report(document : Report::Document, options : ReportOptions, output : IO) : Nil
+      text = case options.format
+             when "json"  then document.to_json
+             when "sarif" then document.to_sarif
+             else              document.to_markdown
+             end
+      if path = options.output_path
+        File.write(path, text)
+      else
+        output.print text
+      end
+    end
+
+    private def self.report_error(error : IO, message : String) : Int32
+      error.puts "tartan report: #{message}"
+      EXIT_ERROR
+    end
+
+    # Parsed options for the `report` command.
+    class ReportOptions
+      property inputs = [] of String
+      property format : String = "markdown"
+      property output_path : String?
+      property declarations : String?
+      property runtime : String?
+    end
+
+    REPORT_VALUE_FLAGS = {"--format", "--out", "--declarations", "--runtime"}
+
+    REPORT_USAGE = <<-TEXT
+      Usage: tartan report <path>... [options]
+
+      Verify every method under the given files or directories and write one
+      audit report: the summary counts, proven obligations, refuted obligations
+      with their witness, cutoffs with a reason and span, and which methods a
+      runtime report observed.
+
+      Options:
+        --format FORMAT      markdown, json or sarif (default: markdown)
+        --out PATH           Write the report to PATH instead of stdout
+        --declarations PATH  Read declared signatures from PATH, `-` for stdin
+        --runtime PATH       Mark methods observed from a `tartan runtime --format json` report
+        -h, --help           Show this help
+
+      Paths are written relative to the working directory and the document
+      carries no timestamp, so two runs over one tree are byte identical.
+
+      Exit codes: 0 every method proven or conditional, 1 a method was refuted,
+      2 an execution error or a method was cut off.
+      TEXT
 
     private def self.verify(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
       options = VerifyOptions.new
