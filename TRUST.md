@@ -64,7 +64,9 @@ agreement with it is tested by examples rather than proved.
   covers tags, lengths and length clamps; the emitted statement is only as faithful as the Clang JSON AST walk, the
   clamp recogniser and the model. The C path sees one translation unit, relies on Clang for macro expansion, does not
   inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
-  cutoffs.
+  cutoffs. The clamp recogniser accepts equivalent reorderings and folded constants of the two shapes and reports other
+  clamp-shaped statements whose condition names their variables as `unrecognised` cutoffs with a reason; it does not
+  consult path conditions, so a witness may sit on an input the surrounding branches exclude.
 - A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the
   declared return type and the inferred body type, but the body type is inferred by the frontend, so a lost narrowing
   or an unmodelled construct can make a declaration look false when it holds at runtime. A candidate the static filter

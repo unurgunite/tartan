@@ -39,10 +39,14 @@ module Tartan
         end
       end
 
-      # Inputs the witness search evaluates.  The additive clamp wraps only near
-      # the ends of the range, so both extremes and their neighbours are enough
-      # for this family; the witness is confirmed by Lean before it is reported.
-      SAMPLES = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int64::MAX, Int64::MIN, Int64::MAX - 1]
+      # Boundary pool the witness search draws from.  A wrapping sum only fails
+      # near the ends of the range, so the extremes, their neighbours and the
+      # constants a clamp commonly compares against cover the family; the
+      # search extends the pool with the complement of each value below.
+      BOUNDARY = [
+        0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, -3_i64,
+        Int64::MAX, Int64::MAX - 1, Int64::MIN, Int64::MIN + 1,
+      ]
 
       # Emits and checks every clamp in the given C files.  A parse error is
       # raised to the caller so the CLI can report it as a toolchain error.
@@ -58,6 +62,9 @@ module Tartan
           file.functions.each do |function|
             function.clamps.each do |clamp|
               results << check_clamp(clamp, lake, workspace)
+            end
+            function.unrecognised_clamps.each do |clamp|
+              results << Result.new(clamp.span.file, clamp.function, "unrecognised", Verdict::Cutoff, clamp.span, reason: clamp.reason)
             end
           end
         end
@@ -96,18 +103,32 @@ module Tartan
       end
 
       # Looks for an input the clamp bound fails at, evaluating the two shapes
-      # with wrapping 64-bit arithmetic.  Values come from `SAMPLES` only; a
-      # verdict of refuted still needs Lean to accept the witness module.
-      private def witness_for(clamp : Frontends::CrubyC::Clamp) : Backends::Lean4::CrubyEmitter::Witness?
-        SAMPLES.each do |orig|
-          SAMPLES.each do |pos|
-            SAMPLES.each do |len|
+      # with wrapping 64-bit arithmetic.  The search tries the boundary pool,
+      # then values built by inverting a pool member (`-x`, `x - 1`, `x + 1`,
+      # `max - x`) so a failure at an internal point is still found; a verdict
+      # of refuted still needs Lean to accept the witness module.
+      def witness_for(clamp : Frontends::CrubyC::Clamp) : Backends::Lean4::CrubyEmitter::Witness?
+        pool = search_pool
+        pool.each do |orig|
+          pool.each do |pos|
+            pool.each do |len|
               next unless clamp_value(clamp, orig, pos, len) > orig &- pos
               return Backends::Lean4::CrubyEmitter::Witness.new(orig, pos, len)
             end
           end
         end
         nil
+      end
+
+      # The boundary pool plus its complements, deduplicated in a stable order.
+      def search_pool : Array(Int64)
+        pool = BOUNDARY.dup
+        BOUNDARY.each do |value|
+          [0_i64 &- value, value &- 1_i64, value &+ 1_i64, Int64::MAX &- value].each do |candidate|
+            pool << candidate unless pool.includes?(candidate)
+          end
+        end
+        pool
       end
 
       private def clamp_value(clamp : Frontends::CrubyC::Clamp, orig : Int64, pos : Int64, len : Int64) : Int64

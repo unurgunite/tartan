@@ -156,8 +156,8 @@ module Tartan
           accesses = [] of LowFieldAccess
           findings = [] of Finding
           visit(body, name, path, calls, checks, accesses, findings, cutoffs, PathFacts.new)
-          clamps = ClampScan.in_function(JSON::Any.new(node), name, path)
-          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps)
+          scan = ClampScan.scan_all(JSON::Any.new(node), name, path)
+          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), scan[:clamps], scan[:unrecognised])
         end
 
         private def parameters(node : Hash(String, JSON::Any)) : Array(String)

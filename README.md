@@ -1376,11 +1376,18 @@ openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including th
 remaining limits.
 `tartan c-verify` turns the length clamps of a C body into Lean obligations. A clamp is `if (cond) { len = orig - pos; }`
 with no else branch, recognised in two shapes: the additive `orig < pos + len`, whose sum can wrap in 64-bit signed
-arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
-reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
+arithmetic, and the subtractive `len > orig - pos`. A condition or stored value written in an equivalent form is
+reduced to the same shape first: operands in either order, the two sides of a comparison swapped, the same constant
+folded into both sides, and a negative offset written as `orig - pos` or `orig + -pos`. The locals must have an
+integer type, so pointer arithmetic that reads like a clamp is left out. The obligation is that the stored `len` is at
+most `orig - pos`.
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
-obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
-`slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
+obligation stays a cutoff. A clamp-shaped statement whose condition names the variables it stores or reads but is not
+one of the two shapes is reported as an `unrecognised` cutoff with a reason, while a condition naming none of them
+(such as `if (last)`) stays silent. The witness search draws from a boundary pool around 0, 1 and the `Int64`
+extremes plus their complements rather than a fixed list, and every witness is still checked by Lean.
+`spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0, `slice_clamp_legacy.c` is the pre-fix
+form from v4.0.10 (`004a86462b`), and `clamp_forms.c` holds the equivalent spellings.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
