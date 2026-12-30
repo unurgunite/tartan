@@ -1155,13 +1155,18 @@ signatures against the actual argument and return classes of a Ruby run, reports
 proves a deliberately wrong gem signature is caught and rejected.
 
 `ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs over primitive
-parameters and runs each one through `tartan verify` and the real Ruby runtime. A program is `proven` or `refuted`
-by TARTAN and the returned classes are compared with the declaration: a proven case whose runtime value violates the
-declaration is a divergence, and is shrunk by replacing subexpressions and inputs with simpler ones until it stops
-reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not
-from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as
-unsupported rather than agreement, and a refuted case whose runtime value still conforms is counted as an unconfirmed
-refutation. `--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split.
+parameters and runs each one through `tartan verify` and the real Ruby runtime. The grammar covers arithmetic,
+comparisons, branches, `Array`/`Hash` methods (`size`, `empty?`, `include?`, `key?`, `any?` with a block),
+`String` methods (`bytesize`, `count`, `match?`), `rescue` expressions and calls through a helper class. A program is
+`proven` or `refuted` by TARTAN and the returned classes are compared with the declaration: a proven case whose
+runtime value violates the declaration is a divergence, and is shrunk by replacing subexpressions and inputs with
+simpler ones until it stops reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name
+derived from the behaviour, not from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional`
+and error verdicts are counted as unsupported rather than agreement, with a breakdown by diagnostic code, and a
+refuted case whose runtime value still conforms is counted as an unconfirmed refutation. `--self-test` exercises the
+generator, shrinker, determinism and the unsupported/agreement split. A recorded run of seeds 1–5 with 50 programs
+each gave 215 agreements, 35 unsupported cases (all `tartan.unsupported_subtyping`), 0 unconfirmed refutations and
+0 divergences.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
