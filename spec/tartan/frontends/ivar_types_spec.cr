@@ -75,6 +75,21 @@ describe "instance variable types across methods" do
     ivar_method(source, "source").body.static_type.normalize.should eq(Tartan::IR::Type::Top.new)
   end
 
+  it "leaves a field the constructor never sets unknown" do
+    source = <<-RUBY
+      class Flag
+        def enable!
+          @disabled = false
+        end
+
+        def disabled?
+          @disabled
+        end
+      end
+      RUBY
+    ivar_method(source, "disabled?").body.static_type.normalize.should eq(Tartan::IR::Type::Top.new)
+  end
+
   it "still refutes a real mismatch from a typed field" do
     source = <<-RUBY
       class Counter

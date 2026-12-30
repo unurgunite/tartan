@@ -71,13 +71,6 @@ module Tartan
           @used_declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
-        # The local a `case` tests, if this case has a plain local subject.
-
-        # Instance variables written by this method; a call that may mutate the
-        # receiver clears them, and a read another method makes comes from the
-        # class-wide table instead.  A write followed by a read is typed.
-        # (the `ivars` getter above is the same table, exposed to the callee pass)
-
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
         # The local a `case` tests, if this case has a plain local subject.
@@ -95,13 +88,6 @@ module Tartan
         property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
         property owner : String?
-        # Fields whose type the class's `initialize` establishes.
-        property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
-        # Fields the class writes with a value nobody typed.  A read that has to
-        # fall back to the class-wide table sees `Top` for them: the field is
-        # unknown, not `nil`, and an unknown type can cut a goal off but cannot
-        # refute it.
-        property untyped_ivars : Set(String)? = nil
 
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).

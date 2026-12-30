@@ -205,7 +205,7 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
         ) : Bool
-          before = {@class_ivars.dup, @untyped_ivars.dup}
+          before = {@class_ivars.dup, @untyped_ivars.dup, @initialized_ivars.dup}
           learned = collect(defs, table, file, contracts, provider, untyped_params, declarations, constants)
           changed = tables_moved?(before)
           learned.each do |key, types|
@@ -259,11 +259,17 @@ module Tartan
 
         # The constructor runs before anything else, so its literal writes seed
         # the class-wide table before the first round.  Writes in other methods
-        # join it as each body is translated, which is what keeps the answer
-        # independent of the order the methods are defined in.
+        # join it as each body is translated once the constructor establishes
+        # the field, which keeps the answer independent of definition order.
         private def learn_class_ivars(owner : String?, node : DefNode, declarations : Contracts::Declarations::Set?) : Nil
           return unless owner && node.name == "initialize"
-          ivars_of(node.body, owner, @class_ivars, declared_params(owner, node, declarations))
+          learned = {} of String => IR::Type
+          ivars_of(node.body, owner, learned, declared_params(owner, node, declarations))
+          learned.each do |key, type|
+            @initialized_ivars << key
+            current = @class_ivars[key]?
+            @class_ivars[key] = current.nil? ? type : IR::Type::Union.new([current, type]).normalize
+          end
         end
 
         # A setter with a declared parameter type gives its attribute that type:
@@ -357,8 +363,6 @@ module Tartan
             else
               @untyped_ivars << ivar_key(owner, node.name)
             end
-          else
-            @untyped_ivars << ivar_key(owner, node.name)
           end
         end
 
@@ -429,10 +433,15 @@ module Tartan
         # whatever the writer passed, so the read is unknown rather than `nil`.
         getter untyped_ivars = Set(String).new
 
+        # Fields the constructor establishes.  A field it never sets is `nil`
+        # before its first write at runtime, so another method's write alone
+        # cannot type reads of it.
+        getter initialized_ivars = Set(String).new
+
         # Whether a round learned a field type, which is as much a fact for the
         # next round as a method type is.
-        private def tables_moved?(before : Tuple(Hash(String, IR::Type), Set(String))) : Bool
-          @class_ivars != before[0] || @untyped_ivars != before[1]
+        private def tables_moved?(before : Tuple(Hash(String, IR::Type), Set(String), Set(String))) : Bool
+          @class_ivars != before[0] || @untyped_ivars != before[1] || @initialized_ivars != before[2]
         end
 
         private def ivar_key(owner : String, name : String) : String
@@ -440,13 +449,21 @@ module Tartan
         end
 
         # A translated body knows the types it gave each instance variable,
-        # including a `self.x = v` setter write.  Those writes are the class-wide
-        # answer another method reads, so they join the table the next round uses.
-        private def harvest_ivars(owner : String?, ivars : Hash(String, IR::Type)) : Nil
+        # including a `self.x = v` setter write.  The constructor establishes
+        # which fields exist; writes elsewhere join the class-wide table only
+        # for those fields, because an unset field reads `nil` before its first
+        # write at runtime.
+        private def harvest_ivars(owner : String?, ivars : Hash(String, IR::Type), constructor : Bool) : Nil
           return unless owner
           ivars.each do |name, type|
+            key = ivar_key(owner, name)
+            if constructor
+              @initialized_ivars << key
+            elsif !@initialized_ivars.includes?(key)
+              next
+            end
             if type.normalize.is_a?(IR::Type::Top)
-              @untyped_ivars << ivar_key(owner, name)
+              @untyped_ivars << key
               next
             end
             remember_ivar(owner, name, type.normalize, @class_ivars)
@@ -483,6 +500,24 @@ module Tartan
           "#{owner}/#{name}/#{class_method}"
         end
 
+        # The same class-wide ivar tables the final translation uses, so a read
+        # during this pass sees the writes harvested by earlier methods.
+        private def wired_translator(
+          table : SymbolTable,
+          file : String,
+          contracts : Contracts::Registry,
+          provider : String,
+          untyped_params : Bool,
+          declarations : Contracts::Declarations::Set?,
+          constants : Hash(String, IR::Type),
+        ) : Translator
+          translator = Translator.new(table, file, contracts, provider, untyped_params, declarations, constants)
+          translator.callee_types = self
+          translator.class_ivars = @class_ivars
+          translator.untyped_ivars = @untyped_ivars
+          translator
+        end
+
         # The type of one body, or nil when the body cannot answer on its own.
         private def type_of(
           node : DefNode,
@@ -495,10 +530,9 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
         ) : IR::Type?
-          translator = Translator.new(table, file, contracts, provider, untyped_params, declarations, constants)
-          translator.callee_types = self
+          translator = wired_translator(table, file, contracts, provider, untyped_params, declarations, constants)
           method = translator.translate(node, owner)
-          harvest_ivars(owner, translator.ivars)
+          harvest_ivars(owner, translator.ivars, node.name == "initialize")
           return unless translator.cutoffs.empty? && method.hypotheses.empty?
           type = method.body.static_type.normalize
           # `Top` says nothing, so recording it would answer a later call with a
