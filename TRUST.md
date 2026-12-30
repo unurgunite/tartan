@@ -56,6 +56,9 @@ agreement with it is tested by examples rather than proved.
   inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
   cutoffs.
 - A cutoff is not counted as a proof in coverage or agreement numbers.
+- The proved primitive contracts in `Tartan.CRuby.Primitives` (`Int#+`, `Int#<`, `String#size`) are theorems about the
+  modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains
+  trusted data (`axiom_tcb`), audited empirically on sample receivers only; see [CONTRACTS.md](CONTRACTS.md).
 
 ## Where the boundary is tested
 

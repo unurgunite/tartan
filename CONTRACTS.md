@@ -15,6 +15,7 @@ contracts/
     core.json
   ruby/
     core.json
+    theorems.json
 ```
 
 The two manifests share their primitive entries, because `Integer#+` describes the primitive and not the language, but
@@ -43,6 +44,29 @@ those exceptions.
 representative receivers and arguments, checking the returned class, input mutation and repeated-call stability, and
 counting raising calls separately. CI runs it, and `--self-test` feeds it a contract with a deliberately wrong return
 type so a blind clean result cannot pass.
+
+## Proved primitive contracts
+
+Most entries are still trusted data (`trust: "axiom_tcb"`): the runtime audit checks them empirically on sample
+receivers, not for every input. A small subset is proved in Lean over the modelled CRuby values in
+`lean/Tartan/CRuby.lean` (`Tartan.CRuby.Primitives`), and `contracts/ruby/theorems.json` links each proved entry to its
+theorem. `spec/tartan/contract_theorems_spec.cr` fails when a proof names a theorem or claim that is gone, when its
+claim is no longer audited, or when a contract entry carries an unknown trust class.
+
+| Contract | Status | Theorem | Limits |
+|----------|--------|---------|--------|
+| `Int#+/1` -> `Int` | proved | `Tartan.CRuby.Primitives.int_add_contract` | Two fixnum operands only. A sum outside the 63-bit immediate range returns the `bignum` outcome with no value attached; a non-Integer operand raises `TypeError`; coercion is not modelled. |
+| `Int#</1` -> `Bool` | proved | `Tartan.CRuby.Primitives.int_lt_contract` | Two fixnum operands only; `true` exactly when the left operand is smaller; a non-Integer operand raises `TypeError`. |
+| `String#size/0` -> `Int` | proved | `Tartan.CRuby.Primitives.string_size_contract` | The string is modelled by its byte length only; encodings, embedded NULs and tiny/embedded string layouts are absent; a non-string receiver raises `NoMethodError`. |
+| `RB_TYPE_P` / `Check_Type` | proved (type guard) | `Tartan.CRuby.VALUE.checkType_some` | Tag equality in the model, not the concrete `VALUE` bit layout. |
+| all other entries | assumed (`axiom_tcb`) | none | Empirical runtime audit only. |
+
+What the proofs do not cover: this is a model of a narrow primitive slice, not a model of Ruby. It does not cover the
+allocator, GC, method dispatch, numeric coercion, bignums as values, encodings, or any contract outside the table. A
+proved row says the modelled operation returns a value refining the declared `Ty` under the stated tag hypotheses; it
+is not a proof about CRuby's C implementation. The overflow case is pinned by
+`Tartan.CRuby.Primitives.int_add_overflow_witness` (`fixnumMax + 1` promotes to `bignum`), which is why the table says
+the sum returns an `Int` only while it fits a fixnum.
 
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 

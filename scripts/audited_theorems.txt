@@ -23,3 +23,7 @@ clamp_nonneg
 clampLegacy_unsafe
 aref?_some_of_lt
 aref?_some_length
+int_add_contract
+int_lt_contract
+string_size_contract
+int_add_overflow_witness
