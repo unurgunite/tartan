@@ -124,11 +124,16 @@ describe Tartan::Frontends::CrubyC do
     report.files.first.cutoffs.should be_empty
   end
 
-  it "clears path facts at goto labels without inventing guards" do
+  it "clears path facts at goto labels and reports a join that drops a guard" do
     report = cruby_audit("goto_guard.c")
     report.findings.map(&.function).should eq(["after_goto", "backward_goto"])
     report.findings.first.message.should contain("RSTRING_LEN on v")
-    report.files.first.cutoffs.should be_empty
+    # `guarded_forward_goto` reaches `done` through a guarded goto and through
+    # the fallthrough after the `if`, so the join drops the guard. The linear
+    # walk saw only one path there and stayed silent.
+    cutoffs = report.files.first.cutoffs
+    cutoffs.map(&.message).should eq(["goto label done joins paths with unknown type facts (v is string, v is not string)"])
+    cutoffs.first.symbol.should eq("guarded_forward_goto")
   end
   it "tracks guards through negated conditions, early returns and loops" do
     report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("control_flow.c"), [File.dirname(cruby_fixture("control_flow.c"))])
@@ -158,6 +163,30 @@ describe Tartan::Frontends::CrubyC do
     cutoff = report.files.first.cutoffs.first
     cutoff.message.should contain("fallthrough into a case label")
     cutoff.span.try(&.start_line).should eq(59)
+  end
+
+  it "keeps a guard that holds on every arm of a join and drops one that holds on a single arm" do
+    report = cruby_audit("cfg_joins.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"join_one_arm_guard", "RSTRING_LEN", "v"},
+      {"loop_writes_guard", "RSTRING_LEN", "v"},
+    ])
+    functions = report.files.first.functions
+    both = functions.find!(&.name.==("join_both_arms_guard"))
+    both.findings.should be_empty
+    both.accesses.first.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }.should eq([{"v", "string", true}])
+    one = functions.find!(&.name.==("join_one_arm_guard"))
+    one.accesses.first.facts.should be_empty
+    kept = functions.find!(&.name.==("loop_keeps_guard"))
+    kept.findings.should be_empty
+    kept.accesses.first.facts.map(&.type).should eq(["string"])
+    label = functions.find!(&.name.==("label_all_guarded"))
+    label.findings.should be_empty
+    label.accesses.first.facts.map(&.type).should eq(["string"])
+    cutoff = report.files.first.cutoffs.first
+    cutoff.symbol.should eq("loop_writes_guard")
+    cutoff.message.should contain("v is string")
   end
 
   it "carries positive and negative path facts and cuts off a goto join" do

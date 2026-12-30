@@ -1345,12 +1345,13 @@ including negated conditions, so `if (RB_TYPE_P(x, T_ARRAY)) ... else ... RSTRIN
 the else path. The audit is deliberately narrow: guards are tracked through function bodies and `if` branches, and
 constructs outside that slice stay visible in the LowIR instead of being claimed as proved.
 
-Guard tracking follows negated conditions, early-return guards and loop conditions:
-`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a non-returning
-`rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its condition.
-Facts stop at a write to the variable and at control flow that joins paths the audit cannot order: a `goto` label
-reached with facts in force, a fallthrough into the next `switch` case, and a loop body that writes a guarded
-variable each record a `cutoff.unsupported_syntax` cutoff with the reason instead of assuming the facts still hold. The recognized guards are `RB_TYPE_P` (including the
+Guard tracking is a must-dataflow fixpoint over the function's control flow graph: every `if`, `switch`, loop,
+`goto`, `break`, `continue` and `return` edge carries its facts, and a join keeps only facts that hold on every
+incoming path. `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a
+non-returning `rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its
+condition. Facts stop at a write to the variable. Where a join drops a fact that some path carried (a `goto` label
+reached with facts in force, a fallthrough into the next `switch` case, a loop body that writes a guarded variable),
+the audit records a `cutoff.unsupported_syntax` cutoff naming the dropped facts instead of assuming they still hold. The recognized guards are `RB_TYPE_P` (including the
 `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
 `rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
 a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard

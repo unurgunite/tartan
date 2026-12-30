@@ -15,4 +15,5 @@ clang_bin="${TARTAN_CLANG:-clang}"
   "$fixtures/slice_clamp.c" \
   "$fixtures/slice_clamp_legacy.c" \
   "$fixtures/slice_clamp_pointer.c" \
-  "$fixtures/branch_guard.c"
+  "$fixtures/branch_guard.c" \
+  "$fixtures/cfg_joins.c"

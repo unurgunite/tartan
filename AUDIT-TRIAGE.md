@@ -138,12 +138,16 @@ and a `case` body that accesses the wrong payload still produces a finding (`RST
 string, not array`). `SwitchStmt` and `GotoStmt` are no longer unsupported-syntax cutoffs; `IndirectGotoStmt`
 still is, because a computed label cannot be ordered statically.
 
-A `goto` label is a join: when facts are in force at the label, the audit cannot order the jump against them, so
-it clears the facts and records a `cutoff.unsupported_syntax` cutoff naming the label instead of claiming a guard
-the linear walk happened to see. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard (`after_goto` is
-still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted, since the label carries
-no facts) and a backward jump (`backward_goto` is reported, since the loop can reach the access before any guard).
-`spec/fixtures/cruby_c/branch_guard.c` pins the label join with facts in force.
+A `goto` label is a join: the control flow graph resolves each `goto` to its label, so facts that hold on every
+path reaching the label survive, while a label reached with different facts from different paths records a
+`cutoff.unsupported_syntax` cutoff naming the dropped facts. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a
+guard (`after_goto` is still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted
+with the guard, and the label join records a cutoff because the other path carries the opposite fact) and a backward
+jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+`spec/fixtures/cruby_c/branch_guard.c` pins the label join with facts in force, and
+`spec/fixtures/cruby_c/cfg_joins.c` pins the dataflow cases: a guard on both arms surviving a join, a guard on one arm
+being dropped, a loop keeping a guard it does not write, a loop write dropping it, and a label reached only by a
+guarded jump.
 
 `spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the guard not
 leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement after `break` /
