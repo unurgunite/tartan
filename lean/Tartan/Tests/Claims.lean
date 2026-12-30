@@ -154,6 +154,45 @@ def arefSomeLengthClaim : Prop :=
     ∀ {i : Nat} {v : Tartan.CRuby.VALUE},
       Tartan.CRuby.Bounds.aref? b i = some v → i < b.length
 
+/-- Two fixnum operands either return a fixnum refining `Int` or promote to a bignum. -/
+def intAddContractClaim : Prop :=
+  ∀ (a b : Tartan.CRuby.VALUE),
+    a.valueType = Tartan.CRuby.RubyType.fixnum →
+    b.valueType = Tartan.CRuby.RubyType.fixnum →
+    (∃ v, Tartan.CRuby.Primitives.intAdd a b = Tartan.CRuby.Primitives.Outcome.value v ∧
+      v.valueType = Tartan.CRuby.RubyType.fixnum ∧ Tartan.Refines v.toLowTy Tartan.Ty.intTy) ∨
+      Tartan.CRuby.Primitives.intAdd a b = Tartan.CRuby.Primitives.Outcome.bignum
+
+/-- Comparing two fixnums returns a boolean refining `Bool`, faithfully ordered. -/
+def intLtContractClaim : Prop :=
+  ∀ (a b : Tartan.CRuby.VALUE),
+    a.valueType = Tartan.CRuby.RubyType.fixnum →
+    b.valueType = Tartan.CRuby.RubyType.fixnum →
+    ∃ n m, a = Tartan.CRuby.VALUE.fixnum n ∧ b = Tartan.CRuby.VALUE.fixnum m ∧
+      (Tartan.CRuby.Primitives.intLt a b =
+          Tartan.CRuby.Primitives.Outcome.value Tartan.CRuby.VALUE.qTrue ↔ n < m) ∧
+      (Tartan.CRuby.Primitives.intLt a b =
+          Tartan.CRuby.Primitives.Outcome.value Tartan.CRuby.VALUE.qFalse ↔ ¬ n < m) ∧
+      ∃ v, Tartan.CRuby.Primitives.intLt a b =
+          Tartan.CRuby.Primitives.Outcome.value v ∧ Tartan.Refines v.toLowTy Tartan.Ty.boolTy
+
+/-- A string's size is its byte length as a fixnum refining `Int`. -/
+def stringSizeContractClaim : Prop :=
+  ∀ (v : Tartan.CRuby.VALUE), v.valueType = Tartan.CRuby.RubyType.string →
+    ∃ s : Tartan.CRuby.RString, v = Tartan.CRuby.VALUE.heap (Tartan.CRuby.HeapObject.string s) ∧
+      Tartan.CRuby.Primitives.stringSize v =
+        Tartan.CRuby.Primitives.Outcome.value
+          (Tartan.CRuby.VALUE.fixnum (Int.ofNat s.length)) ∧
+      ∃ r, Tartan.CRuby.Primitives.stringSize v =
+          Tartan.CRuby.Primitives.Outcome.value r ∧
+        r.valueType = Tartan.CRuby.RubyType.fixnum ∧ Tartan.Refines r.toLowTy Tartan.Ty.intTy
+
+/-- The documented overflow outcome: the largest fixnum plus one promotes to a bignum. -/
+def intAddOverflowWitnessClaim : Prop :=
+  Tartan.CRuby.Primitives.intAdd
+    (Tartan.CRuby.VALUE.fixnum Tartan.CRuby.Primitives.fixnumMax)
+    (Tartan.CRuby.VALUE.fixnum 1) = Tartan.CRuby.Primitives.Outcome.bignum
+
 /-! ## The claims hold, by the theorems themselves -/
 
 theorem evalMPreservesTypeClaim_holds : evalMPreservesTypeClaim :=
@@ -231,6 +270,18 @@ theorem arefSomeOfLtClaim_holds : arefSomeOfLtClaim :=
 theorem arefSomeLengthClaim_holds : arefSomeLengthClaim :=
   Tartan.CRuby.Bounds.aref?_some_length
 
+theorem intAddContractClaim_holds : intAddContractClaim :=
+  Tartan.CRuby.Primitives.int_add_contract
+
+theorem intLtContractClaim_holds : intLtContractClaim :=
+  Tartan.CRuby.Primitives.int_lt_contract
+
+theorem stringSizeContractClaim_holds : stringSizeContractClaim :=
+  Tartan.CRuby.Primitives.string_size_contract
+
+theorem intAddOverflowWitnessClaim_holds : intAddOverflowWitnessClaim :=
+  Tartan.CRuby.Primitives.int_add_overflow_witness
+
 /-- Collect the axiom closure of each audited theorem and reject anything outside
 the three standard Lean axioms.  `sorryAx` and custom axioms fail here. -/
 elab "#audit_axioms" names:ident* : command => do
@@ -269,5 +320,9 @@ elab "#audit_axioms" names:ident* : command => do
   Tartan.CRuby.Length.clampLegacy_unsafe
   Tartan.CRuby.Bounds.aref?_some_of_lt
   Tartan.CRuby.Bounds.aref?_some_length
+  Tartan.CRuby.Primitives.int_add_contract
+  Tartan.CRuby.Primitives.int_lt_contract
+  Tartan.CRuby.Primitives.string_size_contract
+  Tartan.CRuby.Primitives.int_add_overflow_witness
 
 end Tartan.Tests.Claims

@@ -418,4 +418,129 @@ theorem flonum_refines (bits : Nat) : Refines (VALUE.flonum bits).toLowTy .float
 
 theorem symbol_refines (id : Nat) : Refines (VALUE.staticSymbol id).toLowTy .symbolTy := .symbol
 
+/-! ### Primitive contracts
+
+A narrow executable semantics for three entries of `contracts/ruby/core.json`
+(`Int#+`, `Int#<`, `String#size`). Each operation returns an `Outcome`: a
+returned `VALUE`, a promoted `bignum` (an integer outside the immediate range),
+or a raised exception named by class. The theorems say what the contract
+promises when the tags are right, and what happens when they are not.
+
+The model is not all of Ruby: fixnum immediates are a 63-bit signed range, a
+bignum is only a distinct outcome with no value attached, coercion and
+`method_missing` are absent, and strings are modelled only by their byte length.
+-/
+
+namespace Primitives
+
+open VALUE
+
+/-- The smallest 64-bit fixnum immediate, `-2^62`. -/
+def fixnumMin : Int := -(2 ^ 62)
+
+/-- The largest 64-bit fixnum immediate, `2^62 - 1`. -/
+def fixnumMax : Int := 2 ^ 62 - 1
+
+/-- Whether an integer fits in a fixnum immediate on a 64-bit build. -/
+def inFixnumRange (n : Int) : Bool := decide (fixnumMin ≤ n ∧ n ≤ fixnumMax)
+
+/-- The result of a modelled primitive operation. -/
+inductive Outcome where
+  | value (v : VALUE)
+  | bignum
+  | raise (kind : String)
+  deriving DecidableEq, Repr
+
+/-- `Integer#+(other)`: adding two fixnums that fit an immediate returns a
+fixnum, leaving the range promotes to a bignum, and a non-Integer operand
+raises `TypeError`. -/
+def intAdd (a b : VALUE) : Outcome :=
+  match a, b with
+  | .fixnum n, .fixnum m =>
+      if inFixnumRange (n + m) then .value (.fixnum (n + m)) else .bignum
+  | _, _ => .raise "TypeError"
+
+/-- `Integer#<(other)`: comparing two fixnums answers a boolean, and a
+non-Integer operand raises `TypeError`. -/
+def intLt (a b : VALUE) : Outcome :=
+  match a, b with
+  | .fixnum n, .fixnum m => .value (if n < m then .qTrue else .qFalse)
+  | _, _ => .raise "TypeError"
+
+/-- `String#size`: the byte length as a fixnum. -/
+def stringSize (v : VALUE) : Outcome :=
+  match v with
+  | .heap (.string s) => .value (.fixnum (Int.ofNat s.length))
+  | _ => .raise "NoMethodError"
+
+theorem eq_fixnum_of_valueType {v : VALUE} (h : v.valueType = .fixnum) :
+    ∃ n, v = .fixnum n := by
+  cases v with
+  | fixnum n => exact ⟨n, rfl⟩
+  | heap o => cases o <;> simp [VALUE.valueType] at h
+  | _ => simp [VALUE.valueType] at h
+
+theorem eq_string_of_valueType {v : VALUE} (h : v.valueType = .string) :
+    ∃ s : RString, v = .heap (.string s) := by
+  cases v with
+  | heap o =>
+      cases o with
+      | string s => exact ⟨s, rfl⟩
+      | _ => simp [VALUE.valueType] at h
+  | _ => simp [VALUE.valueType] at h
+
+theorem int_add_in_range (n m : Int) (h : inFixnumRange (n + m) = true) :
+    intAdd (.fixnum n) (.fixnum m) = .value (.fixnum (n + m)) := by
+  simp [intAdd, h]
+
+theorem int_add_overflow (n m : Int) (h : inFixnumRange (n + m) = false) :
+    intAdd (.fixnum n) (.fixnum m) = .bignum := by
+  simp [intAdd, h]
+
+/-- The `Int#+` contract: two fixnums either return a fixnum that refines `Int`
+or promote to a bignum. -/
+theorem int_add_contract (a b : VALUE) (ha : a.valueType = .fixnum)
+    (hb : b.valueType = .fixnum) :
+    (∃ v, intAdd a b = .value v ∧ v.valueType = .fixnum ∧ Refines v.toLowTy .intTy) ∨
+      intAdd a b = .bignum := by
+  rcases eq_fixnum_of_valueType ha with ⟨n, rfl⟩
+  rcases eq_fixnum_of_valueType hb with ⟨m, rfl⟩
+  simp only [intAdd]
+  split
+  · left
+    exact ⟨.fixnum (n + m), rfl, rfl, .fixnum_int⟩
+  · right; rfl
+
+/-- The `Int#<` contract: two fixnums return `true` or `false`, which refines
+`Bool`, and `true` exactly when the left operand is smaller. -/
+theorem int_lt_contract (a b : VALUE) (ha : a.valueType = .fixnum)
+    (hb : b.valueType = .fixnum) :
+    ∃ n m, a = .fixnum n ∧ b = .fixnum m ∧
+      (intLt a b = .value .qTrue ↔ n < m) ∧
+      (intLt a b = .value .qFalse ↔ ¬ n < m) ∧
+      ∃ v, intLt a b = .value v ∧ Refines v.toLowTy .boolTy := by
+  rcases eq_fixnum_of_valueType ha with ⟨n, rfl⟩
+  rcases eq_fixnum_of_valueType hb with ⟨m, rfl⟩
+  refine ⟨n, m, rfl, rfl, ?_, ?_, ?_⟩
+  · simp [intLt]
+  · simp [intLt]
+  · by_cases h : n < m <;> simp [intLt, h, true_refines, false_refines]
+
+/-- The `String#size` contract: a string returns a fixnum equal to its byte
+length and refining `Int`. -/
+theorem string_size_contract (v : VALUE) (hv : v.valueType = .string) :
+    ∃ s : RString, v = .heap (.string s) ∧
+      stringSize v = .value (.fixnum (Int.ofNat s.length)) ∧
+      ∃ r, stringSize v = .value r ∧ r.valueType = .fixnum ∧ Refines r.toLowTy .intTy := by
+  rcases eq_string_of_valueType hv with ⟨s, rfl⟩
+  exact ⟨s, rfl, rfl, ⟨.fixnum (Int.ofNat s.length), rfl, rfl, .fixnum_int⟩⟩
+
+/-- A witness to the documented overflow outcome: `max fixnum + 1` promotes. -/
+theorem int_add_overflow_witness :
+    intAdd (.fixnum fixnumMax) (.fixnum 1) = .bignum := by
+  apply int_add_overflow
+  decide
+
+end Primitives
+
 end Tartan.CRuby
