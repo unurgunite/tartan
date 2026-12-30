@@ -5,6 +5,7 @@ require "./premise_digest"
 require "./diagnostics"
 require "./coverage"
 require "./report"
+require "./signature_audit"
 require "./corpus"
 require "./certificate"
 require "./backends/lean4/emitter"
@@ -34,6 +35,7 @@ module Tartan
         ir       Translate a Crystal file into canonical IR JSON
         coverage Report how much of a Crystal file is covered
         report   Write one audit report for a tree in markdown, json or sarif
+        signature-audit Find declared return types the body contradicts
         corpus   Prove the soundness corpus and compare with expectations
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
@@ -537,6 +539,10 @@ module Tartan
       command == "coverage" ? coverage(args, output, error, input) : report_command(args, output, error, input)
     end
 
+    private def self.proof_command(command : String, args : Array(String), output : IO, error : IO, input : IO) : Int32
+      command == "c-verify" ? c_verify(args, output, error) : signature_audit(args, output, error, input)
+    end
+
     private def self.audit_command(command : String, args : Array(String), output : IO, error : IO) : Int32
       case command
       when "c-audit"    then c_audit(args, output, error)
@@ -551,11 +557,12 @@ module Tartan
         audit_command(argv.first, argv[1..], output, error, input)
       when "declarations", "callers"
         tool_command(argv.first, argv[1..], output, error, input)
-      when "c-verify" then c_verify(argv[1..], output, error)
-      when "doctor"   then doctor(argv[1..], output, error)
-      when "lean"     then lean(argv[1..], output, error, input)
-      when "verify"   then verify(argv[1..], output, error, input)
-      when "ir"       then ir(argv[1..], output, error, input)
+      when "c-verify", "signature-audit"
+        proof_command(argv.first, argv[1..], output, error, input)
+      when "doctor" then doctor(argv[1..], output, error)
+      when "lean"   then lean(argv[1..], output, error, input)
+      when "verify" then verify(argv[1..], output, error, input)
+      when "ir"     then ir(argv[1..], output, error, input)
       when "coverage", "report"
         reporting_command(argv.first, argv[1..], output, error, input)
       when "corpus", "cert", "premises", "premise-digests", "runtime"
@@ -1608,6 +1615,171 @@ module Tartan
 
       Exit codes: 0 every method proven or conditional, 1 a method was refuted,
       2 an execution error or a method was cut off.
+      TEXT
+
+    private def self.signature_audit(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print SIGNATURE_AUDIT_USAGE
+        return EXIT_OK
+      end
+      options = parse_signature_audit_args(args, error) || return EXIT_ERROR
+      return signature_audit_error(error, "missing input path") if options.inputs.empty?
+      return signature_audit_error(error, "unknown format #{options.format}") unless SignatureAudit::FORMATS.includes?(options.format)
+      unless options.declarations || options.gem
+        return signature_audit_error(error, "--declarations PATH or --gem NAME --gem-version VERSION is required")
+      end
+      if options.gem.nil? != options.gem_version.nil?
+        return signature_audit_error(error, "--gem and --gem-version must be supplied together")
+      end
+      run_signature_audit(options, output, error, input)
+    rescue ex
+      signature_audit_error(error, frontend_failure(ex))
+    end
+
+    private def self.parse_signature_audit_args(args : Array(String), error : IO) : SignatureAuditOptions?
+      options = SignatureAuditOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if SIGNATURE_AUDIT_VALUE_FLAGS.includes?(arg)
+          index += 1
+          value = args[index]?
+          return signature_audit_arg_error(error, "#{arg} requires a value") unless value
+          set_signature_audit_option(options, arg, value)
+        elsif arg.starts_with?('-')
+          return signature_audit_arg_error(error, "unknown option #{arg}")
+        else
+          options.inputs << arg
+        end
+        index += 1
+      end
+      options
+    end
+
+    private def self.signature_audit_arg_error(error : IO, message : String) : Nil
+      error.puts "tartan signature-audit: #{message}"
+      nil
+    end
+
+    private def self.set_signature_audit_option(options : SignatureAuditOptions, arg : String, value : String) : Nil
+      case arg
+      when "--format"       then options.format = value
+      when "--declarations" then options.declarations = value
+      when "--gem"          then options.gem = value
+      when "--gem-version"  then options.gem_version = value
+      end
+    end
+
+    private def self.run_signature_audit(options : SignatureAuditOptions, output : IO, error : IO, input : IO) : Int32
+      lake = Process.find_executable("lake")
+      return signature_audit_error(error, "lake not found on PATH") unless lake
+      workspace = Diagnostics::Verifier.project_dir
+      unless File.exists?(File.join(workspace, "lakefile.lean")) || File.exists?(File.join(workspace, "lakefile.toml"))
+        return signature_audit_error(error, "no Lean project in #{workspace}: expected lakefile.lean or lakefile.toml")
+      end
+      declarations = signature_audit_declarations(options, input)
+      files = expansion(options.inputs)
+      return signature_audit_error(error, "no .cr or .rb files found") if files.empty?
+      report = SignatureAudit.audit(signature_audit_methods(files, declarations, error), lake, workspace)
+      output.print(options.format == "json" ? report.to_json : report.to_text)
+      report.exit_code
+    end
+
+    private def self.signature_audit_methods(
+      files : Array(String),
+      declarations : Contracts::Declarations::Set,
+      error : IO,
+    ) : Array(IR::Method)
+      methods = [] of IR::Method
+      files.each do |file|
+        result = translate_file(file, declarations)
+        methods.concat(result.methods)
+      rescue ex
+        error.puts "tartan signature-audit: warning: #{file}: #{frontend_failure(ex)}"
+      end
+      methods
+    end
+
+    private def self.signature_audit_declarations(options : SignatureAuditOptions, input : IO) : Contracts::Declarations::Set
+      if path = options.declarations
+        return signature_audit_source_declarations(path, options, input)
+      end
+      if gem = options.gem
+        if version = options.gem_version
+          return signature_audit_gem_declarations(gem, version)
+        end
+      end
+      raise Contracts::Error.new("--gem and --gem-version must be supplied together")
+    end
+
+    private def self.signature_audit_gem_declarations(gem : String, version : String) : Contracts::Declarations::Set
+      paths = signature_audit_gem_paths(gem, version)
+      raise Contracts::Error.new("no RBS source for #{gem} #{version} in the cache") if paths.empty?
+      converted = Contracts::Converter.convert_paths(paths, gem, version)
+      Contracts::Declarations.from_json(converted.document)
+    end
+
+    # `--declarations` takes a converted JSON document, or an RBS/RBI source
+    # that is converted on the spot so one command can run on a project that
+    # only has a `sig/` directory.
+    private def self.signature_audit_source_declarations(
+      path : String,
+      options : SignatureAuditOptions,
+      input : IO,
+    ) : Contracts::Declarations::Set
+      return Contracts::Declarations.from_json(input.gets_to_end) if path == "-"
+      if File.directory?(path) || path.ends_with?(".rbs") || path.ends_with?(".rbi")
+        converted = Contracts::Converter.convert_paths([path], options.gem, options.gem_version)
+        return Contracts::Declarations.from_json(converted.document)
+      end
+      Contracts::Declarations.load(path)
+    end
+
+    private def self.signature_audit_gem_paths(gem : String, version : String) : Array(String)
+      base = ENV["XDG_CACHE_HOME"]? || File.join(Path.home.to_s, ".cache")
+      cache = File.join(base, "tartan")
+      candidates = [File.join(cache, "gems", "#{gem}-#{version}"), File.join(cache, "gemrbs", gem)]
+      candidates.select { |dir| File.directory?(dir) }
+    end
+
+    private def self.signature_audit_error(error : IO, message : String) : Int32
+      error.puts "tartan signature-audit: #{message}"
+      EXIT_ERROR
+    end
+
+    class SignatureAuditOptions
+      property inputs = [] of String
+      property format : String = "text"
+      property declarations : String?
+      property gem : String?
+      property gem_version : String?
+    end
+
+    SIGNATURE_AUDIT_VALUE_FLAGS = {"--format", "--declarations", "--gem", "--gem-version"}
+
+    SIGNATURE_AUDIT_USAGE = <<-TEXT
+      Usage: tartan signature-audit <path>... --declarations PATH [options]
+
+      Find declared return types that contradict the method body.  The static
+      pass picks candidates (a union carrying nil against a non-nil declaration,
+      a different primitive, or a nominal arity mismatch), then Lean checks the
+      emitted obligation.  A candidate Lean rejects is a finding with a witness;
+      one Lean accepts is a cutoff, not a claim about the code.
+
+      Options:
+        --declarations PATH   Declarations JSON, an RBS/RBI file or directory,
+                              or `-` for stdin
+        --gem NAME            Tag converted signatures as a gem's external ones
+        --gem-version VERSION Version paired with --gem; without --declarations
+                              reads cached RBS for the gem
+        --format FORMAT       text or json (default: text)
+        -h, --help            Show this help
+
+      Text output prints one line per finding:
+        <symbol>: declared <type>, body <type>, witness <value>
+
+      Exit codes: 0 no findings, 1 a finding was confirmed, 2 an option or
+      execution error.
       TEXT
 
     private def self.verify(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
