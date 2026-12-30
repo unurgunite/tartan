@@ -27,6 +27,11 @@ taken on 2026-12-30 with `./bin/tartan` built from the v0.5.0 tree.
 `Steepfile.strict` is the project Steepfile with `ArgumentTypeMismatch` and `MethodBodyTypeMismatch` changed from
 `:information` to `:error`; nothing else changes.
 
+The pinned commits and versions are recorded in `scripts/snapshot_pins.json`; `ruby scripts/check_snapshot_pins.rb --check`
+fails when a document stops naming the pinned commit or version, or when a local checkout of either project has moved
+past the pinned commit. Both projects are private working trees, so CI cannot re-measure these numbers; the table is a
+dated snapshot.
+
 ## Measurements
 
 | Project | Tool and configuration | Methods / diagnostics | Cold | Warm cache |

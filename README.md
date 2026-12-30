@@ -1129,6 +1129,8 @@ ruby scripts/check_core_drift.rb --check
 ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_conformance_fuzz.rb --self-test
+ruby scripts/check_runtime_sweep.rb --check
+ruby scripts/check_snapshot_pins.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
@@ -1162,6 +1164,14 @@ reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a
 from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as
 unsupported rather than agreement, and a refuted case whose runtime value still conforms is counted as an unconfirmed
 refutation. `--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split.
+
+`ruby scripts/check_runtime_sweep.rb --check` reruns the 16-gem runtime observation sweep from
+[RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) against pinned gem versions and pinned `gem_rbs_collection` signatures, and fails
+when the observed, violated, matched or unobserved counts or the violation set drift from `scripts/runtime_sweep.json`;
+`--fetch` downloads missing pinned inputs, `--write-baseline` refreshes the baseline, and `--self-test` exercises the
+comparison and parser. `ruby scripts/check_snapshot_pins.rb --check` checks that the external project snapshots quoted
+in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits and versions in
+`scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 

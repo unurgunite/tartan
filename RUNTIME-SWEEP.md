@@ -4,6 +4,11 @@ Measured 2026-12-30 with `./bin/tartan` from the v0.5.0 tree, Ruby 4.0.10 and th
 `~/.cache/tartan/ruby-corpus` (65 gems). This report records what `tartan runtime --declarations` observed on 16 of
 those gems, and triages each violation by hand. It is a sample of the tool on real APIs, not a scan for bugs.
 
+The sweep is checked against `scripts/runtime_sweep.json` by `ruby scripts/check_runtime_sweep.rb --fetch --check`
+(CI runs it in the RBS corpus job). The script pins the 16 gem versions through `scripts/ruby_gem_corpus.txt` and the
+signatures through commit `4c79a6c51162eb00619eaed6fa65241c0f1c421e` of `ruby/gem_rbs_collection`; `--check` fails when
+the observed, violated, matched or unobserved counts change, or when the set of violations changes.
+
 ## Recipe
 
 RBS for the gems comes from the `ruby/gem_rbs_collection` repository, not from the gems themselves, because the
@@ -11,16 +16,18 @@ cached gem trees do not ship signatures. The drivers are committed under `spec/f
 gem from the cached tree:
 
 ```bash
-# one-time: signatures and declarations
-mkdir -p /tmp/gemrbs && cp -R <gem_rbs_collection>/gems/<name>/<rbs-version>/. /tmp/gemrbs/<name>/
-./bin/tartan declarations --gem <name> --gem-version <version> \
-  -o /tmp/sweep929/decl/<name>.json /tmp/gemrbs/<name> || true
+# one command: fetch pinned inputs if missing, then compare with the baseline
+ruby scripts/check_runtime_sweep.rb --fetch --check
 
-# per gem: observe the driver
+# what the script runs per gem (gem versions in scripts/ruby_gem_corpus.txt)
+./bin/tartan declarations --gem <name> --gem-version <version> \
+  -o <decl>.json <gem_rbs_collection>/gems/<name>/<rbs-version>
 lib="$HOME/.cache/tartan/ruby-corpus/<name>-<version>/lib"
-./bin/tartan runtime --paths "$lib" --declarations /tmp/sweep929/decl/<name>.json \
+./bin/tartan runtime --paths "$lib" --declarations <decl>.json \
   --format json -- ruby -I "$lib" spec/fixtures/runtime_sweep/<driver>.rb
 ```
+
+`concurrent-ruby` uses `lib/concurrent-ruby` as its lib root; the other gems use `lib`.
 
 Every `tartan declarations` conversion exited 1 with converter warnings (overloads, blocks, intersections), and the
 resulting document was still used. `regexp_parser`, `regexp_parser`'s own driver, `concurrent-ruby` and `rake` are
@@ -32,7 +39,7 @@ the only drivers that needed a rewritten line to load; the driver bodies are oth
 | --- | --- | ---: | ---: | ---: | ---: |
 | addressable | 2.10 | 97 | 0 | 27 | 119 |
 | ast | 2.4 | 11 | 0 | 4 | 7 |
-| builder | 3.3 | 24 | 0 | 6 | 11 |
+| builder | 3.3 | 24 | 0 | 7 | 11 |
 | concurrent-ruby | 1.1 | 170 | 1 | 17 | 878 |
 | csv | 3.3 | 80 | 1 | 16 | 135 |
 | diff-lcs | 2.0 | 34 | 3 | 3 | 112 |
@@ -40,7 +47,7 @@ the only drivers that needed a rewritten line to load; the driver bodies are oth
 | excon | 1.12 | 19 | 0 | 9 | 208 |
 | i18n | 1.10 | 55 | 3 | 38 | 244 |
 | jwt | 3.3 | 128 | 2 | 22 | 196 |
-| rack | 2.2 | 48 | 1 | 29 | 692 |
+| rack | 2.2 | 48 | 1 | 28 | 692 |
 | rake | 13.4 | 11 | 1 | 1 | 324 |
 | regexp_parser | 2.13 | 83 | 0 | 0 | 404 |
 | thor | 1.5 | 103 | 2 | 15 | 415 |

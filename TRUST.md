@@ -87,7 +87,8 @@ distinct primitives, so the mismatch is a counterexample. Any other failed Lean 
 refutation is not absence of bugs: a cutoff carries no information about the code's type correctness, and a proven
 method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
 
-**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-30:
+**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-30; the
+pin is recorded in `scripts/snapshot_pins.json` and checked by `ruby scripts/check_snapshot_pins.rb --check`:
 
 ```shell
 ./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig

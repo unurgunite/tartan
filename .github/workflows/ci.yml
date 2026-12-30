@@ -499,6 +499,23 @@ jobs:
       - name: Exercise the conformance fuzzer
         run: ruby scripts/check_conformance_fuzz.rb --self-test
 
+      - name: Check the snapshot pins
+        run: ruby scripts/check_snapshot_pins.rb --self-test && ruby scripts/check_snapshot_pins.rb --check
+
+      # Gem trees and signatures for the runtime observation sweep are pinned
+      # offline inputs fetched into these caches and never committed.
+      - name: Cache the runtime sweep inputs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/tartan/ruby-corpus
+            ~/.cache/tartan/gem_rbs_collection
+            ~/.cache/tartan/gemrbs
+          key: ${{ runner.os }}-runtime-sweep-v1
+
+      - name: Check the runtime sweep baseline
+        run: ruby scripts/check_runtime_sweep.rb --fetch --check
+
   c-tooling:
     name: C tooling
     runs-on: ubuntu-22.04

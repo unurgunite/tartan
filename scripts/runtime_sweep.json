@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "gem_rbs_commit": "4c79a6c51162eb00619eaed6fa65241c0f1c421e",
+  "gems": {
+    "addressable": {
+      "observed": 97,
+      "violated": 0,
+      "matches": 27,
+      "unobserved": 119,
+      "violations": []
+    },
+    "ast": {
+      "observed": 11,
+      "violated": 0,
+      "matches": 4,
+      "unobserved": 7,
+      "violations": []
+    },
+    "builder": {
+      "observed": 24,
+      "violated": 0,
+      "matches": 7,
+      "unobserved": 11,
+      "violations": []
+    },
+    "concurrent-ruby": {
+      "observed": 170,
+      "violated": 1,
+      "matches": 17,
+      "unobserved": 878,
+      "violations": [
+        "container|Concurrent.global_io_executor||Tartan.Ty.nominal \"Concurrent::ExecutorService\" []|expected Concurrent::ExecutorService but observed Concurrent::CachedThreadPool",
+        "return|Concurrent.global_io_executor||Tartan.Ty.nominal \"Concurrent::ExecutorService\" []|Concurrent::CachedThreadPool"
+      ]
+    },
+    "csv": {
+      "observed": 80,
+      "violated": 1,
+      "matches": 16,
+      "unobserved": 135,
+      "violations": [
+        "container|CSV#read||Tartan.Ty.nominal \"Rows\" []|expected Rows but observed Array",
+        "container|CSV#read||Tartan.Ty.nominal \"Rows\" []|expected Rows but observed CSV::Table",
+        "return|CSV#read||Tartan.Ty.nominal \"Rows\" []|Array",
+        "return|CSV#read||Tartan.Ty.nominal \"Rows\" []|CSV::Table"
+      ]
+    },
+    "diff-lcs": {
+      "observed": 34,
+      "violated": 3,
+      "matches": 3,
+      "unobserved": 112,
+      "violations": [
+        "container|Diff::LCS#patch|patchset|Tartan.Ty.nominal \"Array\" [Tartan.Ty.union [Tartan.Ty.nominal \"Array\" [Tartan.Ty.top], Tartan.Ty.nominal \"Diff::LCS::Change\" [Tartan.Ty.top], Tartan.Ty.nominal \"Diff::LCS::ContextChange\" [Tartan.Ty.top]]]|element 0: Integer is not Tartan.Ty.union [Tartan.Ty.nominal \"Array\" [Tartan.Ty.top], Tartan.Ty.nominal \"Diff::LCS::Change\" [Tartan.Ty.top], Tartan.Ty.nominal \"Diff::LCS::ContextChange\" [Tartan.Ty.top]]",
+        "container|Diff::LCS#patch||Tartan.Ty.nominal \"Diff::LCS\" []|expected Diff::LCS but observed Array",
+        "parameter|Diff::LCS::Change#initialize|action|Tartan.Ty.stringTy|Integer",
+        "parameter|Diff::LCS::ContextChange#initialize|action|Tartan.Ty.stringTy|Integer",
+        "parameter|Diff::LCS::ContextChange#initialize|action|Tartan.Ty.stringTy|NilClass",
+        "return|Diff::LCS#patch||Tartan.Ty.nominal \"Diff::LCS\" []|Array"
+      ]
+    },
+    "erubi": {
+      "observed": 10,
+      "violated": 0,
+      "matches": 8,
+      "unobserved": 13,
+      "violations": []
+    },
+    "excon": {
+      "observed": 19,
+      "violated": 0,
+      "matches": 9,
+      "unobserved": 208,
+      "violations": []
+    },
+    "i18n": {
+      "observed": 55,
+      "violated": 3,
+      "matches": 38,
+      "unobserved": 244,
+      "violations": [
+        "container|I18n::Base#config=||Tartan.Ty.nominal \"I18n::Config\" []|expected I18n::Config but observed Fiber",
+        "parameter|I18n::Backend::Simple::Implementation#lookup|scope|Tartan.Ty.nominal \"Array\" [Tartan.Ty.top]|NilClass",
+        "return|I18n::Base#config=||Tartan.Ty.nominal \"I18n::Config\" []|Fiber",
+        "return|I18n::Utils.deep_merge!||Tartan.Ty.nominal \"Hash\" [Tartan.Ty.top, Tartan.Ty.top]|Concurrent::Hash"
+      ]
+    },
+    "jwt": {
+      "observed": 128,
+      "violated": 2,
+      "matches": 22,
+      "unobserved": 196,
+      "violations": [
+        "container|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Ecdsa",
+        "container|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Ecdsa",
+        "container|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Hmac",
+        "container|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::MlDsa",
+        "container|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::None",
+        "container|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Ps",
+        "container|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Rsa",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Ecdsa",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Ecdsa",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Hmac",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::MlDsa",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::None",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Ps",
+        "container|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|expected JWT::JWA::SigningAlgorithm but observed JWT::JWA::Rsa",
+        "parameter|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ecdsa",
+        "parameter|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Hmac",
+        "parameter|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::MlDsa",
+        "parameter|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::None",
+        "parameter|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ps",
+        "parameter|JWT::JWA.register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Rsa",
+        "parameter|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ecdsa",
+        "parameter|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Hmac",
+        "parameter|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::MlDsa",
+        "parameter|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::None",
+        "parameter|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ps",
+        "parameter|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm|algo|Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Rsa",
+        "return|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ecdsa",
+        "return|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Hmac",
+        "return|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::MlDsa",
+        "return|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::None",
+        "return|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ps",
+        "return|JWT::JWA.register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Rsa",
+        "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ecdsa",
+        "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Hmac",
+        "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::MlDsa",
+        "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::None",
+        "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ps",
+        "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Rsa"
+      ]
+    },
+    "rack": {
+      "observed": 48,
+      "violated": 1,
+      "matches": 28,
+      "unobserved": 692,
+      "violations": [
+        "return|Rack::Lint#check_content_type||Tartan.Ty.nilTy|Rack::Utils::HeaderHash"
+      ]
+    },
+    "rake": {
+      "observed": 11,
+      "violated": 1,
+      "matches": 1,
+      "unobserved": 324,
+      "violations": [
+        "return|Rake.application||Tartan.Ty.nominal \"Rake::Application\" []|NilClass"
+      ]
+    },
+    "regexp_parser": {
+      "observed": 83,
+      "violated": 0,
+      "matches": 0,
+      "unobserved": 404,
+      "violations": []
+    },
+    "thor": {
+      "observed": 103,
+      "violated": 2,
+      "matches": 15,
+      "unobserved": 415,
+      "violations": [
+        "container|Thor.baseclass||Tartan.Ty.nominal \"Thor\" []|expected Thor but observed Class",
+        "return|Thor.baseclass||Tartan.Ty.nominal \"Thor\" []|Class",
+        "return|Thor::LineEditor.best_available||Tartan.Ty.union [Tartan.Ty.nilTy, Tartan.Ty.nominal \"Thor::LineEditor::Basic\" [], Tartan.Ty.nominal \"Thor::LineEditor::Readline\" []]|Class"
+      ]
+    },
+    "tzinfo": {
+      "observed": 100,
+      "violated": 5,
+      "matches": 17,
+      "unobserved": 252,
+      "violations": [
+        "container|TZInfo::DataSource#timezone_identifier_encoding||Tartan.Ty.nominal \"Encoding::UTF_8\" []|expected Encoding::UTF_8 but observed Encoding",
+        "container|TZInfo::DataSource.get||Tartan.Ty.nominal \"TZInfo::DataSource\" []|expected TZInfo::DataSource but observed TZInfo::DataSources::ZoneinfoDataSource",
+        "container|TZInfo::DataSources::TransitionsDataTimezoneInfo#period_for||Tartan.Ty.nominal \"TZInfo::TimezonePeriod\" []|expected TZInfo::TimezonePeriod but observed TZInfo::TransitionsTimezonePeriod",
+        "container|TZInfo::DataSources::TransitionsDataTimezoneInfo#periods_for_local||Tartan.Ty.nominal \"TZInfo::TimezonePeriod\" []|expected TZInfo::TimezonePeriod but observed Array",
+        "parameter|TZInfo::TimestampWithOffset#set_timezone_offset|timezone_offset|Tartan.Ty.nominal \"TZInfo::TimezoneOffset\" []|TZInfo::Timestamp",
+        "return|TZInfo::DataSource#timezone_identifier_encoding||Tartan.Ty.nominal \"Encoding::UTF_8\" []|Encoding",
+        "return|TZInfo::DataSource.get||Tartan.Ty.nominal \"TZInfo::DataSource\" []|TZInfo::DataSources::ZoneinfoDataSource",
+        "return|TZInfo::DataSources::TransitionsDataTimezoneInfo#period_for||Tartan.Ty.nominal \"TZInfo::TimezonePeriod\" []|TZInfo::TransitionsTimezonePeriod",
+        "return|TZInfo::DataSources::TransitionsDataTimezoneInfo#periods_for_local||Tartan.Ty.nominal \"TZInfo::TimezonePeriod\" []|Array"
+      ]
+    },
+    "zeitwerk": {
+      "observed": 17,
+      "violated": 0,
+      "matches": 2,
+      "unobserved": 128,
+      "violations": []
+    }
+  }
+}

@@ -325,6 +325,9 @@ confirmed bug.
 **Sanitizer check.** Four extensions were rebuilt with AddressSanitizer and UndefinedBehaviorSanitizer
 (`CFLAGS`/`LDFLAGS`/`DLDFLAGS` set to `-fsanitize=address,undefined`) and run with a Ruby driver over the public API:
 `msgpack-1.8.2`, `json-2.19.9`, `oj-3.17.3` and `zlib-3.2.3`. All four runs exited 0 with no sanitizer report.
+This part is a dated manual snapshot, not a CI gate: the four drivers were not committed and the sanitizer build is
+not scripted, so the table is not re-run automatically. The audit table above is also a snapshot of the cached
+`cve-gems` trees; `c-audit` verdicts are covered in CI by the fixtures in `spec/fixtures/cruby_c/`.
 So **no finding from this sweep is sanitizer-confirmed**. Every finding is model-only: an access the audit cannot
 justify from the function's own guards. The earlier pilot and the sanitizer fixture (`scripts/c_sanitizers.sh`) show the
 audit catches an actual unguarded read on a miniature, but on these real extension APIs the flagged accesses are

@@ -210,6 +210,26 @@
         11,
         71
       ]
+    },
+    "check_runtime_sweep.rb": {
+      "lines": [
+        83,
+        221
+      ],
+      "branches": [
+        18,
+        101
+      ]
+    },
+    "check_snapshot_pins.rb": {
+      "lines": [
+        76,
+        98
+      ],
+      "branches": [
+        19,
+        43
+      ]
     }
   }
 }
