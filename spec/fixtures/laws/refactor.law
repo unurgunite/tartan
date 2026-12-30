@@ -1,0 +1,6 @@
+# Two equal types normalize to equal types, so a refactor may stop normalizing
+# one side of an equality.
+law normalize_congruence (a : Ty) (b : Ty)
+  requires a = b
+  ensures normalize(a) = normalize(b)
+  proof intro h; exact congrArg Tartan.Ty.normalize h

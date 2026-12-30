@@ -1,0 +1,5 @@
+# A type that is already normalized comes back from normalize unchanged.
+law normalize_roundtrip (t : Ty)
+  requires t = normalize(t)
+  ensures normalize(t) = t
+  proof intro h; exact h.symm

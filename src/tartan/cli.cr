@@ -44,6 +44,7 @@ module Tartan
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
         c-verify Prove CRuby C length clamps against the CRuby model in Lean
+        law      Prove or refute a law over the type algebra in Lean
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         yjit-audit Audit YJIT block logs for block-version mismatches
         yarv-audit Audit YARV bytecode against declarations
@@ -365,6 +366,22 @@ module Tartan
       2 a clang or option error.
       TEXT
 
+    LAW_USAGE = <<-TEXT
+      Usage: tartan law [options] FILE...
+
+      Check every law in the given .law files with `lake env lean`. A law is
+      proven when Lean accepts the generated theorem, refuted only when Lean
+      accepts the negated ensures clause at one concrete type assignment found
+      by sampling, and a cutoff otherwise.
+
+      Options:
+        --format FORMAT    text or json (default: text)
+        -h, --help         Show this help
+
+      Exit codes: 0 every law was proven, 1 a law was refuted, 2 a cutoff,
+      parse, Lean or option error.
+      TEXT
+
     C_VERIFY_USAGE = <<-TEXT
       Usage: tartan c-verify [options] PATH...
 
@@ -540,7 +557,11 @@ module Tartan
     end
 
     private def self.proof_command(command : String, args : Array(String), output : IO, error : IO, input : IO) : Int32
-      command == "c-verify" ? c_verify(args, output, error) : signature_audit(args, output, error, input)
+      case command
+      when "c-verify"        then c_verify(args, output, error)
+      when "signature-audit" then signature_audit(args, output, error, input)
+      else                        law(args, output, error)
+      end
     end
 
     private def self.audit_command(command : String, args : Array(String), output : IO, error : IO) : Int32
@@ -557,7 +578,7 @@ module Tartan
         audit_command(argv.first, argv[1..], output, error, input)
       when "declarations", "callers"
         tool_command(argv.first, argv[1..], output, error, input)
-      when "c-verify", "signature-audit"
+      when "c-verify", "signature-audit", "law"
         proof_command(argv.first, argv[1..], output, error, input)
       when "doctor" then doctor(argv[1..], output, error)
       when "lean"   then lean(argv[1..], output, error, input)
@@ -2650,6 +2671,110 @@ module Tartan
           json.field "pos", witness.pos
           json.field "len", witness.len
         end
+      end
+    end
+
+    class LawOptions
+      getter paths = [] of String
+      property format = "text"
+    end
+
+    private def self.law(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print LAW_USAGE
+        return EXIT_OK
+      end
+      options = parse_law_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan law: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan law: no input paths"
+        return EXIT_ERROR
+      end
+      law_run(options, output, error)
+    end
+
+    private def self.law_run(options : LawOptions, output : IO, error : IO) : Int32
+      lake = Process.find_executable("lake")
+      unless lake
+        error.puts "tartan law: lake is not on PATH"
+        return EXIT_ERROR
+      end
+      results = begin
+        Diagnostics::LawVerifier.check(options.paths, lake)
+      rescue ex : Laws::LawError
+        error.puts "tartan law: #{ex.message}"
+        return EXIT_ERROR
+      rescue ex : IO::Error
+        error.puts "tartan law: #{ex.message}"
+        return EXIT_ERROR
+      end
+      if options.format == "json"
+        output.puts JSON.build { |json| json_law(json, results) }
+      else
+        law_text(results, output)
+      end
+      results.any?(&.verdict.refuted?) ? EXIT_REFUTED : (results.any?(&.verdict.cutoff?) ? EXIT_ERROR : EXIT_OK)
+    end
+
+    private def self.parse_law_args(args : Array(String), error : IO) : LawOptions?
+      options = LawOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--format"
+          value = args[index + 1]?
+          error.puts "tartan law: --format requires a value" unless value
+          return unless value
+          options.format = value
+          index += 2
+        elsif arg.starts_with?("-")
+          error.puts "tartan law: unknown option #{arg}"
+          return
+        else
+          options.paths << arg
+          index = index + 1
+        end
+      end
+      options
+    end
+
+    private def self.law_text(results : Array(Diagnostics::LawVerifier::Result), output : IO) : Nil
+      results.each do |result|
+        line = "#{result.file}:#{result.line}: law #{result.name}: #{result.verdict.to_token}"
+        if witness = result.witness
+          pairs = witness.map { |param, value| "#{param} = #{value}" }.join(", ")
+          line += " (#{pairs})"
+        elsif reason = result.reason
+          line += " (#{reason})"
+        end
+        output.puts line
+      end
+    end
+
+    private def self.json_law(json : JSON::Builder, results : Array(Diagnostics::LawVerifier::Result)) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "results" do
+          json.array { results.each { |result| write_law_result(json, result) } }
+        end
+      end
+    end
+
+    private def self.write_law_result(json : JSON::Builder, result : Diagnostics::LawVerifier::Result) : Nil
+      json.object do
+        json.field "file", result.file
+        json.field "line", result.line
+        json.field "name", result.name
+        json.field "verdict", result.verdict.to_token
+        if witness = result.witness
+          json.field "witness" do
+            json.object { witness.each { |param, value| json.field param, value } }
+          end
+        end
+        json.field "reason", result.reason if result.reason
       end
     end
 

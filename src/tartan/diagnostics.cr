@@ -8,6 +8,7 @@ require "./diagnostics/reporter"
 require "./diagnostics/report"
 require "./diagnostics/verifier"
 require "./diagnostics/cruby_verifier"
+require "./diagnostics/law_verifier"
 
 module Tartan
   # Verification diagnostics shared by the CLI and the future runner.
