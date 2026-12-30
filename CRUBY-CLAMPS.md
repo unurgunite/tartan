@@ -30,6 +30,10 @@ done
 
 ## Sweep result (CRuby 4.1.0, 2026-12-29)
 
+The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
+it), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
+fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI runs it in the `CRuby corpus` job.
+
 | File | Function | Line | Verdict |
 |---|---|---|---|
 | `array.c` | `ary_slice_bang_by_rb_ary_splice` | 4631 | proven |
@@ -44,6 +48,16 @@ done
 Counts: 114 top-level `.c` files, 113 parsed by Clang, 110 with no recognised clamp, 3 with obligations (8 in total:
 8 proven, 0 refuted, 0 cutoff), 1 parse error (`addr2line.c`: the source-only tree lacks the generated headers the
 include chain asks for).
+
+The check command is:
+
+```bash
+ruby scripts/check_cruby_clamps.rb --fetch --check
+```
+
+`--write-baseline` refreshes `scripts/cruby_clamps.json` after a deliberate model change; `--self-test` exercises the
+comparison, drift and parser cases without tartan or Lean. The sweep runs one `tartan c-verify` per top-level `.c`
+file in parallel (`TARTAN_JOBS` caps the workers at 8).
 
 ## Pre-fix check (CRuby 4.0.10 `array.c`, before `004a86462b`)
 
