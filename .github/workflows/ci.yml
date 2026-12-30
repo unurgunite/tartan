@@ -403,7 +403,7 @@ jobs:
       - name: Install Ruby
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
-          ruby-version: '4.0'
+          ruby-version: '4.0.10'
 
       # The corpus is a pinned CRuby source tree, fetched into this cache and
       # never committed; the baseline keeps agreement from falling.
@@ -415,6 +415,9 @@ jobs:
 
       - name: Compare proven types with CRuby
         run: ruby scripts/check_cruby_corpus.rb --fetch --check
+
+      - name: Compare the CRuby model with the runtime
+        run: ruby scripts/check_cruby_model.rb --check
 
       - name: Check the YARV instruction table and stack effects
         run: |

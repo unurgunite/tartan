@@ -51,6 +51,16 @@
         143
       ]
     },
+    "check_cruby_model.rb": {
+      "lines": [
+        79,
+        167
+      ],
+      "branches": [
+        20,
+        61
+      ]
+    },
     "check_crystal_types.rb": {
       "lines": [
         137,
