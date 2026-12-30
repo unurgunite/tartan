@@ -60,6 +60,11 @@ agreement with it is tested by examples rather than proved.
   who produced it.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
+- `tartan c-verify` and `tartan c-audit` find Ruby headers on their own only by asking the `ruby` on `PATH` for its
+  header directories (or from a `compile_commands.json`); a different Ruby's headers need `--include`, and the headers
+  used are the ones installed on the machine, not a pinned copy.
+- A cached `c-verify` verdict is reused while the obligation text, Lean toolchain, core digest and emitter digest are
+  unchanged; the cache is keyed on the model inputs, not on the file path or line number.
 - `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
   covers tags, lengths and length clamps; the emitted statement is only as faithful as the Clang JSON AST walk, the
   clamp recogniser and the model. The C path sees one translation unit, relies on Clang for macro expansion, does not
