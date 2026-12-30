@@ -235,22 +235,18 @@ describe "tartan law CLI" do
   end
 
   it "exits 2 with a message when a law file cannot be parsed" do
-    original = ENV["PATH"]?
     Dir.mkdir_p(File.join(Dir.tempdir, "tartan-law-cli"))
     path = File.join(Dir.tempdir, "tartan-law-cli", "broken.law")
     File.write(path, "law broken (t : Ty)\n  requires t = t\n")
-    output = IO::Memory.new
-    error = IO::Memory.new
-    code = Tartan::CLI.run(["law", path], output, error)
+    with_law_lake(law_lake("fail")) do
+      output = IO::Memory.new
+      error = IO::Memory.new
+      code = Tartan::CLI.run(["law", path], output, error)
 
-    code.should eq(2)
-    error.to_s.should contain("no ensures clause")
-  ensure
-    if original
-      ENV["PATH"] = original
-    else
-      ENV.delete("PATH")
+      code.should eq(2)
+      error.to_s.should contain("no ensures clause")
     end
+  ensure
     File.delete(path) if path && File.exists?(path)
   end
 
