@@ -70,8 +70,9 @@ the sum returns an `Int` only while it fits a fixnum. The fixnum range itself is
 `Tartan.CRuby.Primitives.WellFormed`: `fixnum_range_bounds` checks the endpoints, and `int_add_wellFormed` /
 `string_size_wellFormed` show that a returned fixnum stays in range; `VALUE.fixnum` still carries an unbounded `Int`,
 so a value read out of the model is assumed well formed rather than guaranteed by its type. `rb_len_t` is modelled at
-64-bit width (`Int64`) in the emitted `c-verify` obligations; the 32-bit width is modelled separately as
-`Tartan.CRuby.Length.clamp32_bound` / `clampLegacy32_unsafe`. See
+64-bit width (`Int64`) in the emitted `c-verify` obligations and at 32-bit width (`Int32`) with
+`tartan c-verify --platform ilp32`; the 32-bit width is proved as `Tartan.CRuby.Length.clamp32_bound` /
+`clampLegacy32_unsafe`. See
 [docs/adr/0014-fixnum-range-and-rb-len-t.md](docs/adr/0014-fixnum-range-and-rb-len-t.md).
 
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:

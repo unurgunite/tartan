@@ -104,6 +104,25 @@ describe Tartan::Backends::Lean4::CrubyEmitter do
     source.should contain("Int64.maxValue")
     source.should contain("  decide")
   end
+
+  it "states the obligation over Int32 on an ilp32 platform" do
+    clamp = cruby_clamp_audit("slice_clamp.c").functions.first.clamps.first
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit(clamp, Tartan::Backends::Lean4::CrubyEmitter::Width::W32)
+
+    source.should contain("def clamp_slice_clamp (orig_len pos len : Int32) : Int32 :=")
+    source.should contain("theorem clamp_slice_clamp_bound (orig_len pos len : Int32) :")
+    source.should contain("rw [Int32.le_iff_toInt_le]")
+  end
+
+  it "states a 32-bit refutation with Int32 literals" do
+    clamp = cruby_clamp_audit("slice_clamp_legacy.c").functions.first.clamps.first
+    witness = Tartan::Backends::Lean4::CrubyEmitter::Witness.new(0_i64, 1_i64, Int32::MAX.to_i64)
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit_witness(
+      clamp, witness, Tartan::Backends::Lean4::CrubyEmitter::Width::W32)
+
+    source.should contain("(0 : Int32)")
+    source.should contain("Int32.maxValue")
+  end
 end
 
 describe Tartan::CLI do
@@ -130,6 +149,15 @@ describe Tartan::CLI do
 
     code.should eq(2)
     error.to_s.should contain("unknown format")
+  end
+
+  it "rejects an unknown platform" do
+    error = IO::Memory.new
+    path = cruby_clamp_fixture("slice_clamp.c")
+    code = Tartan::CLI.run(["c-verify", "--platform", "vax", path], IO::Memory.new, error)
+
+    code.should eq(2)
+    error.to_s.should contain("unknown platform")
   end
 
   it "proves every obligation when Lean accepts every module" do

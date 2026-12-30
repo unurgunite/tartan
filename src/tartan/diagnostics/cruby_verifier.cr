@@ -42,7 +42,8 @@ module Tartan
       # Inputs the witness search evaluates.  The additive clamp wraps only near
       # the ends of the range, so both extremes and their neighbours are enough
       # for this family; the witness is confirmed by Lean before it is reported.
-      SAMPLES = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int64::MAX, Int64::MIN, Int64::MAX - 1]
+      SAMPLES   = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int64::MAX, Int64::MIN, Int64::MAX - 1]
+      SAMPLES32 = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int32::MAX.to_i64, Int32::MIN.to_i64, Int32::MAX.to_i64 - 1]
 
       # Emits and checks every clamp in the given C files.  A parse error is
       # raised to the caller so the CLI can report it as a toolchain error.
@@ -51,13 +52,14 @@ module Tartan
         includes : Array(String) = [] of String,
         lake : String? = nil,
         workspace : String = Verifier.project_dir,
+        width : Backends::Lean4::CrubyEmitter::Width = Backends::Lean4::CrubyEmitter::Width::W64,
       ) : Array(Result)
         results = [] of Result
         paths.each do |path|
           file = Frontends::CrubyC::Parser.parse(path, includes)
           file.functions.each do |function|
             function.clamps.each do |clamp|
-              results << check_clamp(clamp, lake, workspace)
+              results << check_clamp(clamp, lake, workspace, width)
             end
           end
         end
@@ -68,14 +70,15 @@ module Tartan
         clamp : Frontends::CrubyC::Clamp,
         lake : String?,
         workspace : String,
+        width : Backends::Lean4::CrubyEmitter::Width,
       ) : Result
         result = result_for(clamp)
         unless lake
           return result.with(Verdict::Cutoff, reason: "lake is not on PATH")
         end
-        return result.with(Verdict::Proven) if compiles?(Backends::Lean4::CrubyEmitter.emit(clamp), lake, workspace)
-        if witness = witness_for(clamp)
-          if compiles?(Backends::Lean4::CrubyEmitter.emit_witness(clamp, witness), lake, workspace)
+        return result.with(Verdict::Proven) if compiles?(Backends::Lean4::CrubyEmitter.emit(clamp, width), lake, workspace)
+        if witness = witness_for(clamp, width)
+          if compiles?(Backends::Lean4::CrubyEmitter.emit_witness(clamp, witness, width), lake, workspace)
             return result.with(Verdict::Refuted, witness: witness)
           end
         end
@@ -96,13 +99,15 @@ module Tartan
       end
 
       # Looks for an input the clamp bound fails at, evaluating the two shapes
-      # with wrapping 64-bit arithmetic.  Values come from `SAMPLES` only; a
-      # verdict of refuted still needs Lean to accept the witness module.
-      private def witness_for(clamp : Frontends::CrubyC::Clamp) : Backends::Lean4::CrubyEmitter::Witness?
-        SAMPLES.each do |orig|
-          SAMPLES.each do |pos|
-            SAMPLES.each do |len|
-              next unless clamp_value(clamp, orig, pos, len) > orig &- pos
+      # with wrapping arithmetic at the platform width.  Values come from the
+      # width's sample pool only; a verdict of refuted still needs Lean to
+      # accept the witness module.
+      private def witness_for(clamp : Frontends::CrubyC::Clamp, width : Backends::Lean4::CrubyEmitter::Width) : Backends::Lean4::CrubyEmitter::Witness?
+        samples = width == Backends::Lean4::CrubyEmitter::Width::W32 ? SAMPLES32 : SAMPLES
+        samples.each do |orig|
+          samples.each do |pos|
+            samples.each do |len|
+              next unless clamp_value(clamp, orig, pos, len, width) > wrap_sub(orig, pos, width)
               return Backends::Lean4::CrubyEmitter::Witness.new(orig, pos, len)
             end
           end
@@ -110,12 +115,24 @@ module Tartan
         nil
       end
 
-      private def clamp_value(clamp : Frontends::CrubyC::Clamp, orig : Int64, pos : Int64, len : Int64) : Int64
+      private def clamp_value(clamp : Frontends::CrubyC::Clamp, orig : Int64, pos : Int64, len : Int64, width : Backends::Lean4::CrubyEmitter::Width) : Int64
         if clamp.shape.additive?
-          orig < pos &+ len ? orig &- pos : len
+          orig < wrap_add(pos, len, width) ? wrap_sub(orig, pos, width) : len
         else
-          len > orig &- pos ? orig &- pos : len
+          len > wrap_sub(orig, pos, width) ? wrap_sub(orig, pos, width) : len
         end
+      end
+
+      private def wrap_add(left : Int64, right : Int64, width : Backends::Lean4::CrubyEmitter::Width) : Int64
+        return left &+ right if width == Backends::Lean4::CrubyEmitter::Width::W64
+
+        (left.to_i32 &+ right.to_i32).to_i64
+      end
+
+      private def wrap_sub(left : Int64, right : Int64, width : Backends::Lean4::CrubyEmitter::Width) : Int64
+        return left &- right if width == Backends::Lean4::CrubyEmitter::Width::W64
+
+        (left.to_i32 &- right.to_i32).to_i64
       end
     end
   end

@@ -394,6 +394,7 @@ module Tartan
 
       Options:
         --include DIR      Add an include directory for Clang (repeatable)
+        --platform WIDTH   rb_len_t width: lp64/llp64 (Int64) or ilp32 (Int32)
         --format FORMAT    text or json (default: text)
         -h, --help       Show this help
 
@@ -2541,6 +2542,11 @@ module Tartan
       getter paths = [] of String
       getter includes = [] of String
       property format = "text"
+      property platform = "lp64"
+
+      def width : Backends::Lean4::CrubyEmitter::Width
+        Backends::Lean4::CrubyEmitter::Width.parse(@platform) || Backends::Lean4::CrubyEmitter::Width::W64
+      end
     end
 
     private def self.c_verify(args : Array(String), output : IO, error : IO) : Int32
@@ -2567,7 +2573,7 @@ module Tartan
         return EXIT_ERROR
       end
       results = begin
-        Diagnostics::CrubyVerifier.check(options.paths, options.includes, lake)
+        Diagnostics::CrubyVerifier.check(options.paths, options.includes, lake, width: options.width)
       rescue ex : Frontends::CrubyC::ParseError
         error.puts "tartan c-verify: #{ex.message}"
         return EXIT_ERROR
@@ -2613,18 +2619,32 @@ module Tartan
 
     private def self.parse_c_verify_flag(args : Array(String), index : Int32, options : CVerifyOptions, error : IO) : Int32?
       arg = args[index]
-      case arg
-      when "--format", "--include"
-        value = args[index + 1]?
-        unless value
-          error.puts "tartan c-verify: #{arg} requires a value"
-          return
-        end
-        arg == "--format" ? options.format = value : options.includes << value
-        2
-      else
-        0
+      return 0 unless arg.in?("--format", "--include", "--platform")
+
+      value = args[index + 1]?
+      unless value
+        error.puts "tartan c-verify: #{arg} requires a value"
+        return
       end
+      return unless set_c_verify_flag(arg, value, options, error)
+
+      2
+    end
+
+    private def self.set_c_verify_flag(arg : String, value : String, options : CVerifyOptions, error : IO) : Bool
+      case arg
+      when "--platform"
+        unless Backends::Lean4::CrubyEmitter::Width.parse(value)
+          error.puts "tartan c-verify: unknown platform #{value} (expected lp64, llp64 or ilp32)"
+          return false
+        end
+        options.platform = value
+      when "--format"
+        options.format = value
+      else
+        options.includes << value
+      end
+      true
     end
 
     private def self.c_verify_text(results : Array(Diagnostics::CrubyVerifier::Result), output : IO) : Nil

@@ -27,9 +27,9 @@ source file. The trusted base therefore includes:
 - the Clang JSON AST frontend, the clamp recogniser and the `Tartan.CRuby` model used by `tartan c-verify`. The C
   path reads one translation unit as Clang expands it, without inlining or interprocedural facts, and loses facts at
   function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop writes; the last three
-  are reported as cutoffs rather than assumed. The model's `rb_len_t` is a 64-bit signed integer, so the emitted
-  obligations assume a 64-bit `rb_len_t` (LP64 and 64-bit mswin); the 32-bit `rb_len_t` case is modelled separately in
-  `Tartan.CRuby.Length` (`clamp32_bound`), not in the emitted obligations;
+  are reported as cutoffs rather than assumed. The model's `rb_len_t` is a 64-bit signed integer by default, so
+  obligations are emitted over `Int64` (LP64 and 64-bit mswin); `tartan c-verify --platform ilp32` emits them over
+  `Int32` instead, matching the 32-bit `rb_len_t` in `Tartan.CRuby.Length` (`clamp32_bound`);
 - the canonical serializer, IR validator and proof-cache key;
 - the Lean emitter, including the early-return normalizer and the IR bridge encoders;
 - the declaration type parser and writer, and the bundled contract manifests under `contracts/`;
