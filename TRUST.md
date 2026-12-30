@@ -27,7 +27,9 @@ source file. The trusted base therefore includes:
 - the Clang JSON AST frontend, the clamp recogniser and the `Tartan.CRuby` model used by `tartan c-verify`. The C
   path reads one translation unit as Clang expands it, without inlining or interprocedural facts, and loses facts at
   function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop writes; the last three
-  are reported as cutoffs rather than assumed;
+  are reported as cutoffs rather than assumed. The model's `rb_len_t` is a 64-bit signed integer, so the emitted
+  obligations assume a 64-bit `rb_len_t` (LP64 and 64-bit mswin); the 32-bit `rb_len_t` case is modelled separately in
+  `Tartan.CRuby.Length` (`clamp32_bound`), not in the emitted obligations;
 - the canonical serializer, IR validator and proof-cache key;
 - the Lean emitter, including the early-return normalizer and the IR bridge encoders;
 - the declaration type parser and writer, and the bundled contract manifests under `contracts/`;
@@ -73,6 +75,9 @@ agreement with it is tested by examples rather than proved.
 - The proved primitive contracts in `Tartan.CRuby.Primitives` (`Int#+`, `Int#<`, `String#size`) are theorems about the
   modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains
   trusted data (`axiom_tcb`), audited empirically on sample receivers only; see [CONTRACTS.md](CONTRACTS.md).
+- `VALUE.fixnum` carries an unbounded `Int`. The 63-bit immediate range is an explicit invariant
+  (`Primitives.WellFormed`), proved preserved by `Integer#+` and `String#size` (`int_add_wellFormed`,
+  `string_size_wellFormed`), not a property of the type; a value obtained some other way is assumed well formed.
 
 ## Honest boundary
 

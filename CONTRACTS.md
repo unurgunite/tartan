@@ -55,9 +55,9 @@ claim is no longer audited, or when a contract entry carries an unknown trust cl
 
 | Contract | Status | Theorem | Limits |
 |----------|--------|---------|--------|
-| `Int#+/1` -> `Int` | proved | `Tartan.CRuby.Primitives.int_add_contract` | Two fixnum operands only. A sum outside the 63-bit immediate range returns the `bignum` outcome with no value attached; a non-Integer operand raises `TypeError`; coercion is not modelled. |
+| `Int#+/1` -> `Int` | proved | `Tartan.CRuby.Primitives.int_add_contract` | Two fixnum operands only. A sum outside the 63-bit immediate range returns the `bignum` outcome with no value attached; a non-Integer operand raises `TypeError`; coercion is not modelled. A returned fixnum is in the immediate range (`int_add_wellFormed`). |
 | `Int#</1` -> `Bool` | proved | `Tartan.CRuby.Primitives.int_lt_contract` | Two fixnum operands only; `true` exactly when the left operand is smaller; a non-Integer operand raises `TypeError`. |
-| `String#size/0` -> `Int` | proved | `Tartan.CRuby.Primitives.string_size_contract` | The string is modelled by its byte length only; encodings, embedded NULs and tiny/embedded string layouts are absent; a non-string receiver raises `NoMethodError`. |
+| `String#size/0` -> `Int` | proved | `Tartan.CRuby.Primitives.string_size_contract` | The string is modelled by its byte length only; encodings, embedded NULs and tiny/embedded string layouts are absent; a non-string receiver raises `NoMethodError`. A string whose byte length fits a fixnum returns a fixnum in the immediate range (`string_size_wellFormed`). |
 | `RB_TYPE_P` / `Check_Type` | proved (type guard) | `Tartan.CRuby.VALUE.checkType_some` | Tag equality in the model, not the concrete `VALUE` bit layout. |
 | all other entries | assumed (`axiom_tcb`) | none | Empirical runtime audit only. |
 
@@ -66,7 +66,13 @@ allocator, GC, method dispatch, numeric coercion, bignums as values, encodings, 
 proved row says the modelled operation returns a value refining the declared `Ty` under the stated tag hypotheses; it
 is not a proof about CRuby's C implementation. The overflow case is pinned by
 `Tartan.CRuby.Primitives.int_add_overflow_witness` (`fixnumMax + 1` promotes to `bignum`), which is why the table says
-the sum returns an `Int` only while it fits a fixnum.
+the sum returns an `Int` only while it fits a fixnum. The fixnum range itself is an explicit invariant,
+`Tartan.CRuby.Primitives.WellFormed`: `fixnum_range_bounds` checks the endpoints, and `int_add_wellFormed` /
+`string_size_wellFormed` show that a returned fixnum stays in range; `VALUE.fixnum` still carries an unbounded `Int`,
+so a value read out of the model is assumed well formed rather than guaranteed by its type. `rb_len_t` is modelled at
+64-bit width (`Int64`) in the emitted `c-verify` obligations; the 32-bit width is modelled separately as
+`Tartan.CRuby.Length.clamp32_bound` / `clampLegacy32_unsafe`. See
+[docs/adr/0014-fixnum-range-and-rb-len-t.md](docs/adr/0014-fixnum-range-and-rb-len-t.md).
 
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 

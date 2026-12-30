@@ -1377,7 +1377,9 @@ remaining limits.
 `tartan c-verify` turns the length clamps of a C body into Lean obligations. A clamp is `if (cond) { len = orig - pos; }`
 with no else branch, recognised in two shapes: the additive `orig < pos + len`, whose sum can wrap in 64-bit signed
 arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
-reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
+reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`, and it is emitted
+over `Int64`, matching a 64-bit `rb_len_t` (LP64 and 64-bit mswin); the 32-bit width is modelled separately in
+`Tartan.CRuby.Length` (`clamp32_bound`).
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
 obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).

@@ -193,6 +193,42 @@ def intAddOverflowWitnessClaim : Prop :=
     (Tartan.CRuby.VALUE.fixnum Tartan.CRuby.Primitives.fixnumMax)
     (Tartan.CRuby.VALUE.fixnum 1) = Tartan.CRuby.Primitives.Outcome.bignum
 
+/-- The fixnum immediate range has the expected endpoints and excludes one past them. -/
+def fixnumRangeBoundsClaim : Prop :=
+  Tartan.CRuby.Primitives.inFixnumRange Tartan.CRuby.Primitives.fixnumMin = true ∧
+    Tartan.CRuby.Primitives.inFixnumRange Tartan.CRuby.Primitives.fixnumMax = true ∧
+    Tartan.CRuby.Primitives.inFixnumRange (Tartan.CRuby.Primitives.fixnumMax + 1) = false ∧
+    Tartan.CRuby.Primitives.inFixnumRange (Tartan.CRuby.Primitives.fixnumMin - 1) = false ∧
+    Tartan.CRuby.Primitives.inFixnumRange 0 = true
+
+/-- `Integer#+` returns a well-formed fixnum, a bignum or a raise. -/
+def intAddWellFormedClaim : Prop :=
+  ∀ (a b : Tartan.CRuby.VALUE),
+    (∃ v, Tartan.CRuby.Primitives.intAdd a b =
+        Tartan.CRuby.Primitives.Outcome.value v ∧
+      Tartan.CRuby.Primitives.WellFormed v) ∨
+      Tartan.CRuby.Primitives.intAdd a b = Tartan.CRuby.Primitives.Outcome.bignum ∨
+      ∃ kind, Tartan.CRuby.Primitives.intAdd a b =
+        Tartan.CRuby.Primitives.Outcome.raise kind
+
+/-- `String#size` of a well-formed string returns a well-formed fixnum. -/
+def stringSizeWellFormedClaim : Prop :=
+  ∀ (v : Tartan.CRuby.VALUE),
+    Tartan.CRuby.Primitives.WellFormed v →
+    v.valueType = Tartan.CRuby.RubyType.string →
+    ∃ r, Tartan.CRuby.Primitives.stringSize v =
+        Tartan.CRuby.Primitives.Outcome.value r ∧
+      Tartan.CRuby.Primitives.WellFormed r
+
+/-- The fixed clamp is safe at 32-bit `rb_len_t` width. -/
+def clamp32BoundClaim : Prop :=
+  ∀ (orig pos len : Int32), Tartan.CRuby.Length.clamp32 orig pos len ≤ orig - pos
+
+/-- The pre-fix check wraps at 32-bit `rb_len_t` width. -/
+def clampLegacy32UnsafeClaim : Prop :=
+  ∃ orig pos len : Int32,
+    Tartan.CRuby.Length.clampLegacy32 orig pos len > orig - pos
+
 /-- Acquiring the lock keeps the lock invariant. -/
 def mutexAcquirePreservesInvariantClaim : Prop :=
   ∀ {pid : Nat} {m m' : Tartan.Concurrency.Machine},
@@ -303,6 +339,21 @@ theorem stringSizeContractClaim_holds : stringSizeContractClaim :=
 theorem intAddOverflowWitnessClaim_holds : intAddOverflowWitnessClaim :=
   Tartan.CRuby.Primitives.int_add_overflow_witness
 
+theorem fixnumRangeBoundsClaim_holds : fixnumRangeBoundsClaim :=
+  Tartan.CRuby.Primitives.fixnum_range_bounds
+
+theorem intAddWellFormedClaim_holds : intAddWellFormedClaim :=
+  Tartan.CRuby.Primitives.int_add_wellFormed
+
+theorem stringSizeWellFormedClaim_holds : stringSizeWellFormedClaim :=
+  Tartan.CRuby.Primitives.string_size_wellFormed
+
+theorem clamp32BoundClaim_holds : clamp32BoundClaim :=
+  Tartan.CRuby.Length.clamp32_bound
+
+theorem clampLegacy32UnsafeClaim_holds : clampLegacy32UnsafeClaim :=
+  Tartan.CRuby.Length.clampLegacy32_unsafe
+
 theorem mutexAcquirePreservesInvariantClaim_holds :
     mutexAcquirePreservesInvariantClaim :=
   @Tartan.Concurrency.acquire_preserves_invariant
@@ -361,6 +412,11 @@ elab "#audit_axioms" names:ident* : command => do
   Tartan.CRuby.Primitives.int_lt_contract
   Tartan.CRuby.Primitives.string_size_contract
   Tartan.CRuby.Primitives.int_add_overflow_witness
+  Tartan.CRuby.Primitives.fixnum_range_bounds
+  Tartan.CRuby.Primitives.int_add_wellFormed
+  Tartan.CRuby.Primitives.string_size_wellFormed
+  Tartan.CRuby.Length.clamp32_bound
+  Tartan.CRuby.Length.clampLegacy32_unsafe
 
   Tartan.Concurrency.acquire_preserves_invariant
   Tartan.Concurrency.acquire_rejects_second_owner
