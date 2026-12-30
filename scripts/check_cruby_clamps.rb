@@ -62,7 +62,8 @@ def self_test
     'files_parsed' => 2,
     'files_with_obligations' => 1,
     'obligations' => [
-      { 'file' => 'array.c', 'function' => 'clamp_one', 'shape' => 'subtractive', 'verdict' => 'proven' }
+      { 'file' => 'array.c', 'line' => 4631, 'function' => 'clamp_one', 'shape' => 'subtractive',
+        'verdict' => 'proven' }
     ],
     'counts' => { 'proven' => 1, 'refuted' => 0, 'cutoff' => 0 }
   }
@@ -96,6 +97,20 @@ def self_test
   removed['counts'] = { 'proven' => 0, 'refuted' => 0, 'cutoff' => 0 }
   problems = problems_for(base, removed)
   raise "dropped obligation not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('missing') }
+
+  shifted = deep_copy(base)
+  shifted['obligations'].first['line'] = 4700
+  problems = problems_for(base, shifted)
+  raise "line shift not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('4700') }
+
+  message_drift = deep_copy(base)
+  message_drift['parse_errors'] = [{ 'file' => 'array.c', 'message' => 'different compiler error' }]
+  base_with_error = deep_copy(base)
+  base_with_error['parse_errors'] = [{ 'file' => 'array.c', 'message' => 'first compiler error' }]
+  problems = problems_for(base_with_error, message_drift)
+  raise "parse error message drift not caught: #{problems.inspect}" unless problems.any? do |line|
+    line.include?('different compiler error')
+  end
 
   results = parse_results(
     '{"version":1,"results":[{"file":"/tmp/array.c","line":4631,"column":5,' \
@@ -322,16 +337,16 @@ def problems_for(baseline, current)
   after = obligation_keys(current_obligations(current))
   (after - before).each { |key| problems << "new obligation #{key}" }
   (before - after).each { |key| problems << "missing obligation #{key}" }
-  before_errors = parse_error_files(baseline)
-  after_errors = parse_error_files(current)
-  (after_errors - before_errors).each { |file| problems << "new parse error #{file}" }
-  (before_errors - after_errors).each { |file| problems << "parse error cleared #{file}" }
+  before_errors = parse_error_lines(baseline)
+  after_errors = parse_error_lines(current)
+  (after_errors - before_errors).each { |line| problems << "new parse error #{line}" }
+  (before_errors - after_errors).each { |line| problems << "parse error cleared #{line}" }
   problems
 end
 
-def parse_error_files(document)
+def parse_error_lines(document)
   errors = document['parse_errors'].is_a?(Array) ? document['parse_errors'] : []
-  errors.map { |row| row['file'].to_s }.sort
+  errors.map { |row| "#{row['file']}: #{row['message']}" }.sort
 end
 
 def baseline_obligations(baseline)
@@ -343,7 +358,9 @@ def current_obligations(current)
 end
 
 def obligation_keys(obligations)
-  obligations.map { |row| "#{row['file']}:#{row['function']}:#{row['shape']}=#{row['verdict']}" }.sort
+  obligations.map do |row|
+    "#{row['file']}:#{row['line']}:#{row['function']}:#{row['shape']}=#{row['verdict']}"
+  end.sort
 end
 
 def describe(obligation)
