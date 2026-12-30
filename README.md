@@ -428,8 +428,10 @@ tartan callers --declarations declarations.json --format json lib/
 Checks call sites across Ruby and Crystal files, or directories walked recursively, against a declarations document.
 The receiver and argument types come from the inferred IR: a call is `proven` when every argument type is a subtype
 of the declared parameter type, `refuted` with a witness when an argument is visibly outside it, and a `cutoff` when
-the receiver is ambiguous or the declaration is missing. The report is ordered by file, line and column and exits
-`1` when any call site is refuted.
+the receiver is ambiguous or the declaration is missing. An argument whose nominal type arguments the caller does
+not know, a nil-containing union the declaration does not admit, and a declared `Object` stop at a cutoff instead of
+refuting; a refutation is reserved for a visible primitive mismatch. The report is ordered by file, line and column
+and exits `1` when any call site is refuted.
 
 ### runtime
 

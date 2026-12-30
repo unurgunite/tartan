@@ -383,7 +383,9 @@ module Tartan
       d = declared.normalize
       return Match::Pass if a.to_lean == d.to_lean
       return Match::Pass if d.is_a?(IR::Type::Top) || a.is_a?(IR::Type::Bot)
+      return Match::Pass if object_nominal?(d)
       return Match::Cutoff if a.is_a?(IR::Type::Top) || a.is_a?(IR::Type::SelfTy) || d.is_a?(IR::Type::SelfTy)
+      return Match::Cutoff if object_nominal?(a)
       if result = check_actual_union(a, d)
         return result
       end
@@ -396,9 +398,35 @@ module Tartan
       check_structural(a, d)
     end
 
+    # RBS spells the untyped root class `Object` (or `BasicObject`); the type
+    # parser keeps it as a nominal because it cannot tell a class from a typo.
+    # For call-site checking it means any value, the same as `untyped`.
+    private def object_nominal?(type : IR::Type) : Bool
+      type.is_a?(IR::Type::Nominal) && (type.name == "Object" || type.name == "BasicObject")
+    end
+
     private def check_actual_union(a : IR::Type, d : IR::Type) : Match?
       return unless a.is_a?(IR::Type::Union)
+      if a.members.any?(IR::Type::NilTy) && !admits_nil?(d) && non_nil_conforms?(a, d)
+        return Match::Cutoff
+      end
       aggregate(a.members.map { |member| check_type(member, d) })
+    end
+
+    # The frontend does not narrow after an early return, so a call guarded by
+    # `return if x.nil?` still sees `nil | T` in the argument.  When the
+    # non-nil members are not themselves refuted, the nil member is a lost
+    # narrowing, not a witnessed disagreement, and the site is a cutoff.
+    private def non_nil_conforms?(a : IR::Type, d : IR::Type) : Bool
+      non_nil = a.members.reject(IR::Type::NilTy)
+      return false if non_nil.empty?
+      non_nil.none? { |member| check_type(member, d) == Match::Refuted }
+    end
+
+    private def admits_nil?(d : IR::Type) : Bool
+      normalized = d.normalize
+      return true if normalized.is_a?(IR::Type::NilTy) || normalized.is_a?(IR::Type::Top)
+      normalized.is_a?(IR::Type::Union) && normalized.members.any?(IR::Type::NilTy)
     end
 
     private def check_declared_union(a : IR::Type, d : IR::Type) : Match?
@@ -442,7 +470,9 @@ module Tartan
       a = a.as(IR::Type::Nominal)
       d = d.as(IR::Type::Nominal)
       return Match::Cutoff unless a.name == d.name
-      return Match::Refuted unless a.args.size == d.args.size
+      return Match::Pass if d.args.empty?
+      return Match::Cutoff if a.args.empty?
+      return Match::Cutoff unless a.args.size == d.args.size
       aggregate(a.args.zip(d.args).map { |left, right| check_type(left, right) })
     end
 

@@ -420,6 +420,28 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]))
   end
 
+  it "destructures a pair block parameter over an array of tuples" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol, String))", "kind": "required"}],
+       "return_type": "Array(String)"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+  end
+
+  it "destructures a pair block parameter over an array of arrays" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Array(String))", "kind": "required"}],
+       "return_type": "Array(String)"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+  end
+
   it "takes the result of each and select from the receiver" do
     source = <<-RUBY
       class Calc
