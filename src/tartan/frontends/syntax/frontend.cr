@@ -252,6 +252,7 @@ module Tartan
           translator.class_constants = context.class_constants
           translator.shared_globals = context.globals
           translator.class_ivars = context.callees.class_ivars
+          translator.untyped_ivars = context.callees.untyped_ivars
           translator.class_names = context.owners
           translator
         end
