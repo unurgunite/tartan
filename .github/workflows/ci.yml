@@ -528,7 +528,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install the compilers
-        run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
+        run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev libclang-rt-14-dev
 
       - name: Install Ruby
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
@@ -557,6 +557,17 @@ jobs:
 
       - name: Run the fixtures under the sanitizers
         run: ./scripts/c_sanitizers.sh
+
+      # The four extension archives are pinned by SHA-256 in the script and
+      # fetched into this cache, never committed.
+      - name: Cache the sanitizer extension sources
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/tartan/cve-gems
+          key: ${{ runner.os }}-sanitizer-extensions-v1
+
+      - name: Build and run the sanitizer drivers
+        run: ruby scripts/check_c_sanitizers.rb --check
 
   versions:
     name: Versions

@@ -7,21 +7,65 @@
       "violated": 0,
       "matches": 27,
       "unobserved": 119,
-      "violations": []
+      "violations": [],
+      "matched_symbols": [
+        "Addressable::IDNA.to_ascii",
+        "Addressable::IDNA.to_unicode",
+        "Addressable::Template#initialize",
+        "Addressable::Template#variables",
+        "Addressable::Template::MatchData#initialize",
+        "Addressable::Template::MatchData#variables",
+        "Addressable::URI#authority=",
+        "Addressable::URI#dup",
+        "Addressable::URI#fragment=",
+        "Addressable::URI#freeze",
+        "Addressable::URI#hash",
+        "Addressable::URI#host=",
+        "Addressable::URI#ip_based?",
+        "Addressable::URI#normalize",
+        "Addressable::URI#normalized_path",
+        "Addressable::URI#password=",
+        "Addressable::URI#path=",
+        "Addressable::URI#port=",
+        "Addressable::URI#query=",
+        "Addressable::URI#remove_composite_values",
+        "Addressable::URI#reset_ivs",
+        "Addressable::URI#save_components",
+        "Addressable::URI#scheme=",
+        "Addressable::URI#to_s",
+        "Addressable::URI#user=",
+        "Addressable::URI.ip_based_schemes",
+        "Addressable::URI.port_mapping"
+      ]
     },
     "ast": {
       "observed": 11,
       "violated": 0,
       "matches": 4,
       "unobserved": 7,
-      "violations": []
+      "violations": [],
+      "matched_symbols": [
+        "AST::Node#dup",
+        "AST::Node#to_ast",
+        "AST::Node#to_sexp",
+        "AST::Node#to_sexp_array"
+      ]
     },
     "builder": {
       "observed": 24,
       "violated": 0,
       "matches": 7,
       "unobserved": 11,
-      "violations": []
+      "violations": [],
+      "matched_symbols": [
+        "Builder::XChar.encode",
+        "Builder::XChar.unicode",
+        "Builder::XmlBase#_newline",
+        "Builder::XmlBase#initialize",
+        "Builder::XmlBase#text!",
+        "Builder::XmlMarkup#comment!",
+        "Builder::XmlMarkup#target!"
+      ]
     },
     "concurrent-ruby": {
       "observed": 170,
@@ -31,6 +75,25 @@
       "violations": [
         "container|Concurrent.global_io_executor||Tartan.Ty.nominal \"Concurrent::ExecutorService\" []|expected Concurrent::ExecutorService but observed Concurrent::CachedThreadPool",
         "return|Concurrent.global_io_executor||Tartan.Ty.nominal \"Concurrent::ExecutorService\" []|Concurrent::CachedThreadPool"
+      ],
+      "matched_symbols": [
+        "Concurrent::AbstractLocals#initialize",
+        "Concurrent::Collection::CopyOnNotifyObserverSet#ns_initialize",
+        "Concurrent::Collection::CopyOnWriteObserverSet#ns_initialize",
+        "Concurrent::Collection::NonConcurrentMapBackend#[]=",
+        "Concurrent::Collection::RubyNonConcurrentPriorityQueue#clear",
+        "Concurrent::Concern::Obligation#event",
+        "Concurrent::Concern::Obligation#init_obligation",
+        "Concurrent::Concern::Obligation#ns_set_state",
+        "Concurrent::Concern::Obligation#set_state",
+        "Concurrent::Event#ns_initialize",
+        "Concurrent::ImmediateExecutor#initialize",
+        "Concurrent::LockFreeStack::Node#initialize",
+        "Concurrent::Promise#root?",
+        "Concurrent::Promises::InternalStates::Fulfilled#initialize",
+        "Concurrent::RubyExecutorService#stop_event",
+        "Concurrent::Utility::NativeExtensionLoader#c_extensions_loaded?",
+        "Concurrent::Utility::NativeInteger#ensure_integer"
       ]
     },
     "csv": {
@@ -43,6 +106,24 @@
         "container|CSV#read||Tartan.Ty.nominal \"Rows\" []|expected Rows but observed CSV::Table",
         "return|CSV#read||Tartan.Ty.nominal \"Rows\" []|Array",
         "return|CSV#read||Tartan.Ty.nominal \"Rows\" []|CSV::Table"
+      ],
+      "matched_symbols": [
+        "CSV#normalize_converters",
+        "CSV::FieldsConverter#need_convert?",
+        "CSV::Parser#headers",
+        "CSV::Parser#prepare_line",
+        "CSV::Parser#use_headers?",
+        "CSV::Parser::Scanner#keep_drop",
+        "CSV::Row#field",
+        "CSV::Row#header_row?",
+        "CSV::Row#headers",
+        "CSV::Row#initialize",
+        "CSV::Row#to_h",
+        "CSV::Table#by_col",
+        "CSV::Table#by_col!",
+        "CSV::Table#headers",
+        "CSV::Table#initialize",
+        "CSV::Table#to_a"
       ]
     },
     "diff-lcs": {
@@ -57,6 +138,11 @@
         "parameter|Diff::LCS::ContextChange#initialize|action|Tartan.Ty.stringTy|Integer",
         "parameter|Diff::LCS::ContextChange#initialize|action|Tartan.Ty.stringTy|NilClass",
         "return|Diff::LCS#patch||Tartan.Ty.nominal \"Diff::LCS\" []|Array"
+      ],
+      "matched_symbols": [
+        "Diff::LCS::Change#unchanged?",
+        "Diff::LCS::Change.valid_action?",
+        "Diff::LCS::ContextChange#to_a"
       ]
     },
     "erubi": {
@@ -64,14 +150,35 @@
       "violated": 0,
       "matches": 8,
       "unobserved": 13,
-      "violations": []
+      "violations": [],
+      "matched_symbols": [
+        "Erubi::Engine#_dup_string_if_frozen",
+        "Erubi::Engine#add_code",
+        "Erubi::Engine#add_expression_result",
+        "Erubi::Engine#add_expression_result_escaped",
+        "Erubi::Engine#add_postamble",
+        "Erubi::Engine#add_text",
+        "Erubi::Engine#initialize",
+        "Erubi::Engine#terminate_expression"
+      ]
     },
     "excon": {
       "observed": 19,
       "violated": 0,
       "matches": 9,
       "unobserved": 208,
-      "violations": []
+      "violations": [],
+      "matched_symbols": [
+        "Excon.defaults",
+        "Excon.new",
+        "Excon::Connection#initialize",
+        "Excon::Connection#reset",
+        "Excon::Middleware::Base.valid_parameter_keys",
+        "Excon::Middleware::Expects.valid_parameter_keys",
+        "Excon::Middleware::Idempotent.valid_parameter_keys",
+        "Excon::Middleware::Instrumentor.valid_parameter_keys",
+        "Excon::Middleware::Mock.valid_parameter_keys"
+      ]
     },
     "i18n": {
       "observed": 55,
@@ -83,6 +190,46 @@
         "parameter|I18n::Backend::Simple::Implementation#lookup|scope|Tartan.Ty.nominal \"Array\" [Tartan.Ty.top]|NilClass",
         "return|I18n::Base#config=||Tartan.Ty.nominal \"I18n::Config\" []|Fiber",
         "return|I18n::Utils.deep_merge!||Tartan.Ty.nominal \"Hash\" [Tartan.Ty.top, Tartan.Ty.top]|Concurrent::Hash"
+      ],
+      "matched_symbols": [
+        "I18n.new_double_nested_cache",
+        "I18n::Backend::Base#default",
+        "I18n::Backend::Base#exists?",
+        "I18n::Backend::Base#interpolate",
+        "I18n::Backend::Base#resolve",
+        "I18n::Backend::Base#translate",
+        "I18n::Backend::Simple::Implementation#init_translations",
+        "I18n::Backend::Simple::Implementation#initialized?",
+        "I18n::Backend::Simple::Implementation#store_translations",
+        "I18n::Backend::Simple::Implementation#translations",
+        "I18n::Base#available_locales=",
+        "I18n::Base#available_locales_initialized?",
+        "I18n::Base#backend",
+        "I18n::Base#config",
+        "I18n::Base#default_locale=",
+        "I18n::Base#default_separator",
+        "I18n::Base#enforce_available_locales",
+        "I18n::Base#enforce_available_locales!",
+        "I18n::Base#load_path",
+        "I18n::Base#locale",
+        "I18n::Base#locale=",
+        "I18n::Base#normalize_keys",
+        "I18n::Config#available_locales",
+        "I18n::Config#available_locales=",
+        "I18n::Config#available_locales_initialized?",
+        "I18n::Config#available_locales_set",
+        "I18n::Config#backend",
+        "I18n::Config#default_locale",
+        "I18n::Config#default_locale=",
+        "I18n::Config#default_separator",
+        "I18n::Config#enforce_available_locales",
+        "I18n::Config#interpolation_patterns",
+        "I18n::Config#load_path",
+        "I18n::Config#locale",
+        "I18n::Config#locale=",
+        "I18n::Config#owner=",
+        "I18n::Utils.deep_symbolize_keys",
+        "I18n::Utils.deep_symbolize_keys_in_object"
       ]
     },
     "jwt": {
@@ -129,6 +276,30 @@
         "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::None",
         "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Ps",
         "return|JWT::JWA::SigningAlgorithm::ClassMethods#register_algorithm||Tartan.Ty.nominal \"JWT::JWA::SigningAlgorithm\" []|JWT::JWA::Rsa"
+      ],
+      "matched_symbols": [
+        "JWT::Claims::Expiration#initialize",
+        "JWT::Claims::NotBefore#initialize",
+        "JWT::Claims::Required#initialize",
+        "JWT::Configuration#configuration",
+        "JWT::Configuration::Container#initialize",
+        "JWT::Configuration::Container#reset!",
+        "JWT::Configuration::DecodeConfiguration#initialize",
+        "JWT::Configuration::DecodeConfiguration#to_h",
+        "JWT::Configuration::JwkConfiguration#initialize",
+        "JWT::EncodedToken#parser",
+        "JWT::EncodedToken#unverified_payload",
+        "JWT::EncodedToken::SegmentParser#initialize",
+        "JWT::EncodedToken::SignatureVerifier#initialize",
+        "JWT::JWA.algorithms",
+        "JWT::JWA::Ecdsa#initialize",
+        "JWT::JWA::Hmac#initialize",
+        "JWT::JWA::None#initialize",
+        "JWT::JWA::None#sign",
+        "JWT::JWA::SignerContext#initialize",
+        "JWT::JWA::SigningAlgorithm#valid_alg?",
+        "JWT::JWK.classes",
+        "JWT::JWK::KidAsKeyDigest#initialize"
       ]
     },
     "rack": {
@@ -138,6 +309,36 @@
       "unobserved": 692,
       "violations": [
         "return|Rack::Lint#check_content_type||Tartan.Ty.nilTy|Rack::Utils::HeaderHash"
+      ],
+      "matched_symbols": [
+        "Rack::BodyProxy#initialize",
+        "Rack::ContentLength#call",
+        "Rack::ContentLength#initialize",
+        "Rack::Lint#check_content_length",
+        "Rack::Lint#check_headers",
+        "Rack::Lint#check_status",
+        "Rack::Lint#initialize",
+        "Rack::Lint::ErrorWrapper#initialize",
+        "Rack::Lint::InputWrapper#initialize",
+        "Rack::MockRequest.env_for",
+        "Rack::MockRequest.parse_uri_rfc2396",
+        "Rack::QueryParser#initialize",
+        "Rack::QueryParser#make_params",
+        "Rack::QueryParser#parse_query",
+        "Rack::QueryParser#unescape",
+        "Rack::QueryParser.make_default",
+        "Rack::QueryParser::Params#initialize",
+        "Rack::QueryParser::Params#to_h",
+        "Rack::Request#initialize",
+        "Rack::Request::Env#get_header",
+        "Rack::Request::Env#initialize",
+        "Rack::Request::Helpers#path_info",
+        "Rack::Response#finish",
+        "Rack::Response#initialize",
+        "Rack::Utils#build_query",
+        "Rack::Utils#escape_html",
+        "Rack::Utils#status_code",
+        "Rack::Utils#unescape"
       ]
     },
     "rake": {
@@ -147,6 +348,9 @@
       "unobserved": 324,
       "violations": [
         "return|Rake.application||Tartan.Ty.nominal \"Rake::Application\" []|NilClass"
+      ],
+      "matched_symbols": [
+        "Rake::Application#initialize"
       ]
     },
     "regexp_parser": {
@@ -154,7 +358,8 @@
       "violated": 0,
       "matches": 0,
       "unobserved": 404,
-      "violations": []
+      "violations": [],
+      "matched_symbols": []
     },
     "thor": {
       "observed": 103,
@@ -165,6 +370,23 @@
         "container|Thor.baseclass||Tartan.Ty.nominal \"Thor\" []|expected Thor but observed Class",
         "return|Thor.baseclass||Tartan.Ty.nominal \"Thor\" []|Class",
         "return|Thor::LineEditor.best_available||Tartan.Ty.union [Tartan.Ty.nilTy, Tartan.Ty.nominal \"Thor::LineEditor::Basic\" [], Tartan.Ty.nominal \"Thor::LineEditor::Readline\" []]|Class"
+      ],
+      "matched_symbols": [
+        "Thor.disable_required_check",
+        "Thor.method_at_least_one_option_names",
+        "Thor.method_exclusive_option_names",
+        "Thor.stop_on_unknown_option",
+        "Thor::Arguments#remaining",
+        "Thor::Base.subclass_files",
+        "Thor::Base.subclasses",
+        "Thor::Base::ClassMethods#commands",
+        "Thor::Base::ClassMethods#no_commands_context",
+        "Thor::Command#hidden?",
+        "Thor::LineEditor::Basic#initialize",
+        "Thor::NestedContext#initialize",
+        "Thor::Options#remaining",
+        "Thor::Shell::Basic#initialize",
+        "Thor::Shell::Basic#set_color"
       ]
     },
     "tzinfo": {
@@ -182,6 +404,25 @@
         "return|TZInfo::DataSource.get||Tartan.Ty.nominal \"TZInfo::DataSource\" []|TZInfo::DataSources::ZoneinfoDataSource",
         "return|TZInfo::DataSources::TransitionsDataTimezoneInfo#period_for||Tartan.Ty.nominal \"TZInfo::TimezonePeriod\" []|TZInfo::TransitionsTimezonePeriod",
         "return|TZInfo::DataSources::TransitionsDataTimezoneInfo#periods_for_local||Tartan.Ty.nominal \"TZInfo::TimezonePeriod\" []|Array"
+      ],
+      "matched_symbols": [
+        "TZInfo::AnnualRules#initialize",
+        "TZInfo::ConcurrentStringDeduper#create_hash",
+        "TZInfo::DataSource#initialize",
+        "TZInfo::DataSources::ConstantOffsetDataTimezoneInfo#initialize",
+        "TZInfo::DataSources::DataTimezoneInfo#create_timezone",
+        "TZInfo::DataSources::PosixTimeZoneParser#initialize",
+        "TZInfo::DataSources::ZoneinfoReader#initialize",
+        "TZInfo::DataTimezone#canonical_zone",
+        "TZInfo::DayOfWeekTransitionRule#is_always_first_day_of_year?",
+        "TZInfo::InfoTimezone#info",
+        "TZInfo::StringDeduper#create_hash",
+        "TZInfo::TimeWithOffset#set_timezone_offset",
+        "TZInfo::TimezoneOffset#dst?",
+        "TZInfo::TimezonePeriod#initialize",
+        "TZInfo::TimezoneTransition#initialize",
+        "TZInfo::TimezoneTransition#local_end_at",
+        "TZInfo::TransitionsTimezonePeriod#initialize"
       ]
     },
     "zeitwerk": {
@@ -189,7 +430,11 @@
       "violated": 0,
       "matches": 2,
       "unobserved": 128,
-      "violations": []
+      "violations": [],
+      "matched_symbols": [
+        "Zeitwerk::Loader#initialize",
+        "Zeitwerk::Loader#setup"
+      ]
     }
   }
 }

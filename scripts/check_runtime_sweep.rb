@@ -93,6 +93,13 @@ def self_test
   problems = problems_for(base, violated)
   raise "new violation not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('violated') }
 
+  swapped = deep_copy(base)
+  swapped['gems']['addressable']['matched_symbols'] = ['Addressable#other']
+  problems = problems_for(base.merge('gems' => { 'addressable' => base['gems']['addressable'].merge(
+    'matched_symbols' => ['Addressable#first']
+  ) }), swapped)
+  raise "matched-symbol drift not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('matched') }
+
   drift = deep_copy(base)
   drift['gems']['addressable']['observed'] = 96
   problems = problems_for(base, drift)
@@ -276,7 +283,8 @@ def observe(spec, lib, decl)
     'violated' => summary['violated'].to_i,
     'matches' => summary['matches'].to_i,
     'unobserved' => summary['unobserved'].to_i,
-    'violations' => violations
+    'violations' => violations,
+    'matched_symbols' => matched_symbols(document)
   }
 end
 
@@ -308,6 +316,13 @@ def violation_rows(document)
     end
   end
   rows.uniq.sort
+end
+
+# Which methods matched, not just how many: a swap that keeps the counts
+# identical is still drift.
+def matched_symbols(document)
+  methods = document['methods'].is_a?(Array) ? document['methods'] : []
+  methods.select { |method| method['status'] == 'matches' }.map { |method| method['symbol'].to_s }.sort
 end
 
 def report(measured, options)
@@ -372,6 +387,10 @@ def problems_for(baseline, current)
     after_rows = after['violations'].is_a?(Array) ? after['violations'] : []
     (after_rows - before_rows).each { |row| problems << "#{name}: new violation #{row}" }
     (before_rows - after_rows).each { |row| problems << "#{name}: missing violation #{row}" }
+    before_matches = before['matched_symbols'].is_a?(Array) ? before['matched_symbols'] : []
+    after_matches = after['matched_symbols'].is_a?(Array) ? after['matched_symbols'] : []
+    (after_matches - before_matches).each { |row| problems << "#{name}: newly matched #{row}" }
+    (before_matches - after_matches).each { |row| problems << "#{name}: no longer matched #{row}" }
   end
   problems
 end

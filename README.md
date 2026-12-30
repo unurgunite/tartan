@@ -1131,6 +1131,7 @@ ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_conformance_fuzz.rb --self-test
 ruby scripts/check_runtime_sweep.rb --check
 ruby scripts/check_snapshot_pins.rb --self-test
+ruby scripts/check_c_sanitizers.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
@@ -1172,6 +1173,9 @@ when the observed, violated, matched or unobserved counts or the violation set d
 comparison and parser. `ruby scripts/check_snapshot_pins.rb --check` checks that the external project snapshots quoted
 in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits and versions in
 `scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
+`ruby scripts/check_c_sanitizers.rb --check` builds the json, msgpack, oj and zlib extensions from the pinned gem
+archives with AddressSanitizer and UndefinedBehaviorSanitizer, runs the committed drivers under
+`spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 

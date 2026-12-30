@@ -230,6 +230,16 @@
         19,
         43
       ]
+    },
+    "check_c_sanitizers.rb": {
+      "lines": [
+        61,
+        164
+      ],
+      "branches": [
+        12,
+        73
+      ]
     }
   }
 }
