@@ -20,8 +20,11 @@ inductive Lock where
 
 /-- A mutex plus a shared counter. -/
 structure Machine where
+  /-- The lock state: free or held. -/
   lock : Lock
+  /-- The thread id holding the lock, if any. -/
   owner : Option Nat
+  /-- The shared counter protected by the lock. -/
   counter : Nat
   deriving DecidableEq, Repr
 
