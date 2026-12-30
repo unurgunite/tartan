@@ -58,6 +58,25 @@ describe Tartan::Callers do
     text_output.to_s.should contain("callers: 1 proven, 1 refuted, 1 cutoff")
   end
 
+  it "cuts off what the caller does not know instead of refuting it" do
+    declarations = Tartan::Contracts::Declarations.load(callers_fixture("generics.json"))
+    report = Tartan::Callers.analyze([callers_fixture("generics.rb")], declarations)
+
+    report.count("proven").should eq(2)
+    report.count("refuted").should eq(0)
+    report.count("cutoff").should eq(2)
+    report.exit_code.should eq(0)
+
+    sites = report.sites
+    any_hash = sites.find!(&.caller.==("GenericsUses#any_hash"))
+    any_hash.status.should eq("cutoff")
+    any_hash.reason.to_s.should contain("cannot decide")
+    nil_union = sites.find!(&.caller.==("GenericsUses#nil_union"))
+    nil_union.status.should eq("cutoff")
+    object_arg = sites.find!(&.caller.==("GenericsUses#object_arg"))
+    object_arg.status.should eq("proven")
+  end
+
   it "rejects missing options and unknown formats" do
     output = IO::Memory.new
     error = IO::Memory.new

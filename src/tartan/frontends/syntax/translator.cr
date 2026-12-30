@@ -1071,7 +1071,25 @@ module Tartan
         # parameter is `Top` and the body says nothing it cannot support.
         private def block_param_types(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
           return [] of IR::Type if count.zero?
-          hash_block_params(name, type, count) || element_block_params(name, type, count)
+          hash_block_params(name, type, count) ||
+            tuple_block_params(name, type, count) ||
+            element_block_params(name, type, count)
+        end
+
+        # A block over an array of pairs destructures each pair: the two
+        # parameters of `pairs.each { |k, v| }` bind the two elements, not the
+        # pair twice.  With an index parameter the second binding is the index.
+        private def tuple_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)?
+          return if count == 1 || name == "each_with_index" || name == "with_index"
+          return unless type.is_a?(IR::Type::Nominal) && type.name != "Hash"
+          element = collection_element(type)
+          if element.is_a?(IR::Type::Tuple) && element.elems.size == count
+            return element.elems
+          end
+          if element.is_a?(IR::Type::Nominal) && element.name == "Array" && element.args.size == 1
+            return Array(IR::Type).new(count) { element.args.first }
+          end
+          nil
         end
 
         # A hash yields a pair to the blocks that walk it: `h.each { |k, v| }`

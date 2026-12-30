@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan 0.5.0",
+  "methods": [
+    {"owner": "Holder", "method": "count", "class_method": false,
+     "params": [{"name": "n", "type": "Integer", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "Holder", "method": "echo", "class_method": false,
+     "params": [{"name": "s", "type": "String", "kind": "required"}],
+     "return_type": "String"},
+    {"owner": "Holder", "method": "accept", "class_method": false,
+     "params": [{"name": "o", "type": "Object", "kind": "required"}],
+     "return_type": "Object"},
+    {"owner": "Holder", "method": "pair", "class_method": false,
+     "params": [{"name": "h", "type": "Hash(Symbol, Object)", "kind": "required"}],
+     "return_type": "Hash(Symbol, Object)"},
+    {"owner": "GenericsUses", "method": "good", "class_method": false,
+     "params": [{"name": "holder", "type": "Holder", "kind": "required"}],
+     "return_type": "Integer"},
+    {"owner": "GenericsUses", "method": "nil_union", "class_method": false,
+     "params": [{"name": "holder", "type": "Holder", "kind": "required"},
+                {"name": "flag", "type": "Bool", "kind": "required"}],
+     "return_type": "String"},
+    {"owner": "GenericsUses", "method": "object_arg", "class_method": false,
+     "params": [{"name": "holder", "type": "Holder", "kind": "required"}],
+     "return_type": "Object"},
+    {"owner": "GenericsUses", "method": "any_hash", "class_method": false,
+     "params": [{"name": "holder", "type": "Holder", "kind": "required"}],
+     "return_type": "Hash(Symbol, Object)"}
+  ]
+}
