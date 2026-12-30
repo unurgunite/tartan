@@ -496,6 +496,9 @@ jobs:
       - name: Check gem RBS conformance harness
         run: ruby scripts/check_gem_rbs.rb --self-test
 
+      - name: Exercise the conformance fuzzer
+        run: ruby scripts/check_conformance_fuzz.rb --self-test
+
   c-tooling:
     name: C tooling
     runs-on: ubuntu-22.04

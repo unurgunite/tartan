@@ -1112,6 +1112,7 @@ ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
 ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
+ruby scripts/check_conformance_fuzz.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
@@ -1136,6 +1137,15 @@ the `Tartan.CRuby` model with real CRuby values on a finite grid, keeps `scripts
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
+
+`ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs over primitive
+parameters and runs each one through `tartan verify` and the real Ruby runtime. A program is `proven` or `refuted`
+by TARTAN and the returned classes are compared with the declaration: a proven case whose runtime value violates the
+declaration is a divergence, and is shrunk by replacing subexpressions and inputs with simpler ones until it stops
+reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not
+from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as
+unsupported rather than agreement, and a refuted case whose runtime value still conforms is counted as an unconfirmed
+refutation. `--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
