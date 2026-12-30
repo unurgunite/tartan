@@ -245,4 +245,17 @@ describe Tartan::Diagnostics::CrubyVerifier do
     includes.should contain(File.dirname(cruby_clamp_fixture("slice_clamp.c")))
     FileUtils.rm_rf(dir)
   end
+
+  it "splits a compile_commands command string honouring quoted paths" do
+    dir = File.join(Dir.tempdir, "tartan-cc-#{Process.pid}-#{Random.rand(1_000_000)}")
+    spaced = File.join(dir, "include dir")
+    Dir.mkdir_p(spaced)
+    target = File.join(dir, "unit.c")
+    File.write(target, "#include \"ruby_stub.h\"\nlong f(long x) { return x; }\n")
+    File.write(File.join(dir, "compile_commands.json"),
+      %([{"directory":"#{dir}","file":"unit.c","command":"clang -I'#{spaced}' -c unit.c"}]))
+    includes = Tartan::Frontends::CrubyC::Parser.compile_database_includes(target)
+    includes.should contain(spaced)
+    FileUtils.rm_rf(dir)
+  end
 end

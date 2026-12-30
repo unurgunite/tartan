@@ -12,6 +12,44 @@ module Tartan
 
       # Parses C with Clang's JSON AST and builds the small LowIR the audit
       # needs: functions, calls, type checks and field accesses with spans.
+      # Splits a compile_commands `command` string into argv, honouring
+      # single/double quotes and backslash escapes so paths with spaces work.
+      class CommandWords
+        getter words = [] of String
+        @word = String::Builder.new
+        @quote : Char? = nil
+        @escaped = false
+
+        def initialize(command : String)
+          command.each_char { |char| consume(char) }
+          flush
+        end
+
+        private def consume(char : Char) : Nil
+          if @escaped
+            @word << char
+            @escaped = false
+          elsif @quote.nil? && char == '\\'
+            @escaped = true
+          elsif @quote.nil? && (char == '"' || char == '\'')
+            @quote = char
+          elsif char == @quote
+            @quote = nil
+          elsif @quote.nil? && char.whitespace?
+            flush
+          else
+            @word << char
+          end
+        end
+
+        private def flush : Nil
+          return if @word.empty?
+
+          @words << @word.to_s
+          @word = String::Builder.new
+        end
+      end
+
       module Parser
         extend self
 
@@ -141,7 +179,7 @@ module Tartan
           end
           command = entry["command"]?.try(&.as_s?)
           return [] of String unless command
-          includes_from(command.split)
+          includes_from(CommandWords.new(command).words)
         end
 
         private def find_compile_database(dir : String) : String?
