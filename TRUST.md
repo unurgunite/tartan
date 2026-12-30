@@ -55,6 +55,10 @@ agreement with it is tested by examples rather than proved.
   clamp recogniser and the model. The C path sees one translation unit, relies on Clang for macro expansion, does not
   inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
   cutoffs.
+- A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the
+  declared return type and the inferred body type, but the body type is inferred by the frontend, so a lost narrowing
+  or an unmodelled construct can make a declaration look false when it holds at runtime. A candidate the static filter
+  does not select, or one Lean accepts, says nothing either way.
 - A cutoff is not counted as a proof in coverage or agreement numbers.
 - The proved primitive contracts in `Tartan.CRuby.Primitives` (`Int#+`, `Int#<`, `String#size`) are theorems about the
   modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains

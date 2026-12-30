@@ -480,6 +480,25 @@ form uploads to GitHub code scanning. A file the frontend cannot read becomes on
 stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an execution
 error or a cutoff.
 
+### signature-audit
+
+```shell
+tartan signature-audit lib/ --declarations sig/
+tartan signature-audit lib/ --declarations declarations.json --format json
+```
+
+Finds declared return types that the method body contradicts. A static pass selects candidates — a union carrying
+`nil` against a declaration that does not admit it, a different primitive, or the same nominal with a different
+number of type arguments — and Lean checks each emitted obligation. A candidate Lean rejects prints as
+`<symbol>: declared <type>, body <type>, witness <value>` and exits `1`; a candidate Lean accepts is printed as
+skipped, and a clean tree exits `0`. `--declarations` accepts a declarations JSON document, an RBS or RBI file or
+directory converted on the fly, or `-` for stdin; `--gem NAME --gem-version VERSION` reads cached RBS for a gem.
+Exit `2` is an option or toolchain error.
+
+A finding is a witness, not proof of a bug: it says the declared type and the inferred body type cannot both hold
+under the Lean model, and the inferred type can itself be an approximation. The nil-union candidate is only picked
+when a nil literal is what the body returns on some path, so an unmodelled `||` does not produce one.
+
 ### corpus
 
 ```shell
