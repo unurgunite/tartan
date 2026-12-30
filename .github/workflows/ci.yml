@@ -265,6 +265,9 @@ jobs:
       - name: Round-trip the pure IR back to Ruby
         run: ruby scripts/check_round_trip.rb
 
+      - name: Validate the SARIF audit report
+        run: ruby scripts/check_sarif.rb --self-test && ruby scripts/check_sarif.rb --report corpus/crystal
+
   jit-diff:
     name: JIT differential (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-latest

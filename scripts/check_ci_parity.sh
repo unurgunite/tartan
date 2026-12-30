@@ -87,6 +87,9 @@ fi
 if [[ -f "$root/scripts/check_conformance_fuzz.rb" ]]; then
   require_both "conformance fuzzer" "ruby scripts/check_conformance_fuzz.rb"
 fi
+if [[ -f "$root/scripts/check_sarif.rb" ]]; then
+  require_both "SARIF report" "ruby scripts/check_sarif.rb"
+fi
 if [[ -f "$root/scripts/check_crystal_types.rb" ]]; then
   require_both "Crystal type differential" "ruby scripts/check_crystal_types.rb"
 fi
