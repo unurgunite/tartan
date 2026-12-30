@@ -8,6 +8,31 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.5.0] — 2026-12-30
+
+This release adds Lean-checked obligations for CRuby C length clamps, a law checker over the type algebra, primitive contract proofs over modelled CRuby values, a signature audit, a unified report, and tighter call-site, path-fact and instance-variable inference.
+
+### Added
+
+- `tartan c-verify` recognises the additive and subtractive CRuby length-clamp shapes from the Clang JSON AST, emits a Lean `Int64` obligation and reports proven, refuted (only with a Lean-accepted witness) or cutoff; `CRUBY-CLAMPS.md` records the 8 proven clamps across v4.1.0 `array.c`, `re.c` and `string.c`.
+- `Tartan.CRuby.Length` and `Tartan.CRuby.Bounds` model signed 64-bit clamps and element bounds; `Tartan.CRuby.Primitives` proves `Int#+`, `Int#<` and `String#size` over modelled values with the overflow witness `fixnumMax + 1 → bignum`, linked from `contracts/ruby/theorems.json`.
+- `tartan law` checks equalities over `Tartan.Ty` with Lean-checked proofs and bounded witness search; `tartan signature-audit` scans declarations for primitive, nil-union and nominal-arity mismatches and confirms them through Lean; `tartan report` emits deterministic markdown, JSON and SARIF reports.
+- `scripts/check_conformance_fuzz.rb` generates typed Ruby programs, compares TARTAN verdicts with real runtime classes and shrinks any divergence; `scripts/check_cruby_model.rb` compares the modelled CRuby tags and lengths against the running Ruby headers (187 cases, 0 mismatches on Ruby 4.0.10).
+- `lean/Tartan/Mutex.lean` models `Mutex#synchronize` as a standalone prototype and `EXPERIMENTS.md` records the concurrency decision; `tartan c-audit` attaches linear path facts to every check and access and emits cutoffs at goto/loop/switch joins.
+- `STEEP.md`, `RUNTIME-SWEEP.md` and the trust-boundary sections in `TRUST.md` and `FIDELITY.md` record external measurements and the limits of the CRuby C model.
+
+### Changed
+
+- `tartan callers` stops refuting unknown nominal arity, nil-containing unions the declaration does not admit and declared `Object`, and the Ruby frontend destructures tuple/array block parameters positionally.
+- Instance-variable types are collected across the whole class and through setter writes, while fields never set by `initialize` stay unknown; a raise path adds a named `raise_path` assumption.
+- `scripts/check_lean_tests.sh` escapes theorem names containing `?`, and the CRuby corpus job pins Ruby 4.0.10.
+
+### Limitations
+
+- c-verify recognises only two clamp shapes, samples a fixed set of 64-bit values for refutations and does not cache C obligations yet; its proofs cover the `Tartan.CRuby` model, not CRuby execution.
+- The C-path facts are a linear path approximation, not a CFG dataflow fixpoint; `tartan report` runs Lean per file; and `tartan law` witness modules must reduce under `decide`.
+- External measurement tables are dated snapshots rather than CI-checked numbers, and the frontends still do not narrow locals after early returns or resolve Crystal type aliases.
+
 ## [0.4.0] — 2026-12-29
 
 This release opens three bytecode and JIT audits over the same IR, widens the Crystal and Ruby frontends on the
