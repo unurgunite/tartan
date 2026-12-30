@@ -60,6 +60,55 @@ agreement with it is tested by examples rather than proved.
   modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains
   trusted data (`axiom_tcb`), audited empirically on sample receivers only; see [CONTRACTS.md](CONTRACTS.md).
 
+## Honest boundary
+
+A result is only useful if a reader knows what it excludes. This section states the boundary with numbers for one
+reproducible project and links to the findings that came out of it.
+
+**What each verdict means in practice.** `refuted` is reserved for an obligation TARTAN can show false, and today that
+means two different primitive types (`Tartan.Ty.stringTy` versus `Tartan.Ty.intTy`): no `Tartan.Subtype` rule relates
+distinct primitives, so the mismatch is a counterexample. Any other failed Lean run stays a limit of the run, reported as
+`cutoff` with a reason. `proven` means Lean accepted the theorem for the translated IR under the listed premises.
+`cutoff` means the method is outside the translated subset or needs a premise TARTAN does not model. Absence of
+refutation is not absence of bugs: a cutoff carries no information about the code's type correctness, and a proven
+method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
+
+**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-30:
+
+```shell
+./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig
+./bin/tartan coverage --declarations /tmp/docscribe_decl.json ~/projects/docscribe/lib --format json
+./bin/tartan coverage ~/projects/docscribe/lib --format json
+```
+
+| Run | Methods | Proven | Conditional | Refuted | Cutoff | Proven ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| with converted `sig/` | 1,379 | 400 | 11 | 1 | 967 | 0.2901 |
+| without declarations | 1,379 | 325 | 10 | 0 | 1,044 | 0.2357 |
+
+Most of the project is cut off. With declarations the 967 cutoffs are 467 `cutoff.missing_contract`, 254
+`cutoff.dynamic_dispatch`, 197 `cutoff.unsupported_syntax`, 41 `cutoff.search_limit_exceeded` and 8
+`cutoff.declared_shape`. A `tartan coverage` run over the same tree prints that breakdown, and `tartan report` writes
+the per-method verdicts, premises and reasons in one document.
+
+**Why the boundary is where it is.** The Ruby frontend translates a subset of the language, so blocks, `super` without
+arguments, `yield` and many `[]` calls are cut off rather than guessed. There is no interprocedural inference: a call
+without a contract becomes a `Tartan.CallTyping` premise, and a premise that restates the method's own goal is a cutoff
+rather than a conditional proof (`tartan.tautological_premises`). `--strict` reports any open premise as exit code 3.
+A `refuted` verdict in `tartan callers` can come from the frontend's inferred argument type rather than from a wrong
+declaration: the call-site check compares a declared signature with an inferred type, and an inference bug looks the
+same as a signature bug until the witness is read.
+
+**Where the tool did disagree with real code.** [RBS-DRIFT.md](RBS-DRIFT.md) records runtime disagreements between
+converted gem RBS and the gems themselves (multi_xml, prism, rbs), and the five core contract overrides in
+`contracts/ruby/overrides.json` (`Int#**`, `Float#**`, `String#include?`, `String#match?`, `String#start_with?`) came from
+the same checks. The docscribe run above refutes `Docscribe::Infer::Returns#fallback_concrete_type` at
+`lib/docscribe/infer/returns.rb:1583` with the witness `nil : Tartan.Ty.nilTy is not a Tartan.Ty.stringTy`; Steep reports
+the same method only when `MethodBodyTypeMismatch` is raised from `:information` to `:error` ([STEEP.md](STEEP.md)).
+[CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records the `Array#slice!` length clamp refuted at the pre-fix revision and proven at
+the fixed one. These are examples of a witness and a re-checkable certificate, not a bug-finding rate: a grep can find
+some of the same lines, and `no refutations` over a project with this cutoff share is weak evidence of correctness.
+
 ## Where the boundary is tested
 
 Several checks keep the trusted base honest without making it verified:
