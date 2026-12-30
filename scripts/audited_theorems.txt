@@ -27,3 +27,8 @@ int_add_contract
 int_lt_contract
 string_size_contract
 int_add_overflow_witness
+
+acquire_preserves_invariant
+acquire_rejects_second_owner
+synchronize_preserves_invariant
+synchronize_increments

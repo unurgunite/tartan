@@ -121,6 +121,31 @@ Several recent changes show the protocol applied end to end.
 6. **Comparison.** A small Ruby run gives the same split: `nil` and `false` take the falsy branch, `""` and `0`
    take the truthy branch, so the truthy type keeps `String` and `Int` while the falsy side holds only `Nil | Bool`.
 
+### Concurrency: a mutex prototype and a corpus estimate
+
+1. **Observation.** TARTAN's IR has no model of Ruby concurrency: no threads, fibers, ractors, mutexes or queues. In the
+   pinned 65-gem corpus (`scripts/ruby_gem_corpus.txt`, 5,366 `.rb` files, 4,763 under `lib/`) 229 files mention one of
+   `Thread`, `Mutex`, `Monitor`, `Fiber`, `Ractor`, `Queue` or `ConditionVariable` (202 under `lib/`), and 36 of the 65
+   gems touch at least one of them (35 under `lib/`). By construct, files mentioning: `Thread` 108, `Mutex` 74, `Ractor`
+   45, `Monitor` 23, `Queue` 20, `Fiber` 16, `ConditionVariable` 4; `.synchronize` appears in 103 files.
+2. **Proposition.** A mutex is a shared cell plus a lock whose state and owner agree (`Invariant`); an acquire either
+   fails or sets the lock to held with one owner, a release only succeeds for that owner, and a `synchronize` block
+   (acquire, body, release) preserves the invariant, rejects a second acquire while held and increments the shared
+   counter exactly once.
+3. **Equivalence.** This is a model of one primitive, not of Ruby's scheduler: no fairness, no re-entrancy, no blocked
+   waiters, and no interleaving of two threads beyond calling `acquire` on the state left by the first. The corpus
+   numbers are lexical mentions, not counts of verified concurrency use, and include tests and documentation strings.
+4. **Theorem dependency check.** `lean/Tartan/Mutex.lean` proves `acquire_preserves_invariant`,
+   `acquire_rejects_second_owner`, `synchronize_preserves_invariant` and `synchronize_increments`. They are listed in
+   `lean/Tartan/Tests/Claims.lean` and accepted by `#audit_axioms` (`[propext]`).
+5. **Adapter tests.** No adapter exists: the model is not connected to the IR and no Crystal code reads `Thread`,
+   `Mutex` or `Fiber`, so the specs do not exercise it.
+6. **Comparison.** The decision is **not to integrate concurrency into the IR for v0.5.0**. Most mentions are
+   incidental (`Thread.current`, `Mutex` wrappers in metrics and caches), the translator has no representation of
+   concurrent effects or interleavings, and a proof over a single critical section would not connect to any method
+   body. The prototype stays as a standalone Lean model; if interleaving is taken up later it needs its own design
+   (effects in `EvalM`, a scheduler model and a coupling to IR calls), not an extension of the current port.
+
 ## What is not proved
 
 Tests and comparisons are evidence about the cases they cover; they are not proofs. The trust boundary in
