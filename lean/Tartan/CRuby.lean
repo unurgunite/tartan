@@ -13,6 +13,10 @@
   `VALUE`, or the C representation of ivars and buffers. Those stay runtime
   hypotheses; in particular `HeapInvariant` is an assumption about a heap
   snapshot, not a theorem about CRuby's GC.
+
+  `rb_len_t` is modelled as a wrapping 64-bit signed integer, so the length
+  arithmetic of a clamp is the modelled arithmetic, and a buffer carries the
+  invariant that an index is readable exactly below its length.
 -/
 import Tartan.Types
 import Tartan.LowTypes
@@ -268,6 +272,92 @@ theorem reshape_klass (v : VALUE) (shapeId : Nat) :
 
 end VALUE
 
+/-! ### Machine lengths
+
+`rb_len_t` is a signed 64-bit integer on the supported platforms, so a sum of
+two lengths can wrap. The clamps below are the shapes array code uses after a
+slice position was fixed up: the pre-fix check adds `pos` and `len` before
+comparing, the fixed check subtracts the already-bounded `pos` from `orig`.
+-/
+
+namespace Length
+
+/-- `RB_LEN_MAX` on a platform where `rb_len_t` is a signed 64-bit integer. -/
+def rbLenMax : Int64 := Int64.maxValue
+
+/-- Clamp `len` to the remaining length `orig - pos`, without adding. -/
+def clamp (orig pos len : Int64) : Int64 :=
+  if len > orig - pos then orig - pos else len
+
+/-- The pre-fix clamp: the check adds `pos` and `len` before comparing. -/
+def clampLegacy (orig pos len : Int64) : Int64 :=
+  if orig < pos + len then orig - pos else len
+
+theorem clamp_bound (orig pos len : Int64) : clamp orig pos len ≤ orig - pos := by
+  unfold clamp
+  split
+  · exact Int64.le_refl _
+  · rename_i hlt
+    rw [Int64.le_iff_toInt_le]
+    have hlt' : ¬ Int64.toInt (orig - pos) < Int64.toInt len := by
+      simpa [Int64.lt_iff_toInt_lt] using hlt
+    omega
+
+theorem clamp_nonneg (orig pos len : Int64) (hpos : 0 ≤ pos) (hle : pos ≤ orig)
+    (hlen : 0 ≤ len) : 0 ≤ clamp orig pos len := by
+  unfold clamp
+  split
+  · rw [Int64.le_iff_toInt_le, Int64.toInt_zero, Int64.toInt_sub_of_le orig pos hpos hle]
+    have hle' : Int64.toInt pos ≤ Int64.toInt orig := Int64.le_iff_toInt_le.mp hle
+    have hpos' : 0 ≤ Int64.toInt pos := by simpa using Int64.le_iff_toInt_le.mp hpos
+    omega
+  · exact hlen
+
+/-- The pre-fix check lets a wrapped sum through: with `orig_len = 1` and
+`pos = 1`, `pos + len` wraps negative and the clamp is skipped. -/
+theorem clampLegacy_wraps : clampLegacy 1 1 rbLenMax = rbLenMax := by decide
+
+theorem clampLegacy_unsafe : ∃ orig pos len : Int64, clampLegacy orig pos len > orig - pos :=
+  ⟨1, 1, rbLenMax, by decide⟩
+
+end Length
+
+/-- A modelled element buffer: the logical length and the lookup that answers an
+in-range index. -/
+structure Buffer where
+  /-- The logical length, the modelled result of `RARRAY_LEN`. -/
+  length : Nat
+  /-- Element lookup, the modelled `RARRAY_AREF` as an option. -/
+  get? : Nat → Option VALUE
+
+/-- The invariant of a live buffer: an index is readable exactly when it lies
+below the logical length. -/
+structure BufferInvariant (b : Buffer) : Prop where
+  get?_some_iff : ∀ i : Nat, (b.get? i).isSome ↔ i < b.length
+
+namespace Bounds
+
+/-- Reading an element at an index, the modelled `RARRAY_AREF`. -/
+def aref? (b : Buffer) (i : Nat) : Option VALUE := b.get? i
+
+theorem aref?_some_of_lt (b : Buffer) (hinv : BufferInvariant b) {i : Nat}
+    (h : i < b.length) : (aref? b i).isSome := (hinv.get?_some_iff i).mpr h
+
+theorem aref?_none_of_ge (b : Buffer) (hinv : BufferInvariant b) {i : Nat}
+    (h : ¬ i < b.length) : aref? b i = none := by
+  cases hget : b.get? i with
+  | none => simp [aref?, hget]
+  | some v => exact absurd ((hinv.get?_some_iff i).mp (by simp [hget])) h
+
+theorem aref?_some_length (b : Buffer) (hinv : BufferInvariant b) {i : Nat}
+    {v : VALUE} (h : aref? b i = some v) : i < b.length := by
+  have hsome : (b.get? i).isSome := by
+    simp [aref?] at h
+    simp [h]
+  exact (hinv.get?_some_iff i).mp hsome
+
+end Bounds
+
 /-- A snapshot of live heap objects and the shape table that justifies their
 `(shapeId, class)` pairs. -/
 structure Heap where
@@ -327,5 +417,130 @@ theorem fixnum_refines (n : Int) : Refines (VALUE.fixnum n).toLowTy .intTy := .f
 theorem flonum_refines (bits : Nat) : Refines (VALUE.flonum bits).toLowTy .floatTy := .flonum_float
 
 theorem symbol_refines (id : Nat) : Refines (VALUE.staticSymbol id).toLowTy .symbolTy := .symbol
+
+/-! ### Primitive contracts
+
+A narrow executable semantics for three entries of `contracts/ruby/core.json`
+(`Int#+`, `Int#<`, `String#size`). Each operation returns an `Outcome`: a
+returned `VALUE`, a promoted `bignum` (an integer outside the immediate range),
+or a raised exception named by class. The theorems say what the contract
+promises when the tags are right, and what happens when they are not.
+
+The model is not all of Ruby: fixnum immediates are a 63-bit signed range, a
+bignum is only a distinct outcome with no value attached, coercion and
+`method_missing` are absent, and strings are modelled only by their byte length.
+-/
+
+namespace Primitives
+
+open VALUE
+
+/-- The smallest 64-bit fixnum immediate, `-2^62`. -/
+def fixnumMin : Int := -(2 ^ 62)
+
+/-- The largest 64-bit fixnum immediate, `2^62 - 1`. -/
+def fixnumMax : Int := 2 ^ 62 - 1
+
+/-- Whether an integer fits in a fixnum immediate on a 64-bit build. -/
+def inFixnumRange (n : Int) : Bool := decide (fixnumMin ≤ n ∧ n ≤ fixnumMax)
+
+/-- The result of a modelled primitive operation. -/
+inductive Outcome where
+  | value (v : VALUE)
+  | bignum
+  | raise (kind : String)
+  deriving DecidableEq, Repr
+
+/-- `Integer#+(other)`: adding two fixnums that fit an immediate returns a
+fixnum, leaving the range promotes to a bignum, and a non-Integer operand
+raises `TypeError`. -/
+def intAdd (a b : VALUE) : Outcome :=
+  match a, b with
+  | .fixnum n, .fixnum m =>
+      if inFixnumRange (n + m) then .value (.fixnum (n + m)) else .bignum
+  | _, _ => .raise "TypeError"
+
+/-- `Integer#<(other)`: comparing two fixnums answers a boolean, and a
+non-Integer operand raises `TypeError`. -/
+def intLt (a b : VALUE) : Outcome :=
+  match a, b with
+  | .fixnum n, .fixnum m => .value (if n < m then .qTrue else .qFalse)
+  | _, _ => .raise "TypeError"
+
+/-- `String#size`: the byte length as a fixnum. -/
+def stringSize (v : VALUE) : Outcome :=
+  match v with
+  | .heap (.string s) => .value (.fixnum (Int.ofNat s.length))
+  | _ => .raise "NoMethodError"
+
+theorem eq_fixnum_of_valueType {v : VALUE} (h : v.valueType = .fixnum) :
+    ∃ n, v = .fixnum n := by
+  cases v with
+  | fixnum n => exact ⟨n, rfl⟩
+  | heap o => cases o <;> simp [VALUE.valueType] at h
+  | _ => simp [VALUE.valueType] at h
+
+theorem eq_string_of_valueType {v : VALUE} (h : v.valueType = .string) :
+    ∃ s : RString, v = .heap (.string s) := by
+  cases v with
+  | heap o =>
+      cases o with
+      | string s => exact ⟨s, rfl⟩
+      | _ => simp [VALUE.valueType] at h
+  | _ => simp [VALUE.valueType] at h
+
+theorem int_add_in_range (n m : Int) (h : inFixnumRange (n + m) = true) :
+    intAdd (.fixnum n) (.fixnum m) = .value (.fixnum (n + m)) := by
+  simp [intAdd, h]
+
+theorem int_add_overflow (n m : Int) (h : inFixnumRange (n + m) = false) :
+    intAdd (.fixnum n) (.fixnum m) = .bignum := by
+  simp [intAdd, h]
+
+/-- The `Int#+` contract: two fixnums either return a fixnum that refines `Int`
+or promote to a bignum. -/
+theorem int_add_contract (a b : VALUE) (ha : a.valueType = .fixnum)
+    (hb : b.valueType = .fixnum) :
+    (∃ v, intAdd a b = .value v ∧ v.valueType = .fixnum ∧ Refines v.toLowTy .intTy) ∨
+      intAdd a b = .bignum := by
+  rcases eq_fixnum_of_valueType ha with ⟨n, rfl⟩
+  rcases eq_fixnum_of_valueType hb with ⟨m, rfl⟩
+  simp only [intAdd]
+  split
+  · left
+    exact ⟨.fixnum (n + m), rfl, rfl, .fixnum_int⟩
+  · right; rfl
+
+/-- The `Int#<` contract: two fixnums return `true` or `false`, which refines
+`Bool`, and `true` exactly when the left operand is smaller. -/
+theorem int_lt_contract (a b : VALUE) (ha : a.valueType = .fixnum)
+    (hb : b.valueType = .fixnum) :
+    ∃ n m, a = .fixnum n ∧ b = .fixnum m ∧
+      (intLt a b = .value .qTrue ↔ n < m) ∧
+      (intLt a b = .value .qFalse ↔ ¬ n < m) ∧
+      ∃ v, intLt a b = .value v ∧ Refines v.toLowTy .boolTy := by
+  rcases eq_fixnum_of_valueType ha with ⟨n, rfl⟩
+  rcases eq_fixnum_of_valueType hb with ⟨m, rfl⟩
+  refine ⟨n, m, rfl, rfl, ?_, ?_, ?_⟩
+  · simp [intLt]
+  · simp [intLt]
+  · by_cases h : n < m <;> simp [intLt, h, true_refines, false_refines]
+
+/-- The `String#size` contract: a string returns a fixnum equal to its byte
+length and refining `Int`. -/
+theorem string_size_contract (v : VALUE) (hv : v.valueType = .string) :
+    ∃ s : RString, v = .heap (.string s) ∧
+      stringSize v = .value (.fixnum (Int.ofNat s.length)) ∧
+      ∃ r, stringSize v = .value r ∧ r.valueType = .fixnum ∧ Refines r.toLowTy .intTy := by
+  rcases eq_string_of_valueType hv with ⟨s, rfl⟩
+  exact ⟨s, rfl, rfl, ⟨.fixnum (Int.ofNat s.length), rfl, rfl, .fixnum_int⟩⟩
+
+/-- A witness to the documented overflow outcome: `max fixnum + 1` promotes. -/
+theorem int_add_overflow_witness :
+    intAdd (.fixnum fixnumMax) (.fixnum 1) = .bignum := by
+  apply int_add_overflow
+  decide
+
+end Primitives
 
 end Tartan.CRuby

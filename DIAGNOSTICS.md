@@ -269,6 +269,7 @@ Every command that prints JSON carries a version field, so a consumer can reject
 | `tartan verify`      | `version`                                                | 2         | this report, one object per method                                           |
 | `tartan server`      | protocol `1` in `ping`, same report as verify            | 2         | [SERVER.md](SERVER.md)                                                       |
 | `tartan coverage`    | `schema_version`                                         | 4         | [COVERAGE.md](COVERAGE.md)                                                   |
+| `tartan report`      | `version`                                                | 1         | `summary`, `entries` (`file`, `line`, `symbol`, `verdict`, `code`, `witness`, `hypotheses`), `observed`, `boundary` |
 | `tartan premises`    | `version`                                                | 1         | `file`, `violated`, `premises`                                               |
 | `tartan corpus`      | `version`                                                | 1         | `total`, `matched`, `files` (`name`, `expected`, `observed`, `ok`, `detail`) |
 | `tartan doctor`      | `version`                                                | 1         | `ok`, `crystal`, `executable`, `tools` (`name`, `version`, `path`)           |

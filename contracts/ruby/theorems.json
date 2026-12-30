@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "namespace": "ruby",
+  "contract_set_version": "0.1.2",
+  "proofs": [
+    {
+      "receiver": "Int",
+      "method": "+",
+      "arity": 1,
+      "theorem": "Tartan.CRuby.Primitives.int_add_contract",
+      "claim": "intAddContractClaim",
+      "limit": "Covers two fixnum operands only. An out-of-range sum is modelled as a bignum with no value attached; non-Integer operands raise TypeError; coercion and method_missing are not modelled."
+    },
+    {
+      "receiver": "Int",
+      "method": "<",
+      "arity": 1,
+      "theorem": "Tartan.CRuby.Primitives.int_lt_contract",
+      "claim": "intLtContractClaim",
+      "limit": "Covers two fixnum operands only. The result is true exactly when the left operand is smaller, and a non-Integer operand raises TypeError."
+    },
+    {
+      "receiver": "String",
+      "method": "size",
+      "arity": 0,
+      "theorem": "Tartan.CRuby.Primitives.string_size_contract",
+      "claim": "stringSizeContractClaim",
+      "limit": "Models the string by its byte length only. Encodings, embedded NULs and tiny/embedded string layouts are not modelled; a non-string receiver raises NoMethodError."
+    }
+  ]
+}

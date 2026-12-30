@@ -11,4 +11,8 @@ clang_bin="${TARTAN_CLANG:-clang}"
   "$fixtures/unsafe.c" \
   "$fixtures/cruby_subset.c" \
   "$fixtures/inline_accessors.c" \
-  "$fixtures/goto_guard.c"
+  "$fixtures/goto_guard.c" \
+  "$fixtures/slice_clamp.c" \
+  "$fixtures/slice_clamp_legacy.c" \
+  "$fixtures/slice_clamp_pointer.c" \
+  "$fixtures/branch_guard.c"

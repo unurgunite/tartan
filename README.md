@@ -428,8 +428,10 @@ tartan callers --declarations declarations.json --format json lib/
 Checks call sites across Ruby and Crystal files, or directories walked recursively, against a declarations document.
 The receiver and argument types come from the inferred IR: a call is `proven` when every argument type is a subtype
 of the declared parameter type, `refuted` with a witness when an argument is visibly outside it, and a `cutoff` when
-the receiver is ambiguous or the declaration is missing. The report is ordered by file, line and column and exits
-`1` when any call site is refuted.
+the receiver is ambiguous or the declaration is missing. An argument whose nominal type arguments the caller does
+not know, a nil-containing union the declaration does not admit, and a declared `Object` stop at a cutoff instead of
+refuting; a refutation is reserved for a visible primitive mismatch. The report is ordered by file, line and column
+and exits `1` when any call site is refuted.
 
 ### runtime
 
@@ -461,6 +463,41 @@ method is counted once, so the report diffs cleanly between runs.
 `--baseline .tartan/coverage-baseline.json` compares the run with the checked-in baseline and exits `4` on a
 regression; `--write-baseline` refreshes it. The report and the baseline are the same document. The schema lives in
 [COVERAGE.md](COVERAGE.md).
+
+### report
+
+```shell
+tartan report corpus/crystal --format markdown
+tartan report corpus/crystal --format json --out report.json
+tartan report lib --declarations declarations.json --runtime runtime-report.json --format sarif --out report.sarif
+```
+
+Verifies every method under the given files or directories and writes one audit document instead of one output stream
+per command: the summary counts, proven obligations, refuted obligations with their witness, cutoffs with a reason and
+span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Paths are written relative to
+the working directory and the document carries no timestamp, so two runs over one tree are byte identical; the SARIF
+form uploads to GitHub code scanning. A file the frontend cannot read becomes one file-level cutoff rather than
+stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an execution
+error or a cutoff.
+
+### signature-audit
+
+```shell
+tartan signature-audit lib/ --declarations sig/
+tartan signature-audit lib/ --declarations declarations.json --format json
+```
+
+Finds declared return types that the method body contradicts. A static pass selects candidates — a union carrying
+`nil` against a declaration that does not admit it, a different primitive, or the same nominal with a different
+number of type arguments — and Lean checks each emitted obligation. A candidate Lean rejects prints as
+`<symbol>: declared <type>, body <type>, witness <value>` and exits `1`; a candidate Lean accepts is printed as
+skipped, and a clean tree exits `0`. `--declarations` accepts a declarations JSON document, an RBS or RBI file or
+directory converted on the fly, or `-` for stdin; `--gem NAME --gem-version VERSION` reads cached RBS for a gem.
+Exit `2` is an option or toolchain error.
+
+A finding is a witness, not proof of a bug: it says the declared type and the inferred body type cannot both hold
+under the Lean model, and the inferred type can itself be an approximation. The nil-union candidate is only picked
+when a nil literal is what the body returns on some path, so an unmodelled `||` does not produce one.
 
 ### corpus
 
@@ -527,6 +564,29 @@ tartan c-audit --include spec/fixtures/cruby_c --format json spec/fixtures/cruby
 Reads CRuby C sources through Clang's JSON AST and checks array and string payload accesses against the type guards
 visible in the function. Exit `0` means every access is guarded, `1` reports a missing guard, and `2` is a Clang or
 option error. See [CRuby C audit](#cruby-c-audit).
+
+### c-verify
+
+```shell
+tartan c-verify --include spec/fixtures/cruby_c spec/fixtures/cruby_c/slice_clamp.c
+```
+
+Emits a Lean obligation for every length clamp recognised in CRuby C sources and checks it against the `Tartan.CRuby`
+model with `lake env lean`. Exit `0` means every obligation was proven, `1` a clamp was refuted with a witnessed
+input, `2` a Clang, Lean or option error, and `3` an obligation stayed a cutoff. See
+[CRuby C audit](#cruby-c-audit).
+
+### law
+
+```shell
+tartan law spec/fixtures/laws/idempotence.law
+tartan law --format json spec/fixtures/laws/refuted.law
+```
+
+A `.law` file states a property of the type algebra as `ensures a = b` with optional `requires` clauses and an
+optional `proof` script. The law is translated to a Lean theorem and checked with `lake env lean`. Exit `0` means
+every law was proven, `1` a law was refuted with a concrete type assignment that Lean accepted, and `2` a cutoff,
+parse, Lean or option error. See [Laws over the type algebra](#laws-over-the-type-algebra).
 
 ### zjit-audit
 
@@ -597,7 +657,8 @@ Numbers outside this repository are snapshots, not live measurements. The docscr
 methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
 declaration document, ratio 0.2683; recorded 2026-12-15) came from
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
-are marked with their date and are not checked by `--check`.
+are marked with their date and are not checked by `--check`. [STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe
+and arfi with the commands and raw counts.
 
 ## Benchmarking the wall clock
 
@@ -622,9 +683,9 @@ The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 20
 ## Output formats
 
 Every command has `--help` and `--format`. Commands that report diagnostics or findings (`verify`, `ir`, `coverage`,
-`premises`) support `text`, `json` and `sarif`; the rest support `text` and `json`, except `server`, whose output is
-JSON-RPC and accepts `--format json`. Every JSON document carries a version field, listed in
-[DIAGNOSTICS.md](DIAGNOSTICS.md#other-versioned-json-documents).
+`premises`) support `text`, `json` and `sarif`; `report` supports `markdown`, `json` and `sarif`; the rest support
+`text` and `json`, except `server`, whose output is JSON-RPC and accepts `--format json`. Every JSON document carries
+a version field, listed in [DIAGNOSTICS.md](DIAGNOSTICS.md#other-versioned-json-documents).
 
 ## Exit codes
 
@@ -864,6 +925,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   A field built by any other call stays unanswered, because the call's type would be a guess. `attr_writer` and
   `attr_accessor`'s writer are not readers: they return what was assigned, not the stored value, so they are not
   answered this way.
+- Instance variable reads across methods. A read of `@x` in one method is typed from what every method of the class
+  writes into `@x`, including a write through `self.x = v`, and the answer no longer depends on the order the methods
+  are defined in. A field the class writes with a value nobody typed is unknown rather than `nil`: a read of it can cut
+  a goal off, but it cannot refute one.
 - Constants named by a path. `Math::PI` in a body is a value of the class the name denotes, so it is typed as that
   class rather than refused. That says what the name is, not what shape the object has, so a call on such a value still
   needs a contract. When the file assigns the path itself (`Config::MAX = 10`) the read answers with the assigned type
@@ -1061,7 +1126,9 @@ ruby scripts/extract_zjit_hir.rb --self-test
 ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
+ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
+ruby scripts/check_conformance_fuzz.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
@@ -1080,10 +1147,21 @@ the built binary, `ruby`, `crystal` and Lean. `ruby scripts/check_rbs_corpus.rb 
 signature files into declarations documents and fails when conversion drops or a diagnostic appears; `--write-baseline`
 refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_core_drift.rb --check` drives the 1,582 converted rbs 4.3.0
 core signatures against real CRuby, classifies mismatches as documented overrides, converter limitations or drift, and
-keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_cruby_model.rb --check` compares
+the `Tartan.CRuby` model with real CRuby values on a finite grid, keeps `scripts/cruby_model.json` and reports in
+[CRUBY-MODEL.md](CRUBY-MODEL.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
+
+`ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs over primitive
+parameters and runs each one through `tartan verify` and the real Ruby runtime. A program is `proven` or `refuted`
+by TARTAN and the returned classes are compared with the declaration: a proven case whose runtime value violates the
+declaration is a divergence, and is shrunk by replacing subexpressions and inputs with simpler ones until it stops
+reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not
+from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as
+unsupported rather than agreement, and a refuted case whose runtime value still conforms is counted as an unconfirmed
+refutation. `--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
@@ -1261,13 +1339,18 @@ tartan c-audit --include spec/fixtures/cruby_c spec/fixtures/cruby_c/unsafe.c
 ```
 
 It exits 0 when every access is guarded, 1 when a missing guard is found, and 2 when Clang or an option fails.
-`--format json` emits each finding with its file, function and source span. The audit is deliberately narrow: guards are
-tracked through function bodies and `if` branches, and constructs outside that slice stay visible in the LowIR instead
-of being claimed as proved.
+`--format json` emits each finding with its file, function and source span. Each check and access in the JSON also
+carries its path facts: the `(variable, type, positive)` list of type facts that hold on the path reaching it,
+including negated conditions, so `if (RB_TYPE_P(x, T_ARRAY)) ... else ... RSTRING_LEN(x)` records `array` as false on
+the else path. The audit is deliberately narrow: guards are tracked through function bodies and `if` branches, and
+constructs outside that slice stay visible in the LowIR instead of being claimed as proved.
 
 Guard tracking follows negated conditions, early-return guards and loop conditions:
-`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`, a `while` or `for` condition protects its
-body, and a `do` body is checked before its condition. The recognized guards are `RB_TYPE_P` (including the
+`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a non-returning
+`rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its condition.
+Facts stop at a write to the variable and at control flow that joins paths the audit cannot order: a `goto` label
+reached with facts in force, a fallthrough into the next `switch` case, and a loop body that writes a guarded
+variable each record a `cutoff.unsupported_syntax` cutoff with the reason instead of assuming the facts still hold. The recognized guards are `RB_TYPE_P` (including the
 `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
 `rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
 a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
@@ -1277,14 +1360,27 @@ records the type it checks, and an access is cleared only by a guard of the matc
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as
 per-function cutoffs. CI pins the Linux Clang driver to `clang-14` and the corpus fixture to CRuby 3.4.5.
+`spec/fixtures/cruby_c/branch_guard.c` pins the path-fact cases: a guard on one branch only, an early-return
+negation, an `rb_raise` negation, and a `goto` label join.
 `--declarations PATH` links C function symbols to RBS-derived declarations, so `c-audit --format json` reports each
 function's linked return type and `tartan ir`/`verify` on a `.c` file uses linked parameter and return types instead of
 `Top`. A signature is linked only when its parameter count matches the C function, so a stale declaration cannot shift
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
+[CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
+checked as Lean obligations: 8 obligations in 3 files, all proven, and the pre-fix slice clamp refuted.
+[CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid
+(`ruby scripts/check_cruby_model.rb --check`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
 openssl, nio4r and pg extensions, and locally generated ZJIT dumps, including the false-positive explanations and the
 remaining limits.
+`tartan c-verify` turns the length clamps of a C body into Lean obligations. A clamp is `if (cond) { len = orig - pos; }`
+with no else branch, recognised in two shapes: the additive `orig < pos + len`, whose sum can wrap in 64-bit signed
+arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
+reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
+A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
+obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
+`slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
@@ -1292,6 +1388,30 @@ because CRuby's own header accessors cast a `VALUE` to a pointer, which is the s
 `--strict` a missing tool is reported and skipped; CI installs the whole set and runs it with `--strict`. The C
 fixtures are syntax-only, so the sanitizers and the profilers named in the tooling list need runnable C code and
 wait for one.
+
+## Laws over the type algebra
+
+`tartan law` checks properties written over the type algebra `Tartan.Ty`. A law file has one declaration:
+
+```text
+law normalize_idempotent (t : Ty)
+  ensures normalize(normalize(t)) = normalize(t)
+  proof exact Tartan.normalize_idempotent t
+```
+
+`requires` adds a premise, `ensures` is the equality to prove, and the optional `proof` is the Lean tactic script that
+closes the goal. Parameters bind as theorem parameters, so the script starts with `intro` only for the premises. A law
+without a `proof` is tried with `decide`, which only closes a law over closed terms. Terms are variables, the primitive
+atoms `bot`, `top`, `nil`, `bool`, `int`, `float`, `string` and `symbol`, the list constructors `union([...])`,
+`inter([...])`, `tuple([...])`, `nominal("Name", [...])`, and `normalize(t)`.
+
+A law is `proven` when Lean accepts the emitted theorem. When Lean rejects it, the evaluator samples concrete types from
+a fixed pool (`Evaluate.pool`) for a violation of the ensures clause, shrinks it greedily to an earlier pool entry, and
+emits a second module that negates the ensures clause at that assignment. The law is `refuted` only when Lean accepts
+that witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never
+means the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
+`spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip, a congruence law after refactoring, a
+refuted law and a cutoff.
 
 ## Mutation self-tests
 

@@ -570,6 +570,9 @@ def classify(tartan, crystal)
   # The compiler narrows locals in branches while the IR keeps the declared
   # type, so a member of the declared union is a narrowing difference.
   return :limit if union_members(tartan).include?(crystal)
+  # A Crystal type alias is kept as its name in the IR and expanded by the
+  # compiler, so a nominal the compiler reports as a union is an alias limit.
+  return :limit if tartan.start_with?('Nominal(') && crystal.start_with?('Union(')
 
   :compiler_surprise
 end

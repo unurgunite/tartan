@@ -138,16 +138,19 @@ and a `case` body that accesses the wrong payload still produces a finding (`RST
 string, not array`). `SwitchStmt` and `GotoStmt` are no longer unsupported-syntax cutoffs; `IndirectGotoStmt`
 still is, because a computed label cannot be ordered statically.
 
-A `goto` is walked in place: its label is a sibling statement, so the statements between the jump and the label
-keep the guards they really have in source order. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard
-(`after_goto` is still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted) and
-a backward jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+A `goto` label is a join: when facts are in force at the label, the audit cannot order the jump against them, so
+it clears the facts and records a `cutoff.unsupported_syntax` cutoff naming the label instead of claiming a guard
+the linear walk happened to see. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard (`after_goto` is
+still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted, since the label carries
+no facts) and a backward jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+`spec/fixtures/cruby_c/branch_guard.c` pins the label join with facts in force.
 
 `spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the guard not
 leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement after `break` /
 `return` inside the arm is no longer read under the arm's guard and reports a finding (`switch_after_break`).
-The `switch` model still attaches guards to labels rather than paths, so a non-terminating arm whose body falls
-through to the next label keeps the guard, as `switch_fallthrough` shows.
+A non-terminating arm whose body falls through to the next label joins paths with different guards: the fallthrough
+records a `cutoff.unsupported_syntax` cutoff and drops the guard, so `switch_fallthrough` now reports an
+unguarded `RARRAY_LEN` as well as the cutoff.
 
 The wrapper case is left as a documented interprocedural limit. `rb_str_new`, `rb_str_buf_new`, `rb_sym2str`
 and `StringValue` only give the model a guarded local when the result is assigned or declared in the same
@@ -287,9 +290,54 @@ one reduced from `Send` hardcodes `BasicObject`, so a table copied from those an
 itself (it produced five false candidates for annotated `String#to_s` calls printed as `BasicObject`). Those
 instructions are left out of the transfer-rule check.
 
+## v0.5.0 C extension sweep with sanitizers
+
+Measured 2026-12-30 on the cached gem sources under `~/.cache/tartan/cve-gems` (22 version trees, 455 `.c` files)
+with Apple clang 21.0.0 and `./bin/tartan` from the v0.5.0 tree. Every `.c` file was passed to `c-audit` on its own
+with the gem tree as `--include`, because a directory argument is not expanded:
+
+```bash
+for g in ~/.cache/tartan/cve-gems/*/; do
+  for f in $(find "$g" -name '*.c' | sort); do
+    ./bin/tartan c-audit --include "$g" --format json "$f"
+  done
+done
+```
+
+| Gem | `.c` files | Functions | Findings | Cutoffs | Findings by access |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `ccsv-1.1.0` | 1 | 2 | 0 | 0 | — |
+| `cgi-0.3.1` | 1 | 13 | 10 | 0 | `RSTRING_LEN` 6, `RSTRING_PTR` 4 |
+| `graphql-c_parser-1.1.4` | 3 | 17 | 1 | 0 | `RSTRING_LEN` 1 |
+| `json-2.19.9` | 3 | 228 | 10 | 0 | `RSTRING_GETMEM` 3, `RSTRING_LEN` 2, `RSTRING_PTR` 3, `RARRAY_LEN` 2 |
+| `msgpack-1.8.2` | 12 | 734 | 55 | 0 | `RSTRING_LEN` 34, `RSTRING_PTR` 12, `RSTRING_GETMEM` 8, `RARRAY_LEN` 1 |
+| `oj-3.17.3` | 41 | 39,825 | 122 | 0 | `RSTRING_LEN` 63, `RSTRING_PTR` 42, `RARRAY_LEN` 17 |
+| `ox-2.8.2` | 16 | 492 | 32 | 0 | `RSTRING_LEN` 26, `RARRAY_LEN` 3, `RARRAY_PTR` 3 |
+| `redcarpet-3.3.2` | 10 | 214 | 4 | 0 | `RSTRING_PTR` 2, `RSTRING_LEN` 2 |
+| `yajl-ruby-1.4.3` | 9 | 142 | 0 | 0 | — |
+| `zlib-3.2.3` | 1 | 191 | 90 | 0 | `RSTRING_LEN` 59, `RSTRING_PTR` 29, `RSTRING_GETMEM` 2 |
+
+The older versions in the same cache (`cgi-0.3.0`, `graphql-c_parser-1.1.3`, `json-2.19.2/3/8`, `msgpack-1.8.0`,
+`oj-3.16.9`, `ox-2.8.1`, `redcarpet-3.3.1`, `yajl-ruby-1.4.1/2`, `zlib-3.2.2`) give the same findings within one or two
+per file set: `msgpack-1.8.0` 55, `oj-3.16.9` 121, `zlib-3.2.2` 91. No gem produced a cutoff, and no finding is a
+confirmed bug.
+
+**Sanitizer check.** Four extensions were rebuilt with AddressSanitizer and UndefinedBehaviorSanitizer
+(`CFLAGS`/`LDFLAGS`/`DLDFLAGS` set to `-fsanitize=address,undefined`) and run with a Ruby driver over the public API:
+`msgpack-1.8.2`, `json-2.19.9`, `oj-3.17.3` and `zlib-3.2.3`. All four runs exited 0 with no sanitizer report.
+So **no finding from this sweep is sanitizer-confirmed**. Every finding is model-only: an access the audit cannot
+justify from the function's own guards. The earlier pilot and the sanitizer fixture (`scripts/c_sanitizers.sh`) show the
+audit catches an actual unguarded read on a miniature, but on these real extension APIs the flagged accesses are
+wrapper results, struct fields, `switch`-dispatched callers and library calls whose guards the audit does not follow.
+`c-audit` is a single-translation-unit, syntactic check: it has no interprocedural inference, and a clean run says
+nothing about code paths the driver did not exercise.
+
 ## Documented limits
 
 - `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards, `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels and `goto` labels inside one function, and string factory results assigned to a local by Ruby C API family prefix. It has been comparing the guarded type with the access type since the type-tracking pass, so a mismatched `case` label is still reported. It does not infer types from local helper return values (including StringValue wrappers), struct fields, class-equality checks, caller dispatch, or inline factory expressions, so real code produces both false negatives and false positives.
 - `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements such as indirect gotos are recorded as cutoffs.
 - `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions. `CCall*` results are not checked because ZJIT derives them from its own CRuby annotations and hardcodes `BasicObject` on the `Send` lowering path, so the only available expectation would be ZJIT's own answer.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.
+- `c-audit` has no interprocedural inference: a guard established by a caller, a wrapper return type or a struct field
+  is outside its model, so on real extensions the flagged accesses are model-only and the sanitizer runs above found
+  no confirmed memory error.

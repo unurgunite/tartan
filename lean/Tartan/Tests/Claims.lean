@@ -129,6 +129,91 @@ def heapRefinesNominalClaim : Prop :=
   ∀ (o : Tartan.CRuby.HeapObject),
     Tartan.Refines (Tartan.CRuby.VALUE.heap o).toLowTy (Tartan.Ty.nominal o.klass [])
 
+/-- The subtraction clamp keeps a length inside the remaining capacity. -/
+def clampBoundClaim : Prop :=
+  ∀ (orig pos len : Int64), Tartan.CRuby.Length.clamp orig pos len ≤ orig - pos
+
+/-- The subtraction clamp of a non-negative range never returns a negative length. -/
+def clampNonnegClaim : Prop :=
+  ∀ (orig pos len : Int64), 0 ≤ pos → pos ≤ orig → 0 ≤ len →
+    0 ≤ Tartan.CRuby.Length.clamp orig pos len
+
+/-- The pre-fix additive check lets a wrapped sum through. -/
+def clampLegacyUnsafeClaim : Prop :=
+  ∃ orig pos len : Int64,
+    Tartan.CRuby.Length.clampLegacy orig pos len > orig - pos
+
+/-- An in-range index has an element. -/
+def arefSomeOfLtClaim : Prop :=
+  ∀ (b : Tartan.CRuby.Buffer), Tartan.CRuby.BufferInvariant b →
+    ∀ {i : Nat}, i < b.length → (Tartan.CRuby.Bounds.aref? b i).isSome
+
+/-- A returned element always came from an in-range index. -/
+def arefSomeLengthClaim : Prop :=
+  ∀ (b : Tartan.CRuby.Buffer), Tartan.CRuby.BufferInvariant b →
+    ∀ {i : Nat} {v : Tartan.CRuby.VALUE},
+      Tartan.CRuby.Bounds.aref? b i = some v → i < b.length
+
+/-- Two fixnum operands either return a fixnum refining `Int` or promote to a bignum. -/
+def intAddContractClaim : Prop :=
+  ∀ (a b : Tartan.CRuby.VALUE),
+    a.valueType = Tartan.CRuby.RubyType.fixnum →
+    b.valueType = Tartan.CRuby.RubyType.fixnum →
+    (∃ v, Tartan.CRuby.Primitives.intAdd a b = Tartan.CRuby.Primitives.Outcome.value v ∧
+      v.valueType = Tartan.CRuby.RubyType.fixnum ∧ Tartan.Refines v.toLowTy Tartan.Ty.intTy) ∨
+      Tartan.CRuby.Primitives.intAdd a b = Tartan.CRuby.Primitives.Outcome.bignum
+
+/-- Comparing two fixnums returns a boolean refining `Bool`, faithfully ordered. -/
+def intLtContractClaim : Prop :=
+  ∀ (a b : Tartan.CRuby.VALUE),
+    a.valueType = Tartan.CRuby.RubyType.fixnum →
+    b.valueType = Tartan.CRuby.RubyType.fixnum →
+    ∃ n m, a = Tartan.CRuby.VALUE.fixnum n ∧ b = Tartan.CRuby.VALUE.fixnum m ∧
+      (Tartan.CRuby.Primitives.intLt a b =
+          Tartan.CRuby.Primitives.Outcome.value Tartan.CRuby.VALUE.qTrue ↔ n < m) ∧
+      (Tartan.CRuby.Primitives.intLt a b =
+          Tartan.CRuby.Primitives.Outcome.value Tartan.CRuby.VALUE.qFalse ↔ ¬ n < m) ∧
+      ∃ v, Tartan.CRuby.Primitives.intLt a b =
+          Tartan.CRuby.Primitives.Outcome.value v ∧ Tartan.Refines v.toLowTy Tartan.Ty.boolTy
+
+/-- A string's size is its byte length as a fixnum refining `Int`. -/
+def stringSizeContractClaim : Prop :=
+  ∀ (v : Tartan.CRuby.VALUE), v.valueType = Tartan.CRuby.RubyType.string →
+    ∃ s : Tartan.CRuby.RString, v = Tartan.CRuby.VALUE.heap (Tartan.CRuby.HeapObject.string s) ∧
+      Tartan.CRuby.Primitives.stringSize v =
+        Tartan.CRuby.Primitives.Outcome.value
+          (Tartan.CRuby.VALUE.fixnum (Int.ofNat s.length)) ∧
+      ∃ r, Tartan.CRuby.Primitives.stringSize v =
+          Tartan.CRuby.Primitives.Outcome.value r ∧
+        r.valueType = Tartan.CRuby.RubyType.fixnum ∧ Tartan.Refines r.toLowTy Tartan.Ty.intTy
+
+/-- The documented overflow outcome: the largest fixnum plus one promotes to a bignum. -/
+def intAddOverflowWitnessClaim : Prop :=
+  Tartan.CRuby.Primitives.intAdd
+    (Tartan.CRuby.VALUE.fixnum Tartan.CRuby.Primitives.fixnumMax)
+    (Tartan.CRuby.VALUE.fixnum 1) = Tartan.CRuby.Primitives.Outcome.bignum
+
+/-- Acquiring the lock keeps the lock invariant. -/
+def mutexAcquirePreservesInvariantClaim : Prop :=
+  ∀ {pid : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.acquire pid m = some m' → Tartan.Concurrency.Invariant m'
+
+/-- A held lock rejects a second acquire. -/
+def mutexAcquireRejectsSecondOwnerClaim : Prop :=
+  ∀ {p q : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.acquire p m = some m' → Tartan.Concurrency.acquire q m' = none
+
+/-- A synchronize block keeps the lock invariant. -/
+def mutexSynchronizePreservesInvariantClaim : Prop :=
+  ∀ {pid n : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.synchronize pid n m = some m' → Tartan.Concurrency.Invariant m'
+
+/-- A synchronize block increments the counter once and releases the lock. -/
+def mutexSynchronizeIncrementsClaim : Prop :=
+  ∀ {pid n : Nat} {m m' : Tartan.Concurrency.Machine},
+    Tartan.Concurrency.synchronize pid n m = some m' →
+      m'.counter = m.counter + n ∧ m'.lock = Tartan.Concurrency.Lock.free ∧ m'.owner = none
+
 /-! ## The claims hold, by the theorems themselves -/
 
 theorem evalMPreservesTypeClaim_holds : evalMPreservesTypeClaim :=
@@ -191,6 +276,49 @@ theorem liveSubsetPreservesInvariantClaim_holds : liveSubsetPreservesInvariantCl
 theorem heapRefinesNominalClaim_holds : heapRefinesNominalClaim :=
   Tartan.CRuby.heap_refines_nominal
 
+theorem clampBoundClaim_holds : clampBoundClaim :=
+  Tartan.CRuby.Length.clamp_bound
+
+theorem clampNonnegClaim_holds : clampNonnegClaim :=
+  Tartan.CRuby.Length.clamp_nonneg
+
+theorem clampLegacyUnsafeClaim_holds : clampLegacyUnsafeClaim :=
+  Tartan.CRuby.Length.clampLegacy_unsafe
+
+theorem arefSomeOfLtClaim_holds : arefSomeOfLtClaim :=
+  Tartan.CRuby.Bounds.aref?_some_of_lt
+
+theorem arefSomeLengthClaim_holds : arefSomeLengthClaim :=
+  Tartan.CRuby.Bounds.aref?_some_length
+
+theorem intAddContractClaim_holds : intAddContractClaim :=
+  Tartan.CRuby.Primitives.int_add_contract
+
+theorem intLtContractClaim_holds : intLtContractClaim :=
+  Tartan.CRuby.Primitives.int_lt_contract
+
+theorem stringSizeContractClaim_holds : stringSizeContractClaim :=
+  Tartan.CRuby.Primitives.string_size_contract
+
+theorem intAddOverflowWitnessClaim_holds : intAddOverflowWitnessClaim :=
+  Tartan.CRuby.Primitives.int_add_overflow_witness
+
+theorem mutexAcquirePreservesInvariantClaim_holds :
+    mutexAcquirePreservesInvariantClaim :=
+  @Tartan.Concurrency.acquire_preserves_invariant
+
+theorem mutexAcquireRejectsSecondOwnerClaim_holds :
+    mutexAcquireRejectsSecondOwnerClaim :=
+  @Tartan.Concurrency.acquire_rejects_second_owner
+
+theorem mutexSynchronizePreservesInvariantClaim_holds :
+    mutexSynchronizePreservesInvariantClaim :=
+  @Tartan.Concurrency.synchronize_preserves_invariant
+
+theorem mutexSynchronizeIncrementsClaim_holds :
+    mutexSynchronizeIncrementsClaim :=
+  @Tartan.Concurrency.synchronize_increments
+
 /-- Collect the axiom closure of each audited theorem and reject anything outside
 the three standard Lean axioms.  `sorryAx` and custom axioms fail here. -/
 elab "#audit_axioms" names:ident* : command => do
@@ -224,5 +352,19 @@ elab "#audit_axioms" names:ident* : command => do
   Tartan.CRuby.Heap.freeze_preserves_invariant
   Tartan.CRuby.Heap.liveSubset_preserves_invariant
   Tartan.CRuby.heap_refines_nominal
+  Tartan.CRuby.Length.clamp_bound
+  Tartan.CRuby.Length.clamp_nonneg
+  Tartan.CRuby.Length.clampLegacy_unsafe
+  Tartan.CRuby.Bounds.aref?_some_of_lt
+  Tartan.CRuby.Bounds.aref?_some_length
+  Tartan.CRuby.Primitives.int_add_contract
+  Tartan.CRuby.Primitives.int_lt_contract
+  Tartan.CRuby.Primitives.string_size_contract
+  Tartan.CRuby.Primitives.int_add_overflow_witness
+
+  Tartan.Concurrency.acquire_preserves_invariant
+  Tartan.Concurrency.acquire_rejects_second_owner
+  Tartan.Concurrency.synchronize_preserves_invariant
+  Tartan.Concurrency.synchronize_increments
 
 end Tartan.Tests.Claims

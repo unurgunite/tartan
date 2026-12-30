@@ -12,9 +12,13 @@ require "./tartan/backends/lean4/emitter"
 require "./tartan/backends/lean4/batch_emitter"
 require "./tartan/coverage"
 require "./tartan/coverage/differ"
+require "./tartan/report"
+require "./tartan/signature_audit"
 require "./tartan/coverage/batch_verifier"
 require "./tartan/frontends/ruby"
 require "./tartan/frontends/ruby/subset"
+require "./tartan/backends/lean4/law_emitter"
+require "./tartan/diagnostics/law_verifier"
 
 module Tartan
 end

@@ -24,6 +24,10 @@ The kernel checks that the proof matches the emitted statement. It does not chec
 source file. The trusted base therefore includes:
 
 - the frontend that parses Ruby or Crystal and the AST-to-IR translator;
+- the Clang JSON AST frontend, the clamp recogniser and the `Tartan.CRuby` model used by `tartan c-verify`. The C
+  path reads one translation unit as Clang expands it, without inlining or interprocedural facts, and loses facts at
+  function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop writes; the last three
+  are reported as cutoffs rather than assumed;
 - the canonical serializer, IR validator and proof-cache key;
 - the Lean emitter, including the early-return normalizer and the IR bridge encoders;
 - the declaration type parser and writer, and the bundled contract manifests under `contracts/`;
@@ -35,18 +39,89 @@ agreement with it is tested by examples rather than proved.
 
 ## What results do not claim
 
-- A `proven` verdict is not a statement about runtime behaviour, termination, side effects or memory safety.
+- A `proven` verdict is not a statement about runtime behaviour, termination, side effects or memory safety. `EvalM` is
+  fuel-indexed, so a terminating evaluation is a derivation for some fuel, but no obligation asks for that derivation:
+  a loop is typed with `nil` included (it may run zero times) and may diverge, and a recursive call is not followed. A
+  path that raises ends in `Bot`: the verdict covers the returning path, and the report names the raise path as a
+  `raise_path` assumption instead of hiding it behind bottom.
 - Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof.
 - Parameter types at the public boundary are assumed. In-file calls and literal or constructor shapes are inferred, but
   an external caller is not checked.
 - Calls without a contract or a declaration become hypotheses rather than proved facts.
+- Concurrency is not modelled. Threads, fibers, ractors, mutexes and queues are outside the IR, so a verdict says nothing
+  about interleavings or data races. `lean/Tartan/Mutex.lean` is a standalone prototype of `Mutex#synchronize` with a
+  lock invariant; it is not connected to the IR or to any method body, and no CLI command checks it.
+- A `tartan law` verdict proves the law as stated over `Tartan.Ty`. A `proven` verdict rests on the `proof` script in the
+  law file and the Lean kernel, not on proof search; a `refuted` verdict rests on Lean accepting the negated ensures
+  clause at one assignment found by bounded sampling of a fixed type pool, so a cutoff never means the law holds.
 - Declarations and contracts are validated for shape, size and consistency, not for whether they describe the program
   correctly. A wrong declaration can make a proof meaningless while still being accepted.
 - A certificate bundle is a content-addressed record for reproducibility. It is not a signature and does not establish
   who produced it.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
+- `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
+  covers tags, lengths and length clamps; the emitted statement is only as faithful as the Clang JSON AST walk, the
+  clamp recogniser and the model. The C path sees one translation unit, relies on Clang for macro expansion, does not
+  inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
+  cutoffs.
+- A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the
+  declared return type and the inferred body type, but the body type is inferred by the frontend, so a lost narrowing
+  or an unmodelled construct can make a declaration look false when it holds at runtime. A candidate the static filter
+  does not select, or one Lean accepts, says nothing either way.
 - A cutoff is not counted as a proof in coverage or agreement numbers.
+- The proved primitive contracts in `Tartan.CRuby.Primitives` (`Int#+`, `Int#<`, `String#size`) are theorems about the
+  modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains
+  trusted data (`axiom_tcb`), audited empirically on sample receivers only; see [CONTRACTS.md](CONTRACTS.md).
+
+## Honest boundary
+
+A result is only useful if a reader knows what it excludes. This section states the boundary with numbers for one
+reproducible project and links to the findings that came out of it.
+
+**What each verdict means in practice.** `refuted` is reserved for an obligation TARTAN can show false, and today that
+means two different primitive types (`Tartan.Ty.stringTy` versus `Tartan.Ty.intTy`): no `Tartan.Subtype` rule relates
+distinct primitives, so the mismatch is a counterexample. Any other failed Lean run stays a limit of the run, reported as
+`cutoff` with a reason. `proven` means Lean accepted the theorem for the translated IR under the listed premises.
+`cutoff` means the method is outside the translated subset or needs a premise TARTAN does not model. Absence of
+refutation is not absence of bugs: a cutoff carries no information about the code's type correctness, and a proven
+method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
+
+**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-30:
+
+```shell
+./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig
+./bin/tartan coverage --declarations /tmp/docscribe_decl.json ~/projects/docscribe/lib --format json
+./bin/tartan coverage ~/projects/docscribe/lib --format json
+```
+
+| Run | Methods | Proven | Conditional | Refuted | Cutoff | Proven ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| with converted `sig/` | 1,379 | 400 | 11 | 1 | 967 | 0.2901 |
+| without declarations | 1,379 | 325 | 10 | 0 | 1,044 | 0.2357 |
+
+Most of the project is cut off. With declarations the 967 cutoffs are 467 `cutoff.missing_contract`, 254
+`cutoff.dynamic_dispatch`, 197 `cutoff.unsupported_syntax`, 41 `cutoff.search_limit_exceeded` and 8
+`cutoff.declared_shape`. A `tartan coverage` run over the same tree prints that breakdown, and `tartan report` writes
+the per-method verdicts, premises and reasons in one document.
+
+**Why the boundary is where it is.** The Ruby frontend translates a subset of the language, so blocks, `super` without
+arguments, `yield` and many `[]` calls are cut off rather than guessed. There is no interprocedural inference: a call
+without a contract becomes a `Tartan.CallTyping` premise, and a premise that restates the method's own goal is a cutoff
+rather than a conditional proof (`tartan.tautological_premises`). `--strict` reports any open premise as exit code 3.
+A `refuted` verdict in `tartan callers` can come from the frontend's inferred argument type rather than from a wrong
+declaration: the call-site check compares a declared signature with an inferred type, and an inference bug looks the
+same as a signature bug until the witness is read.
+
+**Where the tool did disagree with real code.** [RBS-DRIFT.md](RBS-DRIFT.md) records runtime disagreements between
+converted gem RBS and the gems themselves (multi_xml, prism, rbs), and the five core contract overrides in
+`contracts/ruby/overrides.json` (`Int#**`, `Float#**`, `String#include?`, `String#match?`, `String#start_with?`) came from
+the same checks. The docscribe run above refutes `Docscribe::Infer::Returns#fallback_concrete_type` at
+`lib/docscribe/infer/returns.rb:1583` with the witness `nil : Tartan.Ty.nilTy is not a Tartan.Ty.stringTy`; Steep reports
+the same method only when `MethodBodyTypeMismatch` is raised from `:information` to `:error` ([STEEP.md](STEEP.md)).
+[CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records the `Array#slice!` length clamp refuted at the pre-fix revision and proven at
+the fixed one. These are examples of a witness and a re-checkable certificate, not a bug-finding rate: a grep can find
+some of the same lines, and `no refutations` over a project with this cutoff share is weak evidence of correctness.
 
 ## Where the boundary is tested
 
@@ -55,6 +130,7 @@ Several checks keep the trusted base honest without making it verified:
 - [FIDELITY.md](FIDELITY.md) checks source-to-IR structure and round-trips the pure fragment back to Ruby.
 - [MUTATIONS.md](MUTATIONS.md) proves the verifier fails on known-bad input.
 - [CRUBY-CORPUS.md](CRUBY-CORPUS.md) compares proven primitive types with what CRuby returns on a pinned corpus.
+- [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid.
 - [lean/SEMANTICS.md](lean/SEMANTICS.md) and [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) describe the pure IR
   semantics and the bridge agreement theorem.
 - [THREAT-MODEL.md](THREAT-MODEL.md) lists assets, limits and untrusted inputs.

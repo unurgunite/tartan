@@ -129,6 +129,13 @@ startup over plain `ruby`, and 50,000 observed calls took about 690 ms under the
 12 µs per observed call (call and return events). Overhead grows with the number of observed calls and sampled
 collection elements; narrowing `--paths` and lowering `--samples` or `--depth` reduces it.
 
+## Sweep over the gem corpus
+
+[RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) records a run of this command on 16 cached gems with the drivers committed
+der `spec/fixtures/runtime_sweep/`: 990 observed methods, 19 violated, triaged into declaration drift, converter
+limits and collector limits. The limit that matters most there: observation depends on the driver, so absence of
+violations is not absence of bugs.
+
 ## Limits
 
 - The collector runs in one Ruby process. Child processes created with `fork` or `spawn`, and calls made on other

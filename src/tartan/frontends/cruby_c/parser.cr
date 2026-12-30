@@ -19,6 +19,68 @@ module Tartan
         # "array"; any other constant keeps its name) when `positive` holds.
         alias Guard = NamedTuple(name: String, variable: String, type: String, positive: Bool)
 
+        # The type facts that hold on the path reaching a statement. `live`
+        # answers whether a variable is currently guaranteed to hold a type;
+        # `facts` keeps every positive and negative fact in path order, so a
+        # check or an access can carry the conditions that justify it.
+        class PathFacts
+          getter live : Hash(String, String)
+          getter facts : Array(PathFact)
+
+          def initialize(
+            @live : Hash(String, String) = {} of String => String,
+            @facts : Array(PathFact) = [] of PathFact,
+          )
+          end
+
+          def dup : PathFacts
+            PathFacts.new(@live.dup, @facts.dup)
+          end
+
+          def guarded_as(variable : String) : String?
+            @live[variable]?
+          end
+
+          # Record a guard on the path: a positive guard asserts the type, a
+          # negative guard withdraws it.
+          def apply(guard : Guard) : Nil
+            variable = guard[:variable]
+            if guard[:positive]
+              @live[variable] = guard[:type]
+            else
+              @live.delete(variable)
+            end
+            @facts << PathFact.new(variable, guard[:type], guard[:positive])
+          end
+
+          # An assignment replaces the variable's value, so facts about the
+          # old value no longer hold on the path.
+          def assign(variable : String) : Nil
+            @live.delete(variable)
+            @facts.reject! { |fact| fact.variable == variable }
+          end
+
+          def drop(variable : String) : Nil
+            @live.delete(variable)
+          end
+
+          # Facts after a goto label or another join with unknown incoming
+          # paths cannot reuse facts from before the join.
+          def reset : Nil
+            @live.clear
+            @facts.clear
+          end
+
+          # True when the latest fact for this variable and type is negative.
+          def negated?(variable : String, type : String) : Bool
+            @facts.reverse_each do |fact|
+              next unless fact.variable == variable && fact.type == type
+              return !fact.positive?
+            end
+            false
+          end
+        end
+
         CLANG_ENV = "TARTAN_CLANG"
         CLANG     = "clang"
 
@@ -93,8 +155,9 @@ module Tartan
           checks = [] of LowCheck
           accesses = [] of LowFieldAccess
           findings = [] of Finding
-          visit(body, name, path, calls, checks, accesses, findings, cutoffs, {} of String => String)
-          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path))
+          visit(body, name, path, calls, checks, accesses, findings, cutoffs, PathFacts.new)
+          clamps = ClampScan.in_function(JSON::Any.new(node), name, path)
+          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps)
         end
 
         private def parameters(node : Hash(String, JSON::Any)) : Array(String)
@@ -118,15 +181,15 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           return unless object = node.as_h?
-          kind = object["kind"]?.try(&.as_s?)
-          case kind
+          case object["kind"]?.try(&.as_s?)
           when "IfStmt"                                     then visit_if(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "CallExpr"                                   then visit_call(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "CompoundStmt"                               then visit_compound(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "ForStmt", "WhileStmt", "DoStmt"             then visit_loop(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          when "LabelStmt"                                  then visit_label(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           when "SwitchStmt", "GotoStmt", "IndirectGotoStmt" then visit_unsupported(node, object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           else                                                   each_child(object) { |child| visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
           end
@@ -145,7 +208,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
           condition = children[0]?
@@ -178,14 +241,51 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           object = node.as_h? || return
-          if object["kind"]?.try(&.as_s?) == "CompoundStmt"
-            each_child(object) { |child| switch_item(child, variable, function, path, calls, checks, accesses, findings, cutoffs, guards) }
-          else
-            switch_item(node, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          return switch_item(node, variable, function, path, calls, checks, accesses, findings, cutoffs, guards) unless object["kind"]?.try(&.as_s?) == "CompoundStmt"
+          previous_terminates = true
+          each_child(object) do |child|
+            fell_through = switch_entry(child, variable, function, path, cutoffs, guards, previous_terminates)
+            switch_item(child, variable, function, path, calls, checks, accesses, findings, cutoffs, guards, fell_through)
+            previous_terminates = switch_item_terminates?(child.as_h?)
           end
+        end
+
+        private def switch_entry(
+          child : JSON::Any,
+          variable : String?,
+          function : String,
+          path : String,
+          cutoffs : Array(IR::CutoffEvent),
+          guards : PathFacts,
+          previous_terminates : Bool,
+        ) : Bool
+          label = child.as_h?.try { |object| case_label?(object) }
+          fell_through = !!(label && !previous_terminates)
+          return fell_through unless fell_through && variable
+          facts_unknown_cutoff(child, function, path, cutoffs,
+            "fallthrough into a case label joins paths with different type guards")
+          guards.drop(variable)
+          true
+        end
+
+        private def case_label?(object : Hash(String, JSON::Any)) : Bool
+          object["kind"]?.try(&.as_s?).in?({"CaseStmt", "DefaultStmt"})
+        end
+
+        # Whether one item of a switch body definitely leaves the switch or the
+        # function. A conditional break inside a case still falls through.
+        private def switch_item_terminates?(object : Hash(String, JSON::Any)?) : Bool
+          object || return false
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          statements = case object["kind"]?.try(&.as_s?)
+                       when "CaseStmt"    then children[1..]? || [] of JSON::Any
+                       when "DefaultStmt" then children
+                       else                    return terminates?(JSON::Any.new(object))
+                       end
+          statements.last?.try { |last| terminates?(last) } || false
         end
 
         private def switch_item(
@@ -198,17 +298,34 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
+          fell_through : Bool = false,
         ) : Nil
           object = node.as_h? || return
           case object["kind"]?.try(&.as_s?)
           when "CaseStmt", "DefaultStmt"
-            apply_case_guard(object, variable, guards)
+            apply_case_guard(object, variable, guards) unless fell_through
             each_case_statement(object, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
           else
-            visit_with_post_guard(node, function, path, calls, checks, accesses, findings, cutoffs, guards)
-            guards.delete(variable) if variable && terminates_case?(object)
+            switch_statement(node, object, variable, function, path, calls, checks, accesses, findings, cutoffs, guards)
           end
+        end
+
+        private def switch_statement(
+          node : JSON::Any,
+          object : Hash(String, JSON::Any),
+          variable : String?,
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : PathFacts,
+        ) : Nil
+          visit_with_post_guard(node, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          guards.drop(variable) if variable && terminates_case?(object)
         end
 
         # An arm that leaves through break or return does not hand its type
@@ -227,23 +344,24 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
           start = object["kind"]?.try(&.as_s?) == "CaseStmt" ? 1 : 0
           children[start..]?.try &.each { |child| switch_item(child, variable, function, path, calls, checks, accesses, findings, cutoffs, guards) }
         end
 
-        private def apply_case_guard(object : Hash(String, JSON::Any), variable : String?, guards : Hash(String, String)) : Nil
+        private def apply_case_guard(object : Hash(String, JSON::Any), variable : String?, guards : PathFacts) : Nil
           return unless variable
           if object["kind"]?.try(&.as_s?) == "CaseStmt"
             label = object["inner"]?.try(&.as_a?).try(&.first?)
             if label && type_constant?(label)
-              guards[variable] = type_from_name(referenced_name(label))
+              type = type_from_name(referenced_name(label))
+              guards.apply({name: "switch_label", variable: variable, type: type, positive: true})
               return
             end
           end
-          guards.delete(variable)
+          guards.drop(variable)
         end
 
         private def visit_unsupported(
@@ -256,7 +374,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           return if visit_special(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
           unsupported_cutoff(node, object, function, path, cutoffs)
@@ -274,7 +392,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Bool
           case object["kind"]?.try(&.as_s?)
           when "SwitchStmt" then visit_switch(object, function, path, calls, checks, accesses, findings, cutoffs, guards)
@@ -293,7 +411,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           current = guards.dup
           each_child(node) do |child|
@@ -310,10 +428,32 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           visit(node, function, path, calls, checks, accesses, findings, cutoffs, guards)
-          post_guard(node).try { |guard| apply_guard(guards, guard) }
+          assigned_variables(node).each { |variable| guards.assign(variable) }
+          post_guard(node).try { |guard| guards.apply(guard) }
+        end
+
+        # Variables whose value a statement may replace. Facts about the old
+        # value no longer hold after the statement, whatever branch wrote it.
+        private def assigned_variables(node : JSON::Any, names : Array(String) = [] of String) : Array(String)
+          object = node.as_h? || return names
+          case object["kind"]?.try(&.as_s?)
+          when "BinaryOperator"
+            if object["opcode"]?.try(&.as_s?) == "="
+              children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+              if variable = children[0]?.try { |child| referenced_name(child) }
+                names << variable
+              end
+            end
+          when "VarDecl"
+            if name = object["name"]?.try(&.as_s?)
+              names << name
+            end
+          end
+          each_child(object) { |child| assigned_variables(child, names) }
+          names
         end
 
         # While and for conditions protect the body; a do-while body runs
@@ -327,16 +467,33 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
           kind = node["kind"]?.try(&.as_s?)
           condition, body = loop_parts(kind, children)
           guard = loop_condition_guard(condition, function, path, calls, checks, accesses, findings, cutoffs, guards)
           body_guards = guards.dup
-          apply_guard(body_guards, guard) if guard && kind != "DoStmt"
+          body_guards.apply(guard) if guard && kind != "DoStmt"
           body.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, body_guards) }
+          body.try { |child| drop_loop_writes(child, function, path, cutoffs, guards) }
           (children - [condition, body].compact).each { |child| visit_optional(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+        end
+
+        private def drop_loop_writes(
+          body : JSON::Any,
+          function : String,
+          path : String,
+          cutoffs : Array(IR::CutoffEvent),
+          guards : PathFacts,
+        ) : Nil
+          assigned_variables(body).each do |variable|
+            if guards.guarded_as(variable)
+              facts_unknown_cutoff(body, function, path, cutoffs,
+                "loop body writes #{variable}, so the guard from before the loop may not hold on every iteration")
+            end
+            guards.assign(variable)
+          end
         end
 
         private def loop_condition_guard(
@@ -348,7 +505,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Guard?
           return unless condition
           visit(condition, function, path, calls, checks, accesses, findings, cutoffs, guards.dup)
@@ -364,11 +521,34 @@ module Tartan
           end
         end
 
+        # A goto label joins paths the audit cannot order: the fallthrough
+        # walk sees only one of them. A label therefore drops the facts from
+        # before it and records a cutoff instead of claiming a guard the
+        # visit happened to see.
+        private def visit_label(
+          object : Hash(String, JSON::Any),
+          function : String,
+          path : String,
+          calls : Array(LowCall),
+          checks : Array(LowCheck),
+          accesses : Array(LowFieldAccess),
+          findings : Array(Finding),
+          cutoffs : Array(IR::CutoffEvent),
+          guards : PathFacts,
+        ) : Nil
+          unless guards.live.empty?
+            label = object["name"]?.try(&.as_s?) || "label"
+            facts_unknown_cutoff(JSON::Any.new(object), function, path, cutoffs,
+              "goto label #{label} joins paths with unknown type facts")
+            guards.reset
+          end
+          each_child(object) do |child|
+            visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, guards)
+          end
+        end
+
         # A goto stays inside its function and its label is a sibling
-        # statement, so walking the statements in source order keeps every
-        # guard the label is actually reached with. A jump that crosses a
-        # guard the audit cannot order is a false negative, not a false
-        # positive, so no cutoff is needed here.
+        # statement; the label records the join it cannot order.
         private def visit_goto(
           object : Hash(String, JSON::Any),
           function : String,
@@ -378,9 +558,24 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           each_child(object) { |child| visit_with_post_guard(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
+        end
+
+        private def facts_unknown_cutoff(
+          node : JSON::Any,
+          function : String,
+          path : String,
+          cutoffs : Array(IR::CutoffEvent),
+          message : String,
+        ) : Nil
+          cutoffs << IR::CutoffEvent.new(
+            IR::CutoffReason::UnsupportedSyntax,
+            function,
+            message,
+            span(node, path),
+          )
         end
 
         private def unsupported_cutoff(
@@ -408,7 +603,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
           condition = children[0]?
@@ -418,10 +613,15 @@ module Tartan
           visit_optional(children[2]?, function, path, calls, checks, accesses, findings, cutoffs, else_guards)
         end
 
-        private def branch_guards(condition : JSON::Any?, guards : Hash(String, String)) : {Hash(String, String), Hash(String, String)}
+        private def branch_guards(condition : JSON::Any?, guards : PathFacts) : {PathFacts, PathFacts}
           then_guards = guards.dup
           else_guards = guards.dup
-          condition.try { |child| guard_for(child).try { |guard| apply_guard(guard[:positive] ? then_guards : else_guards, guard) } }
+          condition.try do |child|
+            guard_for(child).try do |guard|
+              then_guards.apply(guard)
+              else_guards.apply(guard.merge(positive: !guard[:positive]))
+            end
+          end
           {then_guards, else_guards}
         end
 
@@ -434,7 +634,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           node.try { |child| visit(child, function, path, calls, checks, accesses, findings, cutoffs, guards) }
         end
@@ -448,7 +648,7 @@ module Tartan
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
           cutoffs : Array(IR::CutoffEvent),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           call = call_for(node, path)
           return unless call
@@ -463,19 +663,19 @@ module Tartan
           checks : Array(LowCheck),
           accesses : Array(LowFieldAccess),
           findings : Array(Finding),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           name = call.name
           if guard_name?(name)
-            checks << LowCheck.new(name, call.variable, call.span)
+            checks << LowCheck.new(name, call.variable, call.span, guards.facts.dup)
             if variable = call.variable
-              guards[variable] = guard_call_type(name, call)
+              guards.apply({name: name, variable: variable, type: guard_call_type(name, call), positive: true})
             end
           elsif operation = access_name?(name)
-            accesses << LowFieldAccess.new(operation, call.variable, call.span)
+            accesses << LowFieldAccess.new(operation, call.variable, call.span, guards.facts.dup)
             record_unguarded(call, function, operation, findings, guards)
           elsif getmem?(name)
-            accesses << LowFieldAccess.new("RSTRING_GETMEM", call.variable, call.span)
+            accesses << LowFieldAccess.new("RSTRING_GETMEM", call.variable, call.span, guards.facts.dup)
             record_unguarded(call, function, "RSTRING_GETMEM", findings, guards)
           end
         end
@@ -489,12 +689,14 @@ module Tartan
           function : String,
           operation : String,
           findings : Array(Finding),
-          guards : Hash(String, String),
+          guards : PathFacts,
         ) : Nil
           required = operation.starts_with?("RSTRING") ? "string" : "array"
-          return if call.variable && guards[call.variable]? == required
-          message = if (variable = call.variable) && (guarded = guards[variable]?)
+          return if (variable = call.variable) && guards.guarded_as(variable) == required
+          message = if (variable = call.variable) && (guarded = guards.guarded_as(variable))
                       "#{operation} on #{variable} is guarded as #{guarded}, not #{required}"
+                    elsif (variable = call.variable) && guards.negated?(variable, required)
+                      "#{operation} on #{variable} is guarded as not #{required}"
                     else
                       "#{operation} on #{call.variable || "an argument"} has no preceding RB_TYPE_P or Check_Type guard"
                     end
@@ -658,14 +860,6 @@ module Tartan
           {name: name, variable: variable, type: type, positive: positive}
         end
 
-        private def apply_guard(guards : Hash(String, String), guard : Guard) : Nil
-          if guard[:positive]
-            guards[guard[:variable]] = guard[:type]
-          else
-            guards.delete(guard[:variable])
-          end
-        end
-
         # An `if` whose branch returns can leave its condition's guard in force
         # for the statements that follow: `if (!guard) return;` protects the
         # rest of the function.
@@ -784,9 +978,20 @@ module Tartan
           object = node.as_h? || return false
           kind = object["kind"]?.try(&.as_s?)
           return true if kind.in?({"ReturnStmt", "BreakStmt", "ContinueStmt", "GotoStmt"})
+          return noreturn_call?(object) if kind == "CallExpr"
           return false unless kind == "CompoundStmt"
           children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
           children.last?.try { |child| terminates?(child) } || false
+        end
+
+        # Calls that do not return, so an `if (!guard) rb_raise(...)` protects
+        # the statements after it just like an early return.
+        NORETURN_CALLS = {"rb_raise", "rb_bug", "rb_fatal", "rb_exc_raise"}
+
+        private def noreturn_call?(object : Hash(String, JSON::Any)) : Bool
+          callee = object["inner"]?.try(&.as_a?).try(&.first?)
+          name = callee.try { |child| referenced_name(child) }
+          name ? NORETURN_CALLS.includes?(name) : false
         end
 
         # `rbimpl_RB_TYPE_P_fastpath` is the constant-folded arm of RB_TYPE_P in
@@ -866,18 +1071,29 @@ module Tartan
           range = node["range"]?.try(&.as_h?)
           begin_node = range.try(&.["begin"]?).try(&.as_h?)
           {"expansionLoc", "spellingLoc"}.each do |key|
-            loc = begin_node.try(&.[key]?).try(&.as_h?)
-            line = loc.try(&.["line"]?).try(&.as_i?)
-            col = loc.try(&.["col"]?).try(&.as_i?)
-            next unless line && col
-            file = loc.try(&.["file"]?).try(&.as_s?) || fallback
+            if found = located(begin_node.try(&.[key]?).try(&.as_h?), fallback)
+              return found
+            end
+          end
+          if found = located(begin_node, fallback)
+            return found
+          end
+          if loc = node["loc"]?.try(&.as_h?)
+            line = loc["line"]?.try(&.as_i?) || 1
+            col = loc["col"]?.try(&.as_i?) || 1
+            file = loc["file"]?.try(&.as_s?) || fallback
             return {file, line.to_i, col.to_i}
           end
-          loc = node["loc"]?.try(&.as_h?)
-          line = loc.try(&.["line"]?).try(&.as_i?)
-          col = loc.try(&.["col"]?).try(&.as_i?)
-          file = loc.try(&.["file"]?).try(&.as_s?) || fallback
-          {file, (line || 1).to_i, (col || 1).to_i}
+          {fallback, 1, 1}
+        end
+
+        private def located(loc : Hash(String, JSON::Any)?, fallback : String) : {String, Int32, Int32}?
+          loc || return
+          line = loc["line"]?.try(&.as_i?)
+          col = loc["col"]?.try(&.as_i?)
+          return unless line && col
+          file = loc["file"]?.try(&.as_s?) || fallback
+          {file, line.to_i, col.to_i}
         end
 
         private def span(node : JSON::Any, fallback : String) : IR::SourceSpan?

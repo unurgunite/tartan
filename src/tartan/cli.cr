@@ -4,6 +4,8 @@ require "./premises"
 require "./premise_digest"
 require "./diagnostics"
 require "./coverage"
+require "./report"
+require "./signature_audit"
 require "./corpus"
 require "./certificate"
 require "./backends/lean4/emitter"
@@ -32,6 +34,8 @@ module Tartan
         verify   Verify type obligations and print diagnostics
         ir       Translate a Crystal file into canonical IR JSON
         coverage Report how much of a Crystal file is covered
+        report   Write one audit report for a tree in markdown, json or sarif
+        signature-audit Find declared return types the body contradicts
         corpus   Prove the soundness corpus and compare with expectations
         cert     Write or re-check a certificate bundle
         premises Check the open premises against a running program
@@ -39,6 +43,8 @@ module Tartan
         lean     Emit a Lean module from method JSON
         server   Serve verification over JSON-RPC on a unix socket
         c-audit  Audit CRuby C payload accesses for type checks
+        c-verify Prove CRuby C length clamps against the CRuby model in Lean
+        law      Prove or refute a law over the type algebra in Lean
         zjit-audit Audit ZJIT HIR dumps for type-rule mismatches
         yjit-audit Audit YJIT block logs for block-version mismatches
         yarv-audit Audit YARV bytecode against declarations
@@ -360,6 +366,41 @@ module Tartan
       2 a clang or option error.
       TEXT
 
+    LAW_USAGE = <<-TEXT
+      Usage: tartan law [options] FILE...
+
+      Check every law in the given .law files with `lake env lean`. A law is
+      proven when Lean accepts the generated theorem, refuted only when Lean
+      accepts the negated ensures clause at one concrete type assignment found
+      by sampling, and a cutoff otherwise.
+
+      Options:
+        --format FORMAT    text or json (default: text)
+        -h, --help         Show this help
+
+      Exit codes: 0 every law was proven, 1 a law was refuted, 2 a cutoff,
+      parse, Lean or option error.
+      TEXT
+
+    C_VERIFY_USAGE = <<-TEXT
+      Usage: tartan c-verify [options] PATH...
+
+      Emit a Lean obligation for every length clamp recognised in CRuby C
+      sources and check it against the `Tartan.CRuby` model with
+      `lake env lean`. A clamp is `if (cond) { len = orig - pos; }` with no else
+      branch; the obligation is that the stored `len` is at most `orig - pos`.
+      A failed proof is called refuted only when Lean accepts the negated bound
+      at one concrete input.
+
+      Options:
+        --include DIR      Add an include directory for Clang (repeatable)
+        --format FORMAT    text or json (default: text)
+        -h, --help       Show this help
+
+      Exit codes: 0 every obligation was proven, 1 a clamp was refuted, 2 a
+      clang, Lean or option error, 3 an obligation stayed a cutoff.
+      TEXT
+
     ZJIT_AUDIT_USAGE = <<-TEXT
       Usage: tartan zjit-audit [options] PATH...
 
@@ -509,6 +550,20 @@ module Tartan
       end
     end
 
+    # Coverage and report are two shapes of the same run, so they share one
+    # dispatch arm instead of two branches that only differ in the printer.
+    private def self.reporting_command(command : String, args : Array(String), output : IO, error : IO, input : IO) : Int32
+      command == "coverage" ? coverage(args, output, error, input) : report_command(args, output, error, input)
+    end
+
+    private def self.proof_command(command : String, args : Array(String), output : IO, error : IO, input : IO) : Int32
+      case command
+      when "c-verify"        then c_verify(args, output, error)
+      when "signature-audit" then signature_audit(args, output, error, input)
+      else                        law(args, output, error)
+      end
+    end
+
     private def self.audit_command(command : String, args : Array(String), output : IO, error : IO) : Int32
       case command
       when "c-audit"    then c_audit(args, output, error)
@@ -523,11 +578,14 @@ module Tartan
         audit_command(argv.first, argv[1..], output, error, input)
       when "declarations", "callers"
         tool_command(argv.first, argv[1..], output, error, input)
-      when "doctor"   then doctor(argv[1..], output, error)
-      when "lean"     then lean(argv[1..], output, error, input)
-      when "verify"   then verify(argv[1..], output, error, input)
-      when "ir"       then ir(argv[1..], output, error, input)
-      when "coverage" then coverage(argv[1..], output, error, input)
+      when "c-verify", "signature-audit", "law"
+        proof_command(argv.first, argv[1..], output, error, input)
+      when "doctor" then doctor(argv[1..], output, error)
+      when "lean"   then lean(argv[1..], output, error, input)
+      when "verify" then verify(argv[1..], output, error, input)
+      when "ir"     then ir(argv[1..], output, error, input)
+      when "coverage", "report"
+        reporting_command(argv.first, argv[1..], output, error, input)
       when "corpus", "cert", "premises", "premise-digests", "runtime"
         offline_command(argv.first, argv[1..], output, error, input)
       when "server" then server(argv[1..], output, error)
@@ -1441,6 +1499,310 @@ module Tartan
       EXIT_ERROR
     end
 
+    private def self.report_command(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print REPORT_USAGE
+        return EXIT_OK
+      end
+      options = parse_report_args(args, error) || return EXIT_ERROR
+      return report_error(error, "missing input path") if options.inputs.empty?
+      return report_error(error, "unknown format #{options.format}") unless Report::FORMATS.includes?(options.format)
+      run_report(options, output, error, input_io)
+    rescue ex
+      report_error(error, frontend_failure(ex))
+    end
+
+    private def self.parse_report_args(args : Array(String), error : IO) : ReportOptions?
+      options = ReportOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if REPORT_VALUE_FLAGS.includes?(arg)
+          index += 1
+          value = args[index]?
+          return report_arg_error(error, "#{arg} requires a value") unless value
+          set_report_option(options, arg, value)
+        elsif arg.starts_with?('-')
+          return report_arg_error(error, "unknown option #{arg}")
+        else
+          options.inputs << arg
+        end
+        index += 1
+      end
+      options
+    end
+
+    private def self.report_arg_error(error : IO, message : String) : Nil
+      error.puts "tartan report: #{message}"
+      nil
+    end
+
+    private def self.set_report_option(options : ReportOptions, arg : String, value : String) : Nil
+      case arg
+      when "--format"       then options.format = value
+      when "--out"          then options.output_path = value
+      when "--declarations" then options.declarations = value
+      when "--runtime"      then options.runtime = value
+      end
+    end
+
+    private def self.run_report(options : ReportOptions, output : IO, error : IO, input_io : IO) : Int32
+      lake = Process.find_executable("lake")
+      return report_error(error, "lake not found on PATH") unless lake
+      files = expansion(options.inputs)
+      return report_error(error, "no .cr or .rb files found") if files.empty?
+      observed = report_observed(options.runtime, error)
+      return EXIT_ERROR if options.runtime && observed.nil?
+      document = report_document(files, lake, options, observed, input_io, error)
+      write_report(document, options, output)
+      document.exit_code
+    end
+
+    private def self.report_observed(path : String?, error : IO) : Set(String)?
+      return unless path
+      load_observed_symbols(path, error)
+    end
+
+    # One unreadable file becomes one file-level cutoff: dropping the verdicts of
+    # every other file is a much bigger loss than that.
+    private def self.report_document(
+      files : Array(String),
+      lake : String,
+      options : ReportOptions,
+      observed : Set(String)?,
+      input_io : IO,
+      error : IO,
+    ) : Report::Document
+      declarations = declarations(options.declarations, input_io)
+      outcomes = [] of Verify::Outcome
+      failures = [] of Tuple(String, String)
+      files.each do |file|
+        outcome = Verify.file(file, declarations, lake: lake, observed: observed)
+        report_unused_declarations(outcome.missing_declarations, outcome.declined_declarations, file, error)
+        report_warnings(outcome.warnings, error)
+        outcomes << outcome
+      rescue ex : Frontends::Syntax::ParseError | Frontends::Syntax::InternalError
+        failures << {file, frontend_failure(ex)}
+      end
+      Report.build(outcomes, failures: failures)
+    end
+
+    private def self.write_report(document : Report::Document, options : ReportOptions, output : IO) : Nil
+      text = case options.format
+             when "json"  then document.to_json
+             when "sarif" then document.to_sarif
+             else              document.to_markdown
+             end
+      if path = options.output_path
+        File.write(path, text)
+      else
+        output.print text
+      end
+    end
+
+    private def self.report_error(error : IO, message : String) : Int32
+      error.puts "tartan report: #{message}"
+      EXIT_ERROR
+    end
+
+    # Parsed options for the `report` command.
+    class ReportOptions
+      property inputs = [] of String
+      property format : String = "markdown"
+      property output_path : String?
+      property declarations : String?
+      property runtime : String?
+    end
+
+    REPORT_VALUE_FLAGS = {"--format", "--out", "--declarations", "--runtime"}
+
+    REPORT_USAGE = <<-TEXT
+      Usage: tartan report <path>... [options]
+
+      Verify every method under the given files or directories and write one
+      audit report: the summary counts, proven obligations, refuted obligations
+      with their witness, cutoffs with a reason and span, and which methods a
+      runtime report observed.
+
+      Options:
+        --format FORMAT      markdown, json or sarif (default: markdown)
+        --out PATH           Write the report to PATH instead of stdout
+        --declarations PATH  Read declared signatures from PATH, `-` for stdin
+        --runtime PATH       Mark methods observed from a `tartan runtime --format json` report
+        -h, --help           Show this help
+
+      Paths are written relative to the working directory and the document
+      carries no timestamp, so two runs over one tree are byte identical.
+
+      Exit codes: 0 every method proven or conditional, 1 a method was refuted,
+      2 an execution error or a method was cut off.
+      TEXT
+
+    private def self.signature_audit(args : Array(String), output : IO, error : IO, input : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print SIGNATURE_AUDIT_USAGE
+        return EXIT_OK
+      end
+      options = parse_signature_audit_args(args, error) || return EXIT_ERROR
+      return signature_audit_error(error, "missing input path") if options.inputs.empty?
+      return signature_audit_error(error, "unknown format #{options.format}") unless SignatureAudit::FORMATS.includes?(options.format)
+      unless options.declarations || options.gem
+        return signature_audit_error(error, "--declarations PATH or --gem NAME --gem-version VERSION is required")
+      end
+      if options.gem.nil? != options.gem_version.nil?
+        return signature_audit_error(error, "--gem and --gem-version must be supplied together")
+      end
+      run_signature_audit(options, output, error, input)
+    rescue ex
+      signature_audit_error(error, frontend_failure(ex))
+    end
+
+    private def self.parse_signature_audit_args(args : Array(String), error : IO) : SignatureAuditOptions?
+      options = SignatureAuditOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if SIGNATURE_AUDIT_VALUE_FLAGS.includes?(arg)
+          index += 1
+          value = args[index]?
+          return signature_audit_arg_error(error, "#{arg} requires a value") unless value
+          set_signature_audit_option(options, arg, value)
+        elsif arg.starts_with?('-')
+          return signature_audit_arg_error(error, "unknown option #{arg}")
+        else
+          options.inputs << arg
+        end
+        index += 1
+      end
+      options
+    end
+
+    private def self.signature_audit_arg_error(error : IO, message : String) : Nil
+      error.puts "tartan signature-audit: #{message}"
+      nil
+    end
+
+    private def self.set_signature_audit_option(options : SignatureAuditOptions, arg : String, value : String) : Nil
+      case arg
+      when "--format"       then options.format = value
+      when "--declarations" then options.declarations = value
+      when "--gem"          then options.gem = value
+      when "--gem-version"  then options.gem_version = value
+      end
+    end
+
+    private def self.run_signature_audit(options : SignatureAuditOptions, output : IO, error : IO, input : IO) : Int32
+      lake = Process.find_executable("lake")
+      return signature_audit_error(error, "lake not found on PATH") unless lake
+      workspace = Diagnostics::Verifier.project_dir
+      unless File.exists?(File.join(workspace, "lakefile.lean")) || File.exists?(File.join(workspace, "lakefile.toml"))
+        return signature_audit_error(error, "no Lean project in #{workspace}: expected lakefile.lean or lakefile.toml")
+      end
+      declarations = signature_audit_declarations(options, input)
+      files = expansion(options.inputs)
+      return signature_audit_error(error, "no .cr or .rb files found") if files.empty?
+      report = SignatureAudit.audit(signature_audit_methods(files, declarations, error), lake, workspace)
+      output.print(options.format == "json" ? report.to_json : report.to_text)
+      report.exit_code
+    end
+
+    private def self.signature_audit_methods(
+      files : Array(String),
+      declarations : Contracts::Declarations::Set,
+      error : IO,
+    ) : Array(IR::Method)
+      methods = [] of IR::Method
+      files.each do |file|
+        result = translate_file(file, declarations)
+        methods.concat(result.methods)
+      rescue ex
+        error.puts "tartan signature-audit: warning: #{file}: #{frontend_failure(ex)}"
+      end
+      methods
+    end
+
+    private def self.signature_audit_declarations(options : SignatureAuditOptions, input : IO) : Contracts::Declarations::Set
+      if path = options.declarations
+        return signature_audit_source_declarations(path, options, input)
+      end
+      if gem = options.gem
+        if version = options.gem_version
+          return signature_audit_gem_declarations(gem, version)
+        end
+      end
+      raise Contracts::Error.new("--gem and --gem-version must be supplied together")
+    end
+
+    private def self.signature_audit_gem_declarations(gem : String, version : String) : Contracts::Declarations::Set
+      paths = signature_audit_gem_paths(gem, version)
+      raise Contracts::Error.new("no RBS source for #{gem} #{version} in the cache") if paths.empty?
+      converted = Contracts::Converter.convert_paths(paths, gem, version)
+      Contracts::Declarations.from_json(converted.document)
+    end
+
+    # `--declarations` takes a converted JSON document, or an RBS/RBI source
+    # that is converted on the spot so one command can run on a project that
+    # only has a `sig/` directory.
+    private def self.signature_audit_source_declarations(
+      path : String,
+      options : SignatureAuditOptions,
+      input : IO,
+    ) : Contracts::Declarations::Set
+      return Contracts::Declarations.from_json(input.gets_to_end) if path == "-"
+      if File.directory?(path) || path.ends_with?(".rbs") || path.ends_with?(".rbi")
+        converted = Contracts::Converter.convert_paths([path], options.gem, options.gem_version)
+        return Contracts::Declarations.from_json(converted.document)
+      end
+      Contracts::Declarations.load(path)
+    end
+
+    private def self.signature_audit_gem_paths(gem : String, version : String) : Array(String)
+      base = ENV["XDG_CACHE_HOME"]? || File.join(Path.home.to_s, ".cache")
+      cache = File.join(base, "tartan")
+      candidates = [File.join(cache, "gems", "#{gem}-#{version}"), File.join(cache, "gemrbs", gem)]
+      candidates.select { |dir| File.directory?(dir) }
+    end
+
+    private def self.signature_audit_error(error : IO, message : String) : Int32
+      error.puts "tartan signature-audit: #{message}"
+      EXIT_ERROR
+    end
+
+    class SignatureAuditOptions
+      property inputs = [] of String
+      property format : String = "text"
+      property declarations : String?
+      property gem : String?
+      property gem_version : String?
+    end
+
+    SIGNATURE_AUDIT_VALUE_FLAGS = {"--format", "--declarations", "--gem", "--gem-version"}
+
+    SIGNATURE_AUDIT_USAGE = <<-TEXT
+      Usage: tartan signature-audit <path>... --declarations PATH [options]
+
+      Find declared return types that contradict the method body.  The static
+      pass picks candidates (a union carrying nil against a non-nil declaration,
+      a different primitive, or a nominal arity mismatch), then Lean checks the
+      emitted obligation.  A candidate Lean rejects is a finding with a witness;
+      one Lean accepts is a cutoff, not a claim about the code.
+
+      Options:
+        --declarations PATH   Declarations JSON, an RBS/RBI file or directory,
+                              or `-` for stdin
+        --gem NAME            Tag converted signatures as a gem's external ones
+        --gem-version VERSION Version paired with --gem; without --declarations
+                              reads cached RBS for the gem
+        --format FORMAT       text or json (default: text)
+        -h, --help            Show this help
+
+      Text output prints one line per finding:
+        <symbol>: declared <type>, body <type>, witness <value>
+
+      Exit codes: 0 no findings, 1 a finding was confirmed, 2 an option or
+      execution error.
+      TEXT
+
     private def self.verify(args : Array(String), output : IO, error : IO, input_io : IO) : Int32
       options = VerifyOptions.new
       index = 0
@@ -2123,6 +2485,45 @@ module Tartan
         json.field "name", function.name
         json.field "file", function.span.try(&.file)
         json.field "contract", function.contract.try(&.return_type.to_lean)
+        json.field "checks" do
+          json.array { function.checks.each { |check| write_c_audit_check(json, check) } }
+        end
+        json.field "accesses" do
+          json.array { function.accesses.each { |access| write_c_audit_access(json, access) } }
+        end
+      end
+    end
+
+    private def self.write_c_audit_check(
+      json : JSON::Builder,
+      check : Tartan::Frontends::CrubyC::LowCheck,
+    ) : Nil
+      json.object do
+        json.field "name", check.name
+        json.field "variable", check.variable
+        json.field "line", check.span.start_line
+        write_c_audit_facts(json, check.facts)
+      end
+    end
+
+    private def self.write_c_audit_access(
+      json : JSON::Builder,
+      access : Tartan::Frontends::CrubyC::LowFieldAccess,
+    ) : Nil
+      json.object do
+        json.field "operation", access.operation
+        json.field "variable", access.variable
+        json.field "line", access.span.start_line
+        write_c_audit_facts(json, access.facts)
+      end
+    end
+
+    private def self.write_c_audit_facts(
+      json : JSON::Builder,
+      facts : Array(Tartan::Frontends::CrubyC::PathFact),
+    ) : Nil
+      json.field "facts" do
+        json.array { facts.each(&.to_json(json)) }
       end
     end
 
@@ -2134,6 +2535,247 @@ module Tartan
         file.cutoffs.each { |cutoff| output.puts "#{file.path}: #{cutoff.reason.to_token}: #{cutoff.message}" }
       end
       output.puts "No missing type checks." if report.findings.empty? && report.files.all?(&.cutoffs.empty?)
+    end
+
+    class CVerifyOptions
+      getter paths = [] of String
+      getter includes = [] of String
+      property format = "text"
+    end
+
+    private def self.c_verify(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print C_VERIFY_USAGE
+        return EXIT_OK
+      end
+      options = parse_c_verify_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan c-verify: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan c-verify: no input paths"
+        return EXIT_ERROR
+      end
+      c_verify_run(options, output, error)
+    end
+
+    private def self.c_verify_run(options : CVerifyOptions, output : IO, error : IO) : Int32
+      lake = Process.find_executable("lake")
+      unless lake
+        error.puts "tartan c-verify: lake is not on PATH"
+        return EXIT_ERROR
+      end
+      results = begin
+        Diagnostics::CrubyVerifier.check(options.paths, options.includes, lake)
+      rescue ex : Frontends::CrubyC::ParseError
+        error.puts "tartan c-verify: #{ex.message}"
+        return EXIT_ERROR
+      end
+      if options.format == "json"
+        output.puts JSON.build { |json| json_c_verify(json, results) }
+      else
+        c_verify_text(results, output)
+      end
+      c_verify_exit(results)
+    end
+
+    private def self.c_verify_exit(results : Array(Diagnostics::CrubyVerifier::Result)) : Int32
+      if results.any?(&.verdict.refuted?)
+        EXIT_REFUTED
+      elsif results.any?(&.verdict.cutoff?)
+        EXIT_UNPROVEN_ASSUMPTIONS
+      else
+        EXIT_OK
+      end
+    end
+
+    private def self.parse_c_verify_args(args : Array(String), error : IO) : CVerifyOptions?
+      options = CVerifyOptions.new
+      index = 0
+      while index < args.size
+        consumed = parse_c_verify_flag(args, index, options, error)
+        return unless consumed
+        if consumed == 0
+          arg = args[index]
+          if arg.starts_with?("-")
+            error.puts "tartan c-verify: unknown option #{arg}"
+            return
+          end
+          options.paths << arg
+          index += 1
+        else
+          index += consumed
+        end
+      end
+      options
+    end
+
+    private def self.parse_c_verify_flag(args : Array(String), index : Int32, options : CVerifyOptions, error : IO) : Int32?
+      arg = args[index]
+      case arg
+      when "--format", "--include"
+        value = args[index + 1]?
+        unless value
+          error.puts "tartan c-verify: #{arg} requires a value"
+          return
+        end
+        arg == "--format" ? options.format = value : options.includes << value
+        2
+      else
+        0
+      end
+    end
+
+    private def self.c_verify_text(results : Array(Diagnostics::CrubyVerifier::Result), output : IO) : Nil
+      results.each do |result|
+        line = "#{result.span}: #{result.function}: clamp bound #{result.verdict.to_token}"
+        if witness = result.witness
+          line += " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
+        elsif reason = result.reason
+          line += " (#{reason})"
+        end
+        output.puts line
+      end
+      output.puts "No length clamps found." if results.empty?
+    end
+
+    private def self.json_c_verify(json : JSON::Builder, results : Array(Diagnostics::CrubyVerifier::Result)) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "results" do
+          json.array { results.each { |result| write_c_verify_result(json, result) } }
+        end
+      end
+    end
+
+    private def self.write_c_verify_result(json : JSON::Builder, result : Diagnostics::CrubyVerifier::Result) : Nil
+      json.object do
+        json.field "file", result.file
+        json.field "line", result.span.start_line
+        json.field "column", result.span.start_column
+        json.field "function", result.function
+        json.field "shape", result.shape
+        json.field "verdict", result.verdict.to_token
+        if witness = result.witness
+          write_c_verify_witness(json, witness)
+        end
+        json.field "reason", result.reason if result.reason
+      end
+    end
+
+    private def self.write_c_verify_witness(json : JSON::Builder, witness : Backends::Lean4::CrubyEmitter::Witness) : Nil
+      json.field "witness" do
+        json.object do
+          json.field "orig", witness.orig
+          json.field "pos", witness.pos
+          json.field "len", witness.len
+        end
+      end
+    end
+
+    class LawOptions
+      getter paths = [] of String
+      property format = "text"
+    end
+
+    private def self.law(args : Array(String), output : IO, error : IO) : Int32
+      if args.includes?("-h") || args.includes?("--help")
+        output.print LAW_USAGE
+        return EXIT_OK
+      end
+      options = parse_law_args(args, error) || return EXIT_ERROR
+      unless options.format == "text" || options.format == "json"
+        error.puts "tartan law: unknown format #{options.format}"
+        return EXIT_ERROR
+      end
+      if options.paths.empty?
+        error.puts "tartan law: no input paths"
+        return EXIT_ERROR
+      end
+      law_run(options, output, error)
+    end
+
+    private def self.law_run(options : LawOptions, output : IO, error : IO) : Int32
+      lake = Process.find_executable("lake")
+      unless lake
+        error.puts "tartan law: lake is not on PATH"
+        return EXIT_ERROR
+      end
+      results = begin
+        Diagnostics::LawVerifier.check(options.paths, lake)
+      rescue ex : Laws::LawError
+        error.puts "tartan law: #{ex.message}"
+        return EXIT_ERROR
+      rescue ex : IO::Error
+        error.puts "tartan law: #{ex.message}"
+        return EXIT_ERROR
+      end
+      if options.format == "json"
+        output.puts JSON.build { |json| json_law(json, results) }
+      else
+        law_text(results, output)
+      end
+      results.any?(&.verdict.refuted?) ? EXIT_REFUTED : (results.any?(&.verdict.cutoff?) ? EXIT_ERROR : EXIT_OK)
+    end
+
+    private def self.parse_law_args(args : Array(String), error : IO) : LawOptions?
+      options = LawOptions.new
+      index = 0
+      while index < args.size
+        arg = args[index]
+        if arg == "--format"
+          value = args[index + 1]?
+          error.puts "tartan law: --format requires a value" unless value
+          return unless value
+          options.format = value
+          index += 2
+        elsif arg.starts_with?("-")
+          error.puts "tartan law: unknown option #{arg}"
+          return
+        else
+          options.paths << arg
+          index = index + 1
+        end
+      end
+      options
+    end
+
+    private def self.law_text(results : Array(Diagnostics::LawVerifier::Result), output : IO) : Nil
+      results.each do |result|
+        line = "#{result.file}:#{result.line}: law #{result.name}: #{result.verdict.to_token}"
+        if witness = result.witness
+          pairs = witness.map { |param, value| "#{param} = #{value}" }.join(", ")
+          line += " (#{pairs})"
+        elsif reason = result.reason
+          line += " (#{reason})"
+        end
+        output.puts line
+      end
+    end
+
+    private def self.json_law(json : JSON::Builder, results : Array(Diagnostics::LawVerifier::Result)) : Nil
+      json.object do
+        json.field "version", 1
+        json.field "results" do
+          json.array { results.each { |result| write_law_result(json, result) } }
+        end
+      end
+    end
+
+    private def self.write_law_result(json : JSON::Builder, result : Diagnostics::LawVerifier::Result) : Nil
+      json.object do
+        json.field "file", result.file
+        json.field "line", result.line
+        json.field "name", result.name
+        json.field "verdict", result.verdict.to_token
+        if witness = result.witness
+          json.field "witness" do
+            json.object { witness.each { |param, value| json.field param, value } }
+          end
+        end
+        json.field "reason", result.reason if result.reason
+      end
     end
 
     class ZjitAuditOptions

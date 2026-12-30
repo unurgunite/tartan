@@ -11,6 +11,16 @@
         85
       ]
     },
+    "check_conformance_fuzz.rb": {
+      "lines": [
+        273,
+        323
+      ],
+      "branches": [
+        96,
+        132
+      ]
+    },
     "check_contracts.rb": {
       "lines": [
         178,
@@ -49,6 +59,16 @@
       "branches": [
         49,
         143
+      ]
+    },
+    "check_cruby_model.rb": {
+      "lines": [
+        79,
+        167
+      ],
+      "branches": [
+        20,
+        61
       ]
     },
     "check_crystal_types.rb": {

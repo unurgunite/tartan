@@ -18,6 +18,9 @@ module Tartan
         COLLECTIONS = %w[Array Hash String]
 
         # Calls that put a value into a collection the receiver names.
+        # Calls that end a path instead of returning a value.
+        RAISES = %w[raise fail]
+
         WRITES = %w[[]= store << push unshift append prepend concat]
 
         # Calls a hash answers by yielding each entry's key and value.
@@ -34,6 +37,12 @@ module Tartan
 
         property assumptions : Array(IR::Assumption) = [] of IR::Assumption
 
+        # Instance variables written by this method, by the write itself or by a
+        # `self.x = v` setter.  A read this method makes after the write sees it;
+        # a read from another method sees the class-wide table, which this one
+        # feeds.
+        getter ivars = Hash(String, IR::Type).new
+
         def initialize(
           @table : SymbolTable,
           @file : String,
@@ -45,10 +54,8 @@ module Tartan
         )
           @locals = Hash(String, IR::Type).new
           @declared_locals = Set(String).new # typed by annotation or declaration
-          # Instance variables and globals written by this method; a write
-          # followed by a read is typed, a call that may mutate the receiver
-          # clears the instance variables, and another file may hold a global.
-          @ivars = Hash(String, IR::Type).new
+          # Globals written by this method; a call that may mutate the receiver
+          # clears them, and another file may hold a global.
           @globals = Hash(String, IR::Type).new
           @returns = [] of IR::Type # value types of explicit `return`s
           @parameters = [] of IR::Parameter
@@ -64,8 +71,6 @@ module Tartan
           @used_declaration = nil.as(Contracts::Declarations::Signature?)
         end
 
-        # The local a `case` tests, if this case has a plain local subject.
-
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
         # The local a `case` tests, if this case has a plain local subject.
@@ -74,12 +79,15 @@ module Tartan
         property shared_globals : Hash(String, IR::Type)? = nil
         # Fields whose type the class's `initialize` establishes.
         property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
+        # Fields the class writes with a value nobody typed.  A read that has to
+        # fall back to the class-wide table sees `Top` for them: the field is
+        # unknown, not `nil`, and an unknown type can cut a goal off but cannot
+        # refute it.
+        property untyped_ivars : Set(String)? = nil
         # `alias $new $old`: a second name for the same global slot.
         property global_aliases : Hash(String, String) = {} of String => String
         # The type of the method being translated, once it is known.
         property owner : String?
-        # Fields whose type the class's `initialize` establishes.
-        property class_ivars : Hash(String, IR::Type) = {} of String => IR::Type
 
         # The symbol, owner and kind of the method being translated, which later
         # steps read (a call without a receiver looks the callee up by them).
@@ -130,22 +138,47 @@ module Tartan
           @tail_call = body.is_a?(CallNode)
           expr = translate_expr(body)
           @tail_call = false
+          record_raise_path(expr)
           declared = @declared || inferred_return(expr)
           export_globals
-          assumptions = @assumptions + @hypotheses.map do |hypothesis|
-            IR::Assumption.new("hypothesis", "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})")
-          end
-          deduped = assumptions.uniq
           IR::Method.new(
             node.name, @parameters, declared, expr, nil, node.span, @hypotheses,
-            owner, node.class_method?, deduped,
+            owner, node.class_method?, method_assumptions,
           )
+        end
+
+        private def method_assumptions : Array(IR::Assumption)
+          from_hypotheses = @hypotheses.map do |hypothesis|
+            IR::Assumption.new("hypothesis", "#{hypothesis.symbol} #{hypothesis.contract} (#{hypothesis.id})")
+          end
+          (@assumptions + from_hypotheses).uniq
+        end
+
+        # A path that raises ends in `Bot`, so the declared return type says
+        # nothing about it.  The report names that path instead of letting
+        # bottom pass silently.
+        private def record_raise_path(expr : IR::Expr) : Nil
+          return unless IR::Size.any?(expr) { |node| raise_node?(node) }
+          record_assumption("raise_path", "#{@symbol} raises on some path instead of returning")
+        end
+
+        private def raise_node?(node : IR::Expr) : Bool
+          case node
+          when IR::Raise
+            true
+          when IR::Call
+            RAISES.includes?(node.callee) || node.return_type.normalize.is_a?(IR::Type::Bot)
+          else
+            false
+          end
         end
 
         private def class_ivar(name : String) : IR::Type?
           owner = @owner
           return unless owner
-          @class_ivars["#{owner}/@#{name.lchop('@')}"]?
+          key = "#{owner}/@#{name.lchop('@')}"
+          return IR::Type::Top.new if @untyped_ivars.try(&.includes?(key))
+          @class_ivars[key]?
         end
 
         # A global written here is visible to files translated later.  A union
@@ -859,6 +892,7 @@ module Tartan
           tail : Bool,
         ) : IR::Expr
           result = call_return_type(node, receiver, args, tail)
+          record_setter(node, args) if node.receiver.is_a?(SelfNode)
           result = record_write(node, receiver, args, result) if receiver
           IR::Call.new(
             callee(node, receiver),
@@ -866,6 +900,17 @@ module Tartan
             result,
             call_purity,
           ).with_span(node.span)
+        end
+
+        # `self.x = v` is the attribute's writer, so from here on the field is
+        # what the value is.  The setter body, if the class has one, is a call
+        # like any other and contributes nothing here; the value's own type is
+        # the answer this method already knows.
+        private def record_setter(node : CallNode, args : Array(IR::Expr)) : Nil
+          return unless node.name.matches?(/\A[A-Za-z_]\w*=\z/) && args.size == 1
+          type = args.first.static_type.normalize
+          return if type.is_a?(IR::Type::Top)
+          @ivars["@#{node.name.rchop('=')}"] = type
         end
 
         # A write into a collection changes what it can hold.  Typing the write by
@@ -1071,7 +1116,25 @@ module Tartan
         # parameter is `Top` and the body says nothing it cannot support.
         private def block_param_types(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
           return [] of IR::Type if count.zero?
-          hash_block_params(name, type, count) || element_block_params(name, type, count)
+          hash_block_params(name, type, count) ||
+            tuple_block_params(name, type, count) ||
+            element_block_params(name, type, count)
+        end
+
+        # A block over an array of pairs destructures each pair: the two
+        # parameters of `pairs.each { |k, v| }` bind the two elements, not the
+        # pair twice.  With an index parameter the second binding is the index.
+        private def tuple_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)?
+          return if count == 1 || name == "each_with_index" || name == "with_index"
+          return unless type.is_a?(IR::Type::Nominal) && type.name != "Hash"
+          element = collection_element(type)
+          if element.is_a?(IR::Type::Tuple) && element.elems.size == count
+            return element.elems
+          end
+          if element.is_a?(IR::Type::Nominal) && element.name == "Array" && element.args.size == 1
+            return Array(IR::Type).new(count) { element.args.first }
+          end
+          nil
         end
 
         # A hash yields a pair to the blocks that walk it: `h.each { |k, v| }`
