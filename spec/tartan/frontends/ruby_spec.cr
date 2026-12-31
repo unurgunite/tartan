@@ -321,6 +321,50 @@ describe Tartan::Frontends::Ruby::Frontend do
     call.callee.should eq("String#size")
   end
 
+  it "narrows a local in the then arm of &&" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          size = value && value.size
+          size || 0
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    assignment = method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::Assign)
+    branch = assignment.value.as(Tartan::IR::Branch)
+    call = branch.then_branch.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    method.body.as(Tartan::IR::Seq).exprs.last.static_type.normalize.should eq(int_type)
+  end
+
+  it "narrows a local in the then arm of a ternary" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          label = value ? value.size : 0
+          label
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    assignment = method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::Assign)
+    branch = assignment.value.as(Tartan::IR::Branch)
+    call = branch.then_branch.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    method.body.as(Tartan::IR::Seq).exprs.last.static_type.normalize.should eq(int_type)
+  end
+
   it "narrows the receiver of a Bool predicate call" do
     source = <<-RUBY
       class Calc
