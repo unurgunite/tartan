@@ -89,7 +89,7 @@ distinct primitives, so the mismatch is a counterexample. Any other failed Lean 
 refutation is not absence of bugs: a cutoff carries no information about the code's type correctness, and a proven
 method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
 
-**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-30:
+**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-31:
 
 ```shell
 ./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig
@@ -99,10 +99,10 @@ method says nothing about interprocedural behaviour, runtime effects or unmodell
 
 | Run | Methods | Proven | Conditional | Refuted | Cutoff | Proven ratio |
 |---|---:|---:|---:|---:|---:|---:|
-| with converted `sig/` | 1,379 | 400 | 11 | 1 | 967 | 0.2901 |
-| without declarations | 1,379 | 325 | 10 | 0 | 1,044 | 0.2357 |
+| with converted `sig/` | 1,379 | 401 | 11 | 1 | 966 | 0.2908 |
+| without declarations | 1,379 | 322 | 10 | 0 | 1,047 | 0.2335 |
 
-Most of the project is cut off. With declarations the 967 cutoffs are 467 `cutoff.missing_contract`, 254
+Most of the project is cut off. With declarations the 966 cutoffs are 468 `cutoff.missing_contract`, 252
 `cutoff.dynamic_dispatch`, 197 `cutoff.unsupported_syntax`, 41 `cutoff.search_limit_exceeded` and 8
 `cutoff.declared_shape`. A `tartan coverage` run over the same tree prints that breakdown, and `tartan report` writes
 the per-method verdicts, premises and reasons in one document.

@@ -654,8 +654,8 @@ The current repository snapshot measured by that script is:
 | Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
 Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
-methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
-declaration document, ratio 0.2683; recorded 2026-12-15) came from
+methods, 322 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2335 without declarations; 401 proven with the
+declaration document, ratio 0.2908; recorded 2026-12-31) came from
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
 are marked with their date and are not checked by `--check`. [STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe
 and arfi with the commands and raw counts.
@@ -670,15 +670,15 @@ the budget in `scripts/benchmarks.txt` and fails naming the metric that went ove
 records, and CI runs the check in the coverage job. A number on a different machine moves, so a failure there means
 re-measuring and raising a budget with a reason, not a revert.
 
-The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 2026-12-18):
+The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 2026-12-31):
 
 | Metric                                                      | Median  |
 |-------------------------------------------------------------|---------|
-| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 33 ms   |
-| Cold `tartan verify samples/crystal/demo.cr`                | 777 ms  |
-| Cached `tartan verify samples/crystal/demo.cr`              | 6 ms    |
-| Translation alone (`tartan ir samples/crystal/demo.cr`)     | 6 ms    |
-| Cold `tartan coverage corpus/crystal`                       | 1194 ms |
+| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 30 ms   |
+| Cold `tartan verify samples/crystal/demo.cr`                | 717 ms  |
+| Cached `tartan verify samples/crystal/demo.cr`              | 7 ms    |
+| Translation alone (`tartan ir samples/crystal/demo.cr`)     | 7 ms    |
+| Cold `tartan coverage corpus/crystal`                       | 2150 ms |
 
 ## Output formats
 
