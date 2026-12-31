@@ -2,7 +2,7 @@
 
 This report compares `steep check` with `tartan coverage` and `tartan verify` on two Ruby projects on this machine:
 docscribe (`d78421e`, version 1.7.1, Ruby 3.4.5, Steep 2.0.0) and arfi (`bbac173`, version 1.1.0). Measurements were
-taken on 2026-12-30 with `./bin/tartan` built from the v0.5.0 tree.
+taken on 2026-12-31 with `./bin/tartan` built from the v0.5.1 tree; the Steep rows are the 2026-12-30 run.
 
 ## Recipe
 
@@ -38,11 +38,11 @@ dated snapshot.
 |---|---|---|---:|---:|
 | docscribe | Steep as configured | `No type error detected` (exit 0) | 3.6 s | — |
 | docscribe | Steep with the two diagnostics at `:error` | 373 problems from 10 files: 342 `ArgumentTypeMismatch`, 31 `MethodBodyTypeMismatch` | ~9.5 s | — |
-| docscribe | TARTAN with `sig/` declarations | 1,379 methods: 400 proven, 11 conditional, 1 refuted, 967 cutoff; ratio 0.2901 (effective 0.298) | 2m 28 s | 3.9 s |
-| docscribe | TARTAN without declarations | 1,379 methods: 325 proven, 10 conditional, 0 refuted, 1,044 cutoff; ratio 0.2357 | 19.1 s | — |
+| docscribe | TARTAN with `sig/` declarations | 1,379 methods: 401 proven, 11 conditional, 1 refuted, 966 cutoff; ratio 0.2908 (effective 0.2988) | 2m 25 s | 4.0 s |
+| docscribe | TARTAN without declarations | 1,379 methods: 322 proven, 10 conditional, 0 refuted, 1,047 cutoff; ratio 0.2335 | 18.7 s | — |
 | arfi | Steep as configured | `No type error detected` (exit 0) | 3.1 s | — |
-| arfi | TARTAN with `sig/` declarations | 217 methods: 49 proven, 0 conditional, 0 refuted, 168 cutoff; ratio 0.2258 | 14.9 s | 0.1 s |
-| arfi | TARTAN without declarations | 217 methods: 59 proven, 1 conditional, 0 refuted, 157 cutoff; ratio 0.2719 | 7.3 s | 0.05 s |
+| arfi | TARTAN with `sig/` declarations | 217 methods: 49 proven, 0 conditional, 0 refuted, 168 cutoff; ratio 0.2258 | 14.6 s | 0.1 s |
+| arfi | TARTAN without declarations | 217 methods: 59 proven, 1 conditional, 0 refuted, 157 cutoff; ratio 0.2719 | 7.2 s | 0.05 s |
 
 Cold means a fresh `TARTAN_CACHE_DIR`; warm reuses the proof cache the same run just filled. Steep has no proof cache in
 this comparison, so only one time is given.
@@ -76,10 +76,10 @@ Steep's type checking service) and still counts the file's other diagnostics.
 
 ## Where Steep is stronger
 
-- **Coverage.** Steep checks every file and every expression; TARTAN cuts off 967 of 1,379 docscribe methods and 168 of
+- **Coverage.** Steep checks every file and every expression; TARTAN cuts off 966 of 1,379 docscribe methods and 168 of
   217 arfi methods, mostly `cutoff.missing_contract` and `cutoff.dynamic_dispatch`.
 - **Speed.** Steep's whole-project check takes about 3.5 seconds and runs in a background daemon; TARTAN's first run over
-  docscribe took 2m 28 s with declarations (3.9 s warm) and 19.1 s without, because each method not in the proof cache
+  docscribe took 2m 25 s with declarations (4.0 s warm) and 18.7 s without, because each method not in the proof cache
   starts Lean.
 - **Ruby surface.** Steep understands blocks, overloads, generics, `super`, `yield` and the full signature language;
   TARTAN's converter rejects method overloads and unparenthesised parameters, and the Ruby frontend cuts off the
