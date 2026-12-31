@@ -428,7 +428,29 @@ describe Tartan::Frontends::Ruby::Frontend do
        "return_type": "Array(String)"}
       JSON
     method = translate_declared(source, entries).methods.first
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+  end
+
+  it "binds tuple block parameters by position in a wider tuple" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol, String, Integer))", "kind": "required"}],
+       "return_type": "Array(String)"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+  end
+
+  it "binds nil to a block parameter past the end of a tuple" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol))", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.nilTy]))
   end
 
   it "destructures a pair block parameter over an array of arrays" do
@@ -436,10 +458,60 @@ describe Tartan::Frontends::Ruby::Frontend do
     entries = <<-JSON
       {"owner": "Calc", "method": "labels", "class_method": false,
        "params": [{"name": "rows", "type": "Array(Array(String))", "kind": "required"}],
-       "return_type": "Array(String)"}
+       "return_type": "Object"}
       JSON
     method = translate_declared(source, entries).methods.first
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+    method.body.static_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.union [Tartan.Ty.nilTy, Tartan.Ty.stringTy]])
+    )
+  end
+
+  it "keeps a heterogeneous array element unknown for a multi-parameter block" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(String | Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.nilTy]))
+  end
+
+  it "binds nil past the index of each_with_index" do
+    source = "class Calc\n  def labels(rows)\n    rows.each_with_index { |item, index, extra| extra }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Call)
+    call.args.last.as(Tartan::IR::Var).static_type.to_lean.should eq(%(Tartan.Ty.nilTy))
+  end
+
+  it "does not refute a call that passes a destructured tuple member" do
+    source = <<-RUBY
+      class Calc
+        def run(rows)
+          rows.each { |key, value| check(value) }
+        end
+
+        def check(text)
+          nil
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol, String, Integer))", "kind": "required"}],
+       "return_type": "Object"},
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "text", "type": "String", "kind": "required"}],
+       "return_type": "Nil"}
+      JSON
+    result = translate_declared(source, entries)
+    result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.stringTy))
+    result.call_sites.find! { |site| site.name == "check" }.args.first.to_lean.should eq(%(Tartan.Ty.stringTy))
   end
 
   it "takes the result of each and select from the receiver" do

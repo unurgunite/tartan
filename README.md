@@ -964,8 +964,11 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   it claims. The call's result comes from the callee, not from the block: `each`, `select`, `sort_by` and
   `each_with_index` return the receiver, `map` returns an array of what the block produced, and `find` returns an
   element or `nil`. Since a block may run zero times, a local it assigns holds either its old type or the new one after
-  the call. A block parameter that destructures or splats, and a call whose callee is unknown, fall back to the
-  ordinary call rules.
+  the call. A block with several parameters destructures an array element: a tuple binds its members by position and
+  binds `nil` past the end, an inner `Array(T)` binds `T | nil` at every position because its length is not known,
+  and an element whose shape is unknown (a plain value, an unparameterised or nested generic, or a type that may
+  implement `to_ary`) binds `Top`, since the block may receive either a destructured array or the value itself. A
+  block parameter that splats, and a call whose callee is unknown, fall back to the ordinary call rules.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
