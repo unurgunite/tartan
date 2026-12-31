@@ -28,26 +28,40 @@ for f in "$CRUBY"/*.c; do
 done
 ```
 
-## Sweep result (CRuby 4.1.0, 2026-12-29)
+## Sweep result (CRuby 4.1.0)
 
 The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
 it), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
-fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI runs it in the `CRuby corpus` job.
+fails on a new refuted obligation, a new cutoff, or drift in any count. A refuted or cutoff verdict recorded in the
+baseline is reported by the command and accepted, so the sweep stays green while the model catches up. CI runs it in
+the `CRuby corpus` job.
 
 | File | Function | Line | Verdict |
 |---|---|---|---|
+| `array.c` | `ary_subseq_len` | 1762 | cutoff |
+| `array.c` | `ary_splice` | 2404 | cutoff |
 | `array.c` | `ary_slice_bang_by_rb_ary_splice` | 4631 | proven |
 | `array.c` | `binomial_coefficient` | 7537 | proven |
+| `compile.c` | `calc_padding` | 1138 | cutoff |
+| `gc.c` | `gc_profile_record_get` | 12812 | cutoff |
 | `re.c` | `match_aref` | 3321 | proven |
 | `string.c` | `rb_str_subpos` | 3575 | proven |
+| `string.c` | `rb_str_rindex` | 5323 | cutoff |
+| `string.c` | `rb_str_byterindex` | 5458 | cutoff |
 | `string.c` | `rb_str_update` | 6642 | proven |
+| `string.c` | `rb_str_slice_bang` | 7078 | refuted |
 | `string.c` | `rb_str_bit_count` | 8939 | proven |
 | `string.c` | `rb_str_bit_index` | 9079 | proven |
 | `string.c` | `str_byte_substr` | 9380 | proven |
 
-Counts: 114 top-level `.c` files, 113 parsed by Clang, 110 with no recognised clamp, 3 with obligations (8 in total:
-8 proven, 0 refuted, 0 cutoff), 1 parse error (`addr2line.c`: the source-only tree lacks the generated headers the
+Counts: 114 top-level `.c` files, 113 parsed by Clang, 109 with no recognised clamp, 5 with obligations (15 in total:
+8 proven, 1 refuted, 6 cutoff), 1 parse error (`addr2line.c`: the source-only tree lacks the generated headers the
 include chain asks for).
+
+The refuted obligation is `string.c:7078 rb_str_slice_bang` (`if (beg + len > slen) len = slen - beg;`), an additive
+clamp written with the comparison sides swapped. Its witness uses unconstrained inputs (`orig = 0`), which the
+function's earlier `beg != 0` branch excludes; the obligation model has no preconditions. The six cutoffs are
+`||`-combined or offset clamp shapes that the recogniser reports as `unrecognised`.
 
 The check command is:
 

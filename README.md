@@ -1152,7 +1152,7 @@ keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.m
 the `Tartan.CRuby` model with real CRuby values on a finite grid, keeps `scripts/cruby_model.json` and reports in
 [CRUBY-MODEL.md](CRUBY-MODEL.md). `ruby scripts/check_cruby_clamps.rb --check` runs `tartan c-verify` over the pinned
 CRuby 4.1.0 tree, keeps `scripts/cruby_clamps.json` and reports in [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md); it fails on a
-refuted obligation, an unexpected cutoff, or drift in the recorded counts, and `--fetch` downloads the pinned tree into
+new refuted obligation, a new cutoff, or drift in the recorded counts, and `--fetch` downloads the pinned tree into
 the cache. `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`

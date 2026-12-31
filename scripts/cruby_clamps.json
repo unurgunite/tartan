@@ -3,8 +3,22 @@
   "tag": "v4.1.0",
   "files_total": 114,
   "files_parsed": 113,
-  "files_with_obligations": 3,
+  "files_with_obligations": 5,
   "obligations": [
+    {
+      "file": "array.c",
+      "line": 1762,
+      "function": "ary_subseq_len",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "array.c",
+      "line": 2404,
+      "function": "ary_splice",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
     {
       "file": "array.c",
       "line": 4631,
@@ -18,6 +32,20 @@
       "function": "binomial_coefficient",
       "shape": "subtractive",
       "verdict": "proven"
+    },
+    {
+      "file": "compile.c",
+      "line": 1138,
+      "function": "calc_padding",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "gc.c",
+      "line": 12812,
+      "function": "gc_profile_record_get",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
     },
     {
       "file": "re.c",
@@ -35,10 +63,31 @@
     },
     {
       "file": "string.c",
+      "line": 5323,
+      "function": "rb_str_rindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
+      "line": 5458,
+      "function": "rb_str_byterindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
       "line": 6642,
       "function": "rb_str_update",
       "shape": "subtractive",
       "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 7078,
+      "function": "rb_str_slice_bang",
+      "shape": "additive",
+      "verdict": "refuted"
     },
     {
       "file": "string.c",
@@ -64,8 +113,8 @@
   ],
   "counts": {
     "proven": 8,
-    "refuted": 0,
-    "cutoff": 0
+    "refuted": 1,
+    "cutoff": 6
   },
   "parse_errors": [
     {

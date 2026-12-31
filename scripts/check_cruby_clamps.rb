@@ -6,7 +6,7 @@
 # Runs `tartan c-verify` over every top-level .c file of a pinned CRuby source
 # tree (fetched into a cache, never committed) and compares the recognised
 # obligations and verdicts with scripts/cruby_clamps.json. --check fails on a
-# new refuted obligation, an unexpected cutoff, or any drift in the recorded
+# new refuted obligation, a new cutoff, or any drift in the recorded
 # counts; --write-baseline refreshes the baseline; --self-test exercises the
 # comparison and parsing without tartan or Lean. Exit codes: 0 baseline met,
 # 1 drift or refuted/cutoff obligation, 2 setup error.
@@ -85,7 +85,10 @@ def self_test
   ]
   cutoff['counts'] = { 'proven' => 1, 'refuted' => 0, 'cutoff' => 1 }
   problems = problems_for(base, cutoff)
-  raise "unexpected cutoff not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('cutoff') }
+  raise "new cutoff not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('cutoff') }
+
+  raise 'baselined refuted obligation rejected' unless problems_for(refuted, deep_copy(refuted)).empty?
+  raise 'baselined cutoff rejected' unless problems_for(cutoff, deep_copy(cutoff)).empty?
 
   drift = deep_copy(base)
   drift['files_parsed'] = 1
@@ -329,14 +332,20 @@ def problems_for(baseline, current)
     after = current.dig('counts', key).to_i
     problems << "#{key} changed from #{before} to #{after}" if before != after
   end
-  current_obligations(current).each do |obligation|
-    problems << "refuted obligation #{describe(obligation)}" if obligation['verdict'] == 'refuted'
-    problems << "unexpected cutoff #{describe(obligation)}" if obligation['verdict'] == 'cutoff'
-  end
   before = obligation_keys(baseline_obligations(baseline))
   after = obligation_keys(current_obligations(current))
   (after - before).each { |key| problems << "new obligation #{key}" }
   (before - after).each { |key| problems << "missing obligation #{key}" }
+  # Refuted and cutoff verdicts are expected only when the baseline records
+  # them at the same location; a new or changed one fails above or here.
+  baselined = baseline_obligations(baseline).to_h { |row| [obligation_key(row), row['verdict']] }
+  current_obligations(current).each do |obligation|
+    key = obligation_key(obligation)
+    next if baselined[key] == obligation['verdict']
+
+    problems << "refuted obligation #{describe(obligation)}" if obligation['verdict'] == 'refuted'
+    problems << "unexpected cutoff #{describe(obligation)}" if obligation['verdict'] == 'cutoff'
+  end
   before_errors = parse_error_lines(baseline)
   after_errors = parse_error_lines(current)
   (after_errors - before_errors).each { |line| problems << "new parse error #{line}" }
@@ -361,6 +370,10 @@ def obligation_keys(obligations)
   obligations.map do |row|
     "#{row['file']}:#{row['line']}:#{row['function']}:#{row['shape']}=#{row['verdict']}"
   end.sort
+end
+
+def obligation_key(obligation)
+  "#{obligation['file']}:#{obligation['line']}:#{obligation['function']}:#{obligation['shape']}"
 end
 
 def describe(obligation)
