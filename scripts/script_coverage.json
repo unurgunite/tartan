@@ -51,6 +51,16 @@
         68
       ]
     },
+    "check_cruby_clamps.rb": {
+      "lines": [
+        103,
+        218
+      ],
+      "branches": [
+        25,
+        87
+      ]
+    },
     "check_cruby_corpus.rb": {
       "lines": [
         149,
