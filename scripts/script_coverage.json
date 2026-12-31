@@ -213,12 +213,12 @@
     },
     "check_runtime_sweep.rb": {
       "lines": [
-        83,
-        221
+        95,
+        246
       ],
       "branches": [
-        18,
-        101
+        23,
+        109
       ]
     },
     "check_snapshot_pins.rb": {
@@ -233,12 +233,12 @@
     },
     "check_c_sanitizers.rb": {
       "lines": [
-        61,
-        164
+        62,
+        173
       ],
       "branches": [
         12,
-        73
+        75
       ]
     }
   }

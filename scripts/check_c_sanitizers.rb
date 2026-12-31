@@ -26,22 +26,26 @@ BASELINE = File.expand_path('c_sanitizers.json', __dir__)
 DRIVER_DIR = File.join(ROOT, 'spec', 'fixtures', 'cruby_c', 'sanitizer_extensions')
 CACHE = ENV.fetch('TARTAN_CVE_GEMS_CACHE', File.join(Dir.home, '.cache', 'tartan', 'cve-gems'))
 SCHEMA_VERSION = 1
+DLEXT = RbConfig::CONFIG.fetch('DLEXT')
 
 # Each gem pins the archive SHA-256 and the extconf.rb directories to build.
-# require_path is where each built .bundle must sit inside the staged load path
+# require_path is where each built extension must sit inside the staged load path
 # so the driver loads the sanitized build, not Ruby's bundled default gem.
 GEMS = [
   { name: 'json', version: '2.19.9', sha256: '9b9025b7cdddafa38d316eca0b2358488e42d417045c1b90d216a9fefe46b79a',
     exts: ['ext/json/ext/parser', 'ext/json/ext/generator'], bundles: [
-      ['ext/json/ext/parser/parser.bundle', 'json/ext/parser.bundle'],
-      ['ext/json/ext/generator/generator.bundle', 'json/ext/generator.bundle']
+      ["ext/json/ext/parser/parser.#{DLEXT}", "json/ext/parser.#{DLEXT}"],
+      ["ext/json/ext/generator/generator.#{DLEXT}", "json/ext/generator.#{DLEXT}"]
     ], lib: 'lib' },
   { name: 'msgpack', version: '1.8.2', sha256: 'e440d11c99d6dfe8b2fbc4feb74c3518c1ba024357c70bbd734d9bb1a44d0d25',
-    exts: ['ext/msgpack'], bundles: [['ext/msgpack/msgpack.bundle', 'msgpack/msgpack.bundle']], lib: 'lib' },
+    exts: ['ext/msgpack'], bundles: [["ext/msgpack/msgpack.#{DLEXT}", "msgpack/msgpack.#{DLEXT}"]], lib: 'lib',
+    # Appending to an empty Buffer calls memcpy(NULL, data, 0) and NULL + 0 in
+    # _msgpack_buffer_expand; glibc's nonnull attribute makes UBSan flag it.
+    suppressions: ['nonnull-attribute:*/ext/msgpack/buffer.c', 'pointer-overflow:*/ext/msgpack/buffer.c'] },
   { name: 'oj', version: '3.17.3', sha256: 'ebe3967b0bb7ac4f206561d0d9ac8875b9973f778600d7b61b5c355662a707ed',
-    exts: ['ext/oj'], bundles: [['ext/oj/oj.bundle', 'oj/oj.bundle']], lib: 'lib' },
+    exts: ['ext/oj'], bundles: [["ext/oj/oj.#{DLEXT}", "oj/oj.#{DLEXT}"]], lib: 'lib' },
   { name: 'zlib', version: '3.2.3', sha256: '5bd316698b32f31a64ab910a8b6c282442ca1626a81bbd6a1674e8522e319c20',
-    exts: ['ext/zlib'], bundles: [['ext/zlib/zlib.bundle', 'zlib.bundle']], lib: nil }
+    exts: ['ext/zlib'], bundles: [["ext/zlib/zlib.#{DLEXT}", "zlib.#{DLEXT}"]], lib: nil }
 ].freeze
 
 def main(argv)
@@ -125,7 +129,13 @@ def build_and_run(gem, build_dir, ruby, clang, asan)
   includes = ['-I', stage]
   includes += ['-I', File.join(gem_tree, gem[:lib])] if gem[:lib]
   driver = File.join(DRIVER_DIR, "#{gem[:name]}.rb")
-  env = sanitizer_env(asan).merge('UBSAN_OPTIONS' => 'print_stacktrace=1')
+  ubsan = 'print_stacktrace=1'
+  if gem[:suppressions]
+    suppressions = File.join(gem_tree, 'ubsan.supp')
+    File.write(suppressions, "#{gem[:suppressions].join("\n")}\n")
+    ubsan = "#{ubsan}:suppressions=#{suppressions}"
+  end
+  env = sanitizer_env(asan).merge('UBSAN_OPTIONS' => ubsan)
   loaded = verify_extension_load(env, ruby, includes, gem, stage)
   unless loaded
     return { 'status' => 'driver_failed', 'driver' => 'the sanitized bundle was not loaded', 'exit_code' => 1 }
@@ -162,12 +172,15 @@ def verify_extension_load(env, ruby, includes, gem, stage)
   end
 end
 
-def build_extension(dir, _clang)
+def build_extension(dir, clang)
   _out, error, status = Open3.capture3('ruby', 'extconf.rb', chdir: dir)
   raise "c_sanitizers: extconf failed in #{dir}: #{error.lines.last}" unless status.success?
 
   makefile = File.join(dir, 'Makefile')
   text = File.read(makefile)
+  # mkmf bakes the Ruby build's CC into the Makefile (gcc on CI Linux), so set
+  # the compiler explicitly: the ASan runtime is the one clang ships.
+  text.sub!(/^CC\s*=.*$/) { "CC = #{clang}" }
   shared = RUBY_PLATFORM.include?('darwin') ? '' : ' -shared-libasan'
   text.sub!(/^CFLAGS\s*=.*$/) { |line| "#{line} -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1#{shared}" }
   text.sub!(/^ldflags\s*=.*$/) { |line| "#{line} -fsanitize=address,undefined#{shared}" }
@@ -176,7 +189,10 @@ def build_extension(dir, _clang)
   raise "c_sanitizers: make clean failed in #{dir}" unless clean.success?
 
   out, error, status = Open3.capture3('make', '-j4', chdir: dir)
-  raise "c_sanitizers: make failed in #{dir}: #{out.lines.last} #{error.lines.last}" unless status.success?
+  return if status.success?
+
+  detail = [out.lines.last(5), error.lines.last(5)].flatten.map(&:strip).reject(&:empty?).join(' | ')
+  raise "c_sanitizers: make failed in #{dir}: #{detail}"
 end
 
 def ensure_gem(gem)

@@ -1175,7 +1175,9 @@ in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits
 `scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
 `ruby scripts/check_c_sanitizers.rb --check` builds the json, msgpack, oj and zlib extensions from the pinned gem
 archives with AddressSanitizer and UndefinedBehaviorSanitizer, runs the committed drivers under
-`spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`.
+`spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`. The build
+uses the clang named by `TARTAN_CLANG` and the platform extension suffix; `msgpack` suppresses the upstream
+zero-length `memcpy`/`NULL + 0` UBSan report in `ext/msgpack/buffer.c` on glibc.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
