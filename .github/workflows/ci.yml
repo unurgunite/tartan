@@ -528,7 +528,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install the compilers
-        run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev libclang-rt-14-dev
+        run: sudo apt-get update && sudo apt-get install -y clang-14 libclang-14-dev
 
       - name: Install Ruby
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1

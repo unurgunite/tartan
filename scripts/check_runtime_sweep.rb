@@ -33,6 +33,24 @@ GEM_RBS_COMMIT = '4c79a6c51162eb00619eaed6fa65241c0f1c421e'
 DRIVER_DIR = File.join(ROOT, 'spec', 'fixtures', 'runtime_sweep')
 SCHEMA_VERSION = 1
 
+# Runtime dependency gems the drivers require but the 16-gem corpus does not
+# include. They are fetched into the same cache and added to the driver load
+# path so a clean Ruby install behaves like a developer machine.
+EXTRA_GEMS = [
+  { name: 'public_suffix', version: '7.0.5',
+    sha256: '1a8bb08f1bbea19228d3bed6e5ed908d1cb4f7c2726d18bd9cadf60bc676f623' },
+  { name: 'base64', version: '0.3.0',
+    sha256: '27337aeabad6ffae05c265c450490628ef3ebd4b67be58257393227588f5a97b' }
+].freeze
+
+# Which extra load paths each driver needs, by gem name.
+RUNTIME_DEPENDENCIES = {
+  'addressable' => ['public_suffix'],
+  'i18n' => ['concurrent-ruby'],
+  'jwt' => ['base64'],
+  'tzinfo' => ['concurrent-ruby']
+}.freeze
+
 # The 16 gems swept in RUNTIME-SWEEP.md. The RBS version directory comes from
 # gem_rbs_collection and can differ from the installed gem version.
 GEMS = [
@@ -164,17 +182,25 @@ def load_corpus(path)
 end
 
 def measure(corpus, dir, fetch)
-  gems = {}
+  libs = {}
   GEMS.each do |spec|
     pinned = corpus[spec[:name]]
     raise "runtime_sweep: #{spec[:name]} is not in ruby_gem_corpus.txt" unless pinned
     raise "runtime_sweep: version mismatch for #{spec[:name]}" unless pinned[:version] == spec[:version]
 
-    lib = ensure_gem(spec, pinned, fetch)
+    libs[spec[:name]] = lib_root(spec, ensure_gem(spec, pinned, fetch))
+  end
+  EXTRA_GEMS.each do |dep|
+    pinned = { version: dep[:version], sha256: dep[:sha256] }
+    libs[dep[:name]] = lib_root({ name: dep[:name], version: dep[:version] }, ensure_gem(dep, pinned, fetch))
+  end
+  gems = {}
+  GEMS.each do |spec|
     rbs = ensure_rbs(spec, fetch)
     decl = File.join(dir, "#{spec[:name]}.json")
     convert(spec, rbs, decl)
-    gems[spec[:name]] = observe(spec, lib_root(spec, lib), decl)
+    deps = RUNTIME_DEPENDENCIES.fetch(spec[:name], []).map { |name| libs[name] }
+    gems[spec[:name]] = observe(spec, libs[spec[:name]], decl, deps)
   end
   { 'schema_version' => SCHEMA_VERSION, 'gem_rbs_commit' => GEM_RBS_COMMIT, 'gems' => gems }
 end
@@ -261,12 +287,14 @@ def convert(spec, rbs_dir, decl)
   raise "runtime_sweep: declarations for #{spec[:name]} failed (#{status.exitstatus}): #{error.lines.first}"
 end
 
-def observe(spec, lib, decl)
+def observe(spec, lib, decl, deps = [])
   driver = File.join(DRIVER_DIR, "#{spec[:name]}.rb")
   raise "runtime_sweep: missing driver #{driver}" unless File.file?(driver)
 
   args = [TARTAN_BIN, 'runtime', '--paths', lib, '--declarations', decl, '--format', 'json',
-          '--', 'ruby', '-I', lib, driver]
+          '--', 'ruby', '-I', lib]
+  deps.each { |path| args.push('-I', path) }
+  args << driver
   output, error, status = Open3.capture3(*args)
   document = parse_summary(output)
   summary = document && document['summary']
