@@ -269,9 +269,11 @@ blocks provide parameter and return types, while the following `def` line provid
 `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and `T::Boolean` are understood.
 
 Unsupported constructs are reported as `file:line: message` on stderr and the command exits `1`, while supported
-methods still produce a usable document. Overloaded methods, block and procedure types, intersections (`A & B`,
-`T.all`) and types outside the mapping are omitted rather than widened to `untyped`, so a diagnostic always names what
-was left out. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
+methods still produce a usable document. Overloaded methods, intersections (`A & B`, `T.all`) and types outside the
+mapping are omitted rather than widened to `untyped`, so a diagnostic always names what was left out. A procedure type
+(`^(A) -> B`) or block type (`{ (A) -> B }`) maps to the nominal `Proc`, and a method's block clause
+(`() { (A) -> B } -> R`, or `?{ ... }` when optional) is validated and not added as a parameter. A leading `::` keeps a
+name absolute, so `::Range[Integer]` stays `Range(Integer)` even inside `Parser::Source::Range`. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
 own, and declarations loaded from RBS remain assumptions rather than proved facts.
 
 ### Checking call sites
@@ -365,8 +367,8 @@ counterexample (`Integer is not String`) and exits 1; `--update-declarations` ad
 `rejected` list. The loader skips rejected signatures and warns that inference is being used instead, so a wrong gem
 signature falls back to the previous `Top`/hypothesis behavior without crashing. `--self-test` creates a deliberately
 wrong gem signature, catches it with the harness, rejects it, and confirms the second run is clean. Unsupported RBS
-constructs (overloads, blocks, intersections and procedures) stay diagnostics from the converter and are omitted rather
-than counted as errors. A missing signature is likewise not an error.
+constructs (overloads and intersections) stay diagnostics from the converter and are omitted rather than counted as
+errors. A missing signature is likewise not an error.
 
 ## Determinism
 

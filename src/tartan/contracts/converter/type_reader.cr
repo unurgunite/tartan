@@ -140,11 +140,86 @@ module Tartan
           return union if union
           return nilable_rbs(text, depth) if text.ends_with?('?')
           return tuple_rbs(text, depth) if text.starts_with?('[') && text.ends_with?(']')
+          return proc_rbs(text, depth) if text.starts_with?('^') || text.starts_with?('{')
           reject_rbs_shape(text)
           return generic_rbs(text, depth) if generic_rbs?(text)
-          return RBS_PRIMITIVES[text] if RBS_PRIMITIVES.has_key?(text)
-          return IR::Type::Nominal.new(text) if plain_name?(text)
+          absolute = text.starts_with?("::")
+          bare = absolute ? text[2..] : text
+          return RBS_PRIMITIVES[bare] if RBS_PRIMITIVES.has_key?(bare)
+          return IR::Type::Nominal.new(text) if plain_name?(bare)
           raise Unsupported.new("unsupported RBS type #{text.inspect}")
+        end
+
+        # A procedure `^(A) -> B` or block `{ (A) -> B }` type is a Ruby
+        # Proc, the nominal class the frontend already uses for blocks.  The
+        # declaration language has no arrow syntax, so the signature is kept
+        # and its parameter and return types are still parsed for diagnostics.
+        private def proc_rbs(text : String, depth : Int32) : IR::Type
+          body = if text.starts_with?('^')
+                   text[1..].strip
+                 elsif text.starts_with?('{') && text.ends_with?('}')
+                   text[1..-2].strip
+                 else
+                   raise Unsupported.new("unsupported RBS type #{text.inspect}")
+                 end
+          arrow = find_top(body, "->")
+          raise Unsupported.new("procedure type has no return arrow") unless arrow
+          params_text = body[0, arrow].strip
+          return_text = body[(arrow + 2)..].strip
+          raise Unsupported.new("procedure type has no return type") if return_text.empty?
+          proc_params(params_text, depth)
+          parse_rbs(return_text, depth + 1)
+          IR::Type::Nominal.new("Proc")
+        end
+
+        private def proc_params(text : String, depth : Int32) : Nil
+          unless text.starts_with?('(')
+            raise Unsupported.new("procedure parameters are not parenthesized")
+          end
+          inner, rest = parentheses_parts(text)
+          unless inner.strip.empty?
+            split_top(inner, ',').each do |token|
+              next if token.strip.empty?
+              proc_param(token, depth + 1)
+            end
+          end
+          rest = rest.strip
+          return if rest.empty?
+          if rest.starts_with?('{') || rest.starts_with?("?{")
+            block = rest.starts_with?('?') ? rest[1..] : rest
+            proc_rbs(block, depth + 1)
+            return
+          end
+          raise Unsupported.new("unsupported procedure type #{text.inspect}")
+        end
+
+        private def parentheses_parts(text : String) : Tuple(String, String)
+          depth = 0
+          text.each_char_with_index do |char, index|
+            depth += depth_delta(char)
+            if depth.zero?
+              inner = text[1, index - 1]
+              rest = index + 1 < text.size ? text[(index + 1)..] : ""
+              return {inner, rest}
+            end
+          end
+          raise Unsupported.new("unbalanced parentheses in procedure type")
+        end
+
+        private def proc_param(token : String, depth : Int32) : Nil
+          text = token.strip
+          raise Unsupported.new("empty procedure parameter") if text.empty?
+          if text.starts_with?("**")
+            text = text[2..].strip
+          elsif text.starts_with?('*') || text.starts_with?('?')
+            text = text[1..].strip
+          end
+          raise Unsupported.new("missing type for procedure parameter") if text.empty?
+          if match = /\A(.+?)\s+([a-z_][A-Za-z0-9_]*)\z/.match(text)
+            prefix = match[1].strip
+            text = prefix unless prefix.ends_with?("|") || prefix.ends_with?("&")
+          end
+          parse_rbs(text, depth)
         end
 
         private def parse_rbs_union(text : String, depth : Int32) : IR::Type?
@@ -174,7 +249,10 @@ module Tartan
 
         private def generic_rbs?(text : String) : Bool
           open = text.index('[')
-          !open.nil? && text.ends_with?(']') && open > 0 && plain_name?(text[0, open].strip)
+          return false unless open && text.ends_with?(']') && open > 0
+          name = text[0, open].strip
+          name = name[2..] if name.starts_with?("::")
+          plain_name?(name)
         end
 
         private def generic_rbs(text : String, depth : Int32) : IR::Type
