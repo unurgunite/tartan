@@ -8,6 +8,36 @@ A refusal is not a failure. TARTAN reports a *cutoff* when a construct is outsid
 verdict is part of the answer, not an error. The numbers quoted here come from `tartan coverage`, which counts a method
 with a `Top` goal as a cutoff rather than a proof.
 
+## [0.5.1] — 2026-12-31
+
+This release tightens the frontends on constructs that produced false refutations or stale cutoffs, and extends the CRuby C and RBS tooling with proof-backed checks and CI ratchets.
+
+### Added
+
+- `tartan c-audit` propagates path facts over the function control flow graph (`src/tartan/frontends/cruby_c/cfg.cr`) instead of a linear approximation, and `tartan c-verify` proves bounds obligations for CRuby element access (`RARRAY_AREF`, `RARRAY_PTR`/`RSTRING_PTR` with offsets under length guards, linked to `Buffer.length`) while reporting an index witness for unguarded accesses (`src/tartan/frontends/cruby_c/bounds.cr`).
+- `tartan c-verify` caches verdicts, finds C headers (`src/tartan/cache.cr`), emits 32-bit clamp obligations with `--platform ilp32`, and splits quoted paths in `compile_commands` command strings.
+- `Tartan.CRuby` states the fixnum range invariant and the `rb_len_t` platform width (`lean/Tartan/CRuby.lean`, `docs/adr/0014-fixnum-range-and-rb-len-t.md`); `CRUBY-CLAMPS.md` records the length-clamp sweep baseline checked in CI (`scripts/check_cruby_clamps.rb`, `scripts/cruby_clamps.json`), and `scripts/check_c_sanitizers.rb` builds four SHA-256-pinned extensions under ASan/UBSan.
+- `scripts/check_runtime_sweep.rb` and `scripts/check_snapshot_pins.rb` check the runtime sweep, sanitizer drivers and external snapshot pins against baselines (`scripts/runtime_sweep.json`, `scripts/snapshot_pins.json`); `scripts/check_sarif.rb` validates SARIF output from batched `tartan report` Lean runs, and the clamp sweep compares line numbers and parse error messages.
+- The conformance fuzzer covers more Ruby constructs and counts unsupported reasons (`scripts/check_conformance_fuzz.rb`).
+- The RBS converter maps procedure types (`^(...) -> Ret`) and block types (`{ ... }`) to `Nominal("Proc")`, accepts method block clauses `{ ... }`/`?{ ... }` without adding a formal parameter, and resolves absolute generics such as `::Range[Integer]` (`spec/fixtures/declarations/block_types.rbs`).
+- Ruby and Crystal block parameters destructure tuples and arrays positionally: `Tuple` members bind `elems[i]` (or `Nil` past the end), `Array(T)` elements bind `T | Nil` for multiple parameters, `Hash` yields `[element, Nil...]`, and unresolved nominals fall back to `Top`; `each_with_index`/`with_index` bind `element`, `Int` and `Nil` beyond two parameters.
+- `tartan law` folds `normalize` in witness modules so `decide` can check them; `tartan signature-audit` reports `nil` returns reached through call results (new `nil_call` fixtures); `tartan c-verify` recognises equivalent clamp forms and widens the witness search.
+
+### Changed
+
+- Instance-variable guards narrow the field type (`@source.nil?` + `raise` yields the non-nil type) and are invalidated by setter writes, direct writes and impure receiver-less calls.
+- `raise_path` is recorded only for raises that escape a method; raises inside a `rescue`-protected body are caught and skipped.
+- The Crystal frontend resolves type aliases, alias chains, generic aliases and aliases in relative requires; recursive aliases stay cutoffs.
+- Locals are narrowed after early `return` and `raise` branches; the surviving branch keeps its narrowed type.
+- `check_crystal_types.rb` records one fewer limit and one more match; the corpus fixtures cover alias resolution, block destructuring, ivar guards and the raise path.
+
+### Limitations
+
+- Element-access bounds and CFG path facts remain over the `Tartan.CRuby` model, not CRuby execution; goto/loop/switch joins still cut off where the CFG cannot carry a fact.
+- Procedure types map to the single nominal `Proc`, which drops parameter and return types in declarations; RBS method block clauses are accepted without a formal block parameter, so the declaration language still cannot express block arity.
+- `raise_path` suppression covers `IR::Rescue` protected bodies only; `ensure` and other exception edges keep their existing conservative treatment.
+- External snapshot tables remain dated snapshots: the docscribe and arfi rows in `STEEP.md` and the docscribe table in `TRUST.md` were re-measured on the v0.5.1 tree, while `RUNTIME-SWEEP.md` is pinned to the v0.5.0 sweep.
+
 ## [0.5.0] — 2026-12-30
 
 This release adds Lean-checked obligations for CRuby C length clamps, a law checker over the type algebra, primitive contract proofs over modelled CRuby values, a signature audit, a unified report, and tighter call-site, path-fact and instance-variable inference.
