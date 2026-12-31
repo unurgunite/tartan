@@ -24,11 +24,83 @@ module Tartan
           "Symbol" => IR::Type::SymbolTy.new,
         }
 
+        # Type aliases visible to the file being translated, keyed by the last
+        # name segment.  An alias is normally declared in the file its users
+        # require, so the table follows relative requires as well.
+        @@aliases = {} of String => ::Crystal::ASTNode
+
         def parse(source : String, file : String) : Node
           tree = ::Crystal::Parser.parse(source)
+          @@aliases = collect_aliases(tree, file)
           convert(tree, file)
         rescue ex : ::Crystal::SyntaxException
           raise ParseError.new(ex.message || "syntax error in #{file}")
+        end
+
+        # Collects `alias` declarations from the file and from local files it
+        # requires.  The table is assigned before `convert` runs, and convert
+        # does no IO, so a translation never sees another translation's table.
+        private def collect_aliases(tree : ::Crystal::ASTNode, file : String) : Hash(String, ::Crystal::ASTNode)
+          table = {} of String => ::Crystal::ASTNode
+          visited = Set(String).new
+          collect_aliases_from(tree, file, table, visited)
+          table
+        end
+
+        private def collect_aliases_from(
+          tree : ::Crystal::ASTNode,
+          file : String,
+          table : Hash(String, ::Crystal::ASTNode),
+          visited : Set(String),
+        ) : Nil
+          collector = DeclarationsCollector.new
+          tree.accept(collector)
+          collector.aliases.each { |name, value| table[name] ||= value }
+          dir = File.dirname(File.expand_path(file))
+          collector.requires.each do |required|
+            collect_required_aliases(required, dir, table, visited)
+          end
+        end
+
+        private def collect_required_aliases(
+          required : String,
+          dir : String,
+          table : Hash(String, ::Crystal::ASTNode),
+          visited : Set(String),
+        ) : Nil
+          return unless required.starts_with?("./") || required.starts_with?("../")
+          path = File.expand_path(required, dir)
+          path = "#{path}.cr" unless path.ends_with?(".cr")
+          return if visited.includes?(path) || !File.file?(path)
+          visited.add(path)
+          tree = parse_required(path)
+          collect_aliases_from(tree, path, table, visited) if tree
+        end
+
+        private def parse_required(path : String) : ::Crystal::ASTNode?
+          ::Crystal::Parser.parse(File.read(path))
+        rescue ::Crystal::SyntaxException
+          nil
+        end
+
+        # Walks the parsed tree collecting alias values and relative requires.
+        private class DeclarationsCollector < ::Crystal::Visitor
+          getter aliases = {} of String => ::Crystal::ASTNode
+          getter requires = [] of String
+
+          def visit(node : ::Crystal::ASTNode) : Bool
+            true
+          end
+
+          def visit(node : ::Crystal::Alias) : Bool
+            @aliases[node.name.names.last] ||= node.value
+            false
+          end
+
+          def visit(node : ::Crystal::Require) : Bool
+            @requires << node.string
+            false
+          end
         end
 
         private def convert(node : ::Crystal::ASTNode, file : String) : Node
@@ -622,14 +694,18 @@ module Tartan
 
         # Maps type syntax onto the IR type algebra.  A type outside the
         # algebra is a cutoff rather than an approximation.
-        private def type_of(node : ::Crystal::ASTNode, span : IR::SourceSpan?) : IR::Type
+        private def type_of(
+          node : ::Crystal::ASTNode,
+          span : IR::SourceSpan?,
+          seen : Set(String) = Set(String).new,
+        ) : IR::Type
           case node
           when ::Crystal::Path
-            path_type(node)
+            path_type(node, span, seen)
           when ::Crystal::Union
-            IR::Type::Union.new(node.types.map { |member| type_of(member, span) })
+            IR::Type::Union.new(node.types.map { |member| type_of(member, span, seen) })
           when ::Crystal::Generic
-            IR::Type::Nominal.new(node.name.to_s, node.type_vars.map { |arg| type_of(arg, span) })
+            generic_type(node, span, seen)
           else
             raise Unsupported.new(
               IR::CutoffReason::UnsupportedSyntax,
@@ -639,15 +715,58 @@ module Tartan
           end
         end
 
+        private def generic_type(
+          node : ::Crystal::Generic,
+          span : IR::SourceSpan?,
+          seen : Set(String),
+        ) : IR::Type
+          name = node.name.to_s
+          if value = @@aliases[name]?
+            return expand_alias(name, value, span, seen)
+          end
+          args = node.type_vars.map { |arg| type_of(arg, span, seen) }
+          IR::Type::Nominal.new(name, args)
+        end
+
+        # Expands an alias to the type it names.  A cycle is a cutoff rather
+        # than a stack overflow.
+        private def expand_alias(
+          name : String,
+          value : ::Crystal::ASTNode,
+          span : IR::SourceSpan?,
+          seen : Set(String),
+        ) : IR::Type
+          if seen.includes?(name)
+            raise Unsupported.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              "recursive type alias: #{name}",
+              span,
+            )
+          end
+          nested = seen.dup
+          nested.add(name)
+          type_of(value, span, nested)
+        end
+
         private def unsupported_node(ex : Unsupported, span : IR::SourceSpan?) : UnsupportedNode
           UnsupportedNode.new(ex.reason, ex.detail, ex.span || span)
         end
 
-        private def path_type(node : ::Crystal::Path) : IR::Type
+        private def path_type(
+          node : ::Crystal::Path,
+          span : IR::SourceSpan?,
+          seen : Set(String),
+        ) : IR::Type
           name = node.names.last
           return IR::Type::IntTy.new if INTEGER_TYPES.includes?(name)
           return IR::Type::FloatTy.new if FLOAT_TYPES.includes?(name)
-          PRIMITIVES[name]? || IR::Type::Nominal.new(name)
+          if primitive = PRIMITIVES[name]?
+            return primitive
+          end
+          if value = @@aliases[name]?
+            return expand_alias(name, value, span, seen)
+          end
+          IR::Type::Nominal.new(name)
         end
 
         private def span_of(node : ::Crystal::ASTNode, file : String) : IR::SourceSpan?
