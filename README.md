@@ -1407,11 +1407,13 @@ atoms `bot`, `top`, `nil`, `bool`, `int`, `float`, `string` and `symbol`, the li
 
 A law is `proven` when Lean accepts the emitted theorem. When Lean rejects it, the evaluator samples concrete types from
 a fixed pool (`Evaluate.pool`) for a violation of the ensures clause, shrinks it greedily to an earlier pool entry, and
-emits a second module that negates the ensures clause at that assignment. The law is `refuted` only when Lean accepts
-that witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never
-means the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
+emits a second module that negates the ensures clause at that assignment. Each side of the witness clause is folded by
+the evaluator before emission, because `Tartan.Ty.normalize` sorts through a well-founded merge sort that `decide`
+cannot reduce; the unfurled clause stays in the module comment. The law is `refuted` only when Lean accepts that
+witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never means
+the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
 `spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip, a congruence law after refactoring, a
-refuted law and a cutoff.
+refuted law, a law refuted only after `normalize`, and a cutoff.
 
 ## Mutation self-tests
 
