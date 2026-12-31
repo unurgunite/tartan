@@ -162,13 +162,65 @@ module Tartan
           record_assumption("raise_path", "#{@symbol} raises on some path instead of returning")
         end
 
-        # A raise in the protected body of a rescue is caught by its handler
-        # and never leaves the method; a raise in the handler itself is not
-        # caught, so only that side counts.
+        # A raise in the protected body of a rescue is caught when the handler
+        # has no class filter or names the raised class; a known mismatched
+        # class or a raise in a handler still leaves the method.
         private def uncaught_raise?(node : IR::Expr) : Bool
-          return uncaught_raise?(node.rescue_body) if node.is_a?(IR::Rescue)
-          return true if raise_node?(node)
-          IR::Size.children(node).any? { |child| uncaught_raise?(child) }
+          case node
+          when IR::Rescue
+            rescue_raise?(node)
+          else
+            return true if raise_node?(node)
+            IR::Size.children(node).any? { |child| uncaught_raise?(child) }
+          end
+        end
+
+        # Raises in a chained rescue wrapper's body are handler raises, not a
+        # protected body, so later clauses of the same rescue do not catch them.
+        private def rescue_raise?(node : IR::Rescue) : Bool
+          return uncaught_raise?(node.body) || uncaught_raise?(node.rescue_body) if node.chained?
+          protected_raise = uncaught_raise_under?(node.body, node.caught)
+          protected_raise || uncaught_raise?(node.rescue_body)
+        end
+
+        private def uncaught_raise_under?(node : IR::Expr, caught : Array(String)) : Bool
+          return !caught_by?(node, caught) if raise_node?(node)
+          return uncaught_raise?(node) if node.is_a?(IR::Rescue)
+          IR::Size.children(node).any? { |child| uncaught_raise_under?(child, caught) }
+        end
+
+        private def caught_by?(node : IR::Expr, caught : Array(String)) : Bool
+          return true if caught.empty?
+          name = raise_class(node)
+          !!name && caught.includes?(name)
+        end
+
+        private def raise_class(node : IR::Expr) : String?
+          case node
+          when IR::Raise
+            exception_class(node.value)
+          when IR::Call
+            return unless RAISES.includes?(node.callee)
+            arg = node.args.first?
+            return "RuntimeError" unless arg
+            exception_class(arg)
+          end
+        end
+
+        private def exception_class(node : IR::Expr) : String?
+          case node
+          when IR::ConstantRead
+            node.name
+          when IR::Var
+            type = node.static_type.normalize
+            type.name if type.is_a?(IR::Type::Nominal)
+          when IR::Call
+            type = node.return_type.normalize
+            type.name if type.is_a?(IR::Type::Nominal)
+          when IR::Literal
+            value = node.value
+            "RuntimeError" if value.is_a?(String)
+          end
         end
 
         private def raise_node?(node : IR::Expr) : Bool
@@ -579,7 +631,7 @@ module Tartan
           # The bound name is part of the IR so a report can say which variable
           # carries the exception; its type is the one the body saw.
           exception_type = variable ? IR::Type::Nominal.new("Exception") : nil
-          IR::Rescue.new(body, rescue_body, exception_type, variable).with_span(node.span)
+          IR::Rescue.new(body, rescue_body, exception_type, variable, node.caught, node.chained?).with_span(node.span)
         end
 
         private def translate_if(node : IfNode) : IR::Expr

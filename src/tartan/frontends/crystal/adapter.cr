@@ -240,11 +240,32 @@ module Tartan
           rescues = node.rescues
           return body if rescues.nil? || rescues.empty?
 
-          rescue_body = convert(rescues.last.body, file)
-          rescues[0...-1].reverse_each do |arm|
-            rescue_body = RescueNode.new(convert(arm.body, file), rescue_body)
+          convert_rescue_clause(body, rescues, 0, file, span, false)
+        end
+
+        private def convert_rescue_clause(
+          body : Node,
+          rescues : Array(::Crystal::Rescue),
+          index : Int32,
+          file : String,
+          span : IR::SourceSpan?,
+          chained : Bool,
+        ) : Node
+          arm = rescues[index]
+          handler = convert(arm.body, file)
+          if index + 1 < rescues.size
+            handler = convert_rescue_clause(handler, rescues, index + 1, file, span, true)
           end
-          RescueNode.new(body, rescue_body, rescues.first.name, span)
+          variable = index == 0 ? arm.name : nil
+          RescueNode.new(body, handler, variable, span, caught_types(arm), chained)
+        end
+
+        private def caught_types(arm : ::Crystal::Rescue) : Array(String)
+          types = arm.types
+          return [] of String unless types
+          types.compact_map do |type|
+            type.names.join("::") if type.is_a?(::Crystal::Path)
+          end
         end
 
         # Nodes with no runtime value of their own: visibility wraps the

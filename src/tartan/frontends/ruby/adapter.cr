@@ -240,12 +240,18 @@ module Tartan
 
         # A rescue clause may carry another one for the exceptions its own does
         # not handle, so the handlers chain.
-        private def convert_rescue(body : Syntax::Node, clause : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node
+        private def convert_rescue(
+          body : Syntax::Node,
+          clause : Serializer::Node,
+          span : IR::SourceSpan?,
+          chained : Bool = false,
+        ) : Syntax::Node
           rescue_body = branch(clause.node?("statements"), span)
           subsequent = clause.node?("subsequent")
-          rescue_body = convert_rescue(rescue_body, subsequent, span) if subsequent
+          rescue_body = convert_rescue(rescue_body, subsequent, span, true) if subsequent
           variable = clause.node?("reference").try(&.string?("name"))
-          Syntax::RescueNode.new(body, rescue_body, variable, span)
+          caught = clause.fetch_nodes("exceptions").compact_map { |node| path_name(node) }
+          Syntax::RescueNode.new(body, rescue_body, variable, span, caught, chained)
         end
 
         private def literal(node : Serializer::Node, span : IR::SourceSpan?) : Syntax::Node?

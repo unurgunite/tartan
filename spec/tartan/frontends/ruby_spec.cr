@@ -1494,6 +1494,47 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.assumptions.map(&.source).should_not contain("raise_path")
   end
 
+  it "does not record a raise path when a rescue names the raised class" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when a rescue names a different class" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise TypeError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "records a raise path when an earlier chained rescue handler raises" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise ArgumentError, "first"
+        rescue ArgumentError
+          raise "second"
+        rescue StandardError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
   it "records a raise path when the rescue handler raises" do
     method = single_method(<<-RUBY)
       def safe
