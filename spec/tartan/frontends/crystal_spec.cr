@@ -462,6 +462,24 @@ describe Tartan::Frontends::Crystal::Frontend do
     end
   end
 
+  it "does not expand an alias name shared by different namespaces" do
+    source = <<-CR
+      module Left
+        alias Item = Int32
+      end
+      module Right
+        alias Item = String
+      end
+
+      def take(value : Left::Item) : Int32
+        1
+      end
+      CR
+    result = translate_source(source)
+    result.file_cutoffs.should be_empty
+    result.methods.first.params.first.type.should eq(Tartan::IR::Type::Nominal.new("Item"))
+  end
+
   it "cuts off a recursive type alias instead of recursing" do
     result = translate_source("alias Loop = Loop | Nil\n\ndef take(value : Loop) : Int32\n  1\nend")
     result.cutoffs.should_not be_empty

@@ -28,9 +28,11 @@ module Tartan
         # name segment.  An alias is normally declared in the file its users
         # require, so the table follows relative requires as well.
         @@aliases = {} of String => ::Crystal::ASTNode
+        @@ambiguous_aliases = Set(String).new
 
         def parse(source : String, file : String) : Node
           tree = ::Crystal::Parser.parse(source)
+          @@ambiguous_aliases = Set(String).new
           @@aliases = collect_aliases(tree, file)
           convert(tree, file)
         rescue ex : ::Crystal::SyntaxException
@@ -55,7 +57,14 @@ module Tartan
         ) : Nil
           collector = DeclarationsCollector.new
           tree.accept(collector)
-          collector.aliases.each { |name, value| table[name] ||= value }
+          collector.aliases.each do |name, value|
+            if @@ambiguous_aliases.includes?(name) || table.has_key?(name)
+              @@ambiguous_aliases.add(name)
+              table.delete(name)
+            else
+              table[name] = value
+            end
+          end
           dir = File.dirname(File.expand_path(file))
           collector.requires.each do |required|
             collect_required_aliases(required, dir, table, visited)
@@ -85,7 +94,7 @@ module Tartan
 
         # Walks the parsed tree collecting alias values and relative requires.
         private class DeclarationsCollector < ::Crystal::Visitor
-          getter aliases = {} of String => ::Crystal::ASTNode
+          getter aliases = [] of {String, ::Crystal::ASTNode}
           getter requires = [] of String
 
           def visit(node : ::Crystal::ASTNode) : Bool
@@ -93,7 +102,7 @@ module Tartan
           end
 
           def visit(node : ::Crystal::Alias) : Bool
-            @aliases[node.name.names.last] ||= node.value
+            @aliases << {node.name.names.last, node.value}
             false
           end
 
