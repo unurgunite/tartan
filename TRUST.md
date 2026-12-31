@@ -61,10 +61,11 @@ agreement with it is tested by examples rather than proved.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
 - `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
-  covers tags, lengths, length clamps and `Buffer` bounds for `RARRAY_AREF` index checks; the emitted statement is only
-  as faithful as the Clang JSON AST walk, the clamp and bounds recognisers and the model. The bounds obligation states
-  `0 ≤ i < len` over `Int64` and assumes the length local came from `RARRAY_LEN`; it does not model a buffer that is
-  resized between the check and the access, nor string payloads. The C path sees one translation unit, relies on Clang for macro expansion, does not
+  covers tags, lengths, length clamps and `Buffer` bounds for `RARRAY_AREF`, `RARRAY_PTR` and `RSTRING_PTR` index
+  checks; the emitted statement is only as faithful as the Clang JSON AST walk, the clamp and bounds recognisers and the
+  model. The bounds obligation states `0 ≤ i < len` over `Int64` and assumes the length local came from `RARRAY_LEN` or
+  `RSTRING_LEN`; it does not model a buffer that is resized between the check and the access, aliasing, string encoding,
+  or pointer arithmetic beyond a single indexed or `+` offset. The C path sees one translation unit, relies on Clang for macro expansion, does not
   inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
   cutoffs.
 - A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the

@@ -68,7 +68,7 @@ module Tartan
           name = bounds_name(access)
           String.build do |io|
             io.puts preamble
-            io.puts "/-- `#{access.function}`: `RARRAY_AREF` index bound. -/"
+            io.puts "/-- `#{access.function}`: element index bound. -/"
             io.puts "theorem #{name} (len #{access.index} : Int64)"
             io.puts "    (hge : (0 : Int64) ≤ #{access.index}) (hlen : #{access.index} < len) :"
             io.puts "    (Int64.toInt #{access.index}).toNat < (Int64.toInt len).toNat := by"
@@ -86,7 +86,7 @@ module Tartan
           name = bounds_name(access)
           String.build do |io|
             io.puts preamble
-            io.puts "/-- `#{access.function}`: counterexample to the `RARRAY_AREF` index bound. -/"
+            io.puts "/-- `#{access.function}`: counterexample to the element index bound. -/"
             io.puts "theorem #{name}_witness :"
             io.puts "    ¬ ((Int64.toInt #{literal(index)}).toNat < (Int64.toInt #{literal(length)}).toNat) := by"
             io.puts "  decide"

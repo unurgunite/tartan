@@ -4,10 +4,10 @@ require "../../ir"
 module Tartan
   module Frontends
     module CrubyC
-      # An element access `RARRAY_AREF(array, index)` found in a C body, with
-      # the length local it is checked against, if any.  The recogniser only
-      # accepts an index that is an integer local, so pointer arithmetic that
-      # looks similar is left out.
+      # An element access (`RARRAY_AREF`, `RARRAY_PTR` or `RSTRING_PTR` with an
+      # integer index) found in a C body, with the length local it is checked
+      # against, if any.  The recogniser only accepts an index that is an
+      # integer local, so unrelated pointer arithmetic is left out.
       struct BoundsAccess
         getter function : String
         getter array : String
@@ -30,15 +30,20 @@ module Tartan
         end
       end
 
-      # Finds `RARRAY_AREF(ary, i)` calls.  A call is guarded when an enclosing
-      # `if` rejects `i < 0` and `len <= i` with a branch that returns or
-      # raises, and `len` is the function's `RARRAY_LEN` local.
+      # Finds `RARRAY_AREF(ary, i)` calls and `RARRAY_PTR`/`RSTRING_PTR`
+      # indexed or pointer-offset accesses.  An access is guarded when an
+      # enclosing `if` rejects `i < 0` and `len <= i` with a branch that returns
+      # or raises, and `len` is the function's `RARRAY_LEN` or `RSTRING_LEN`
+      # local.
       module BoundsScan
         extend self
 
+        LENGTH_ACCESSORS  = %w[rarray_len rb_array_len rstring_len rb_str_length rb_str_strlen]
+        POINTER_ACCESSORS = %w[RARRAY_PTR rarray_ptr rb_ary_ptr RSTRING_PTR rstring_ptr rb_str_ptr]
+
         # A local bound proved by a rejecting condition: `index` is known
         # non-negative, and `index` is known below `length` (the local holding
-        # `RARRAY_LEN(array)`).
+        # `RARRAY_LEN` or `RSTRING_LEN` of the buffer).
         private struct GuardSet
           getter index : String
           getter length : String?
@@ -68,7 +73,8 @@ module Tartan
           when "DeclStmt"     then record_lengths(object, lengths)
           when "IfStmt"       then return scan_if(object, function, path, guards, lengths, found)
           when "CompoundStmt" then return scan_compound(object, function, path, guards, lengths, found)
-          when "CallExpr"     then record_access(object, function, path, guards, lengths, found)
+          when "CallExpr", "ArraySubscriptExpr", "UnaryOperator"
+            record_access(object, function, path, guards, lengths, found)
           end
           children = object["inner"]?.try(&.as_a?)
           children.try &.each { |child| scan(child, function, path, guards, lengths, found) }
@@ -127,7 +133,8 @@ module Tartan
           guards_from(object, lengths)
         end
 
-        # `long len = RARRAY_LEN(ary);` ties a length local to the array.
+        # `long len = RARRAY_LEN(ary);` or `RSTRING_LEN(str)` ties a length
+        # local to the buffer variable.
         private def record_lengths(object : Hash(String, JSON::Any), lengths : Hash(String, String)) : Nil
           children = object["inner"]?.try(&.as_a?) || return
           children.each do |child|
@@ -137,26 +144,22 @@ module Tartan
             next if type.includes?('*')
             init = var["inner"]?.try(&.as_a?).try(&.first?)
             next unless init
-            if array = rarray_len_argument(init)
-              lengths[name] = array
+            if source = length_source(init)
+              lengths[name] = source
             end
           end
         end
 
-        private def rarray_len_argument(node : JSON::Any) : String?
-          object = node.as_h? || return
-          case object["kind"]?.try(&.as_s?)
-          when "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr"
-            child = object["inner"]?.try(&.as_a?).try(&.first?)
-            child.try { |value| rarray_len_argument(value) }
-          when "CallExpr"
-            children = object["inner"]?.try(&.as_a?) || return
-            callee = callee_name(children.first?) || return
-            return unless callee == "rarray_len" || callee == "rb_array_len"
-            args = children[1..]? || [] of JSON::Any
-            return unless args.size == 1
-            var_name(args.first)
-          end
+        private def length_source(node : JSON::Any) : String?
+          inner = unwrap(node) || return
+          object = inner.as_h? || return
+          return unless object["kind"]?.try(&.as_s?) == "CallExpr"
+          children = object["inner"]?.try(&.as_a?) || return
+          callee = callee_name(children.first?) || return
+          return unless LENGTH_ACCESSORS.includes?(callee)
+          args = children[1..]? || [] of JSON::Any
+          return unless args.size == 1
+          var_name(args.first)
         end
 
         # An `if` whose branch leaves the function guards the code after it:
@@ -247,14 +250,84 @@ module Tartan
           guards : Array(GuardSet),
           lengths : Hash(String, String),
         ) : BoundsAccess?
-          return unless object["kind"]?.try(&.as_s?) == "CallExpr"
-          args = access_arguments(object) || return
-          array = var_name(args[0]) || return
-          index = var_name(args[1]) || return
+          array, index = access_pair(object) || return
           length = lengths.key_for?(array)
           guarded = guarded?(guards, array, index, length)
           location = span_for(object, path) || return
           BoundsAccess.new(function, array, index, guarded ? length : nil, location)
+        end
+
+        # The buffer variable and integer index of a recognised access.
+        private def access_pair(object : Hash(String, JSON::Any)) : Tuple(String, String)?
+          case object["kind"]?.try(&.as_s?)
+          when "CallExpr"
+            args = access_arguments(object) || return
+            array = var_name(args[0]) || return
+            index = var_name(args[1]) || return
+            {array, index}
+          when "ArraySubscriptExpr"
+            subscript_pair(object)
+          when "UnaryOperator"
+            pointer_offset_pair(object)
+          end
+        end
+
+        # `RARRAY_PTR(ary)[i]` or `RSTRING_PTR(str)[i]`.
+        private def subscript_pair(object : Hash(String, JSON::Any)) : Tuple(String, String)?
+          children = object["inner"]?.try(&.as_a?) || return
+          return unless children.size == 2
+          array = pointer_argument(children[0]) || return
+          index = var_name(children[1]) || return
+          {array, index}
+        end
+
+        # `*(RARRAY_PTR(ary) + i)` or `*(RSTRING_PTR(str) + i)`.
+        private def pointer_offset_pair(object : Hash(String, JSON::Any)) : Tuple(String, String)?
+          return unless object["opcode"]?.try(&.as_s?) == "*"
+          first = object["inner"]?.try(&.as_a?).try(&.first?) || return
+          inner = unwrap(first) || return
+          sum = inner.as_h? || return
+          pointer_plus_pair(sum)
+        end
+
+        private def pointer_plus_pair(sum : Hash(String, JSON::Any)) : Tuple(String, String)?
+          return unless sum["kind"]?.try(&.as_s?) == "BinaryOperator"
+          return unless sum["opcode"]?.try(&.as_s?) == "+"
+          children = sum["inner"]?.try(&.as_a?) || return
+          return unless children.size == 2
+          if array = pointer_argument(children[0])
+            index = var_name(children[1]) || return
+            return {array, index}
+          end
+          if array = pointer_argument(children[1])
+            index = var_name(children[0]) || return
+            return {array, index}
+          end
+          nil
+        end
+
+        # The buffer argument of `RARRAY_PTR` or `RSTRING_PTR`.
+        private def pointer_argument(node : JSON::Any) : String?
+          inner = unwrap(node) || return
+          object = inner.as_h? || return
+          return unless object["kind"]?.try(&.as_s?) == "CallExpr"
+          children = object["inner"]?.try(&.as_a?) || return
+          callee = callee_name(children.first?) || return
+          return unless POINTER_ACCESSORS.includes?(callee)
+          args = children[1..]? || [] of JSON::Any
+          return unless args.size == 1
+          var_name(args.first)
+        end
+
+        private def unwrap(node : JSON::Any) : JSON::Any?
+          object = node.as_h? || return
+          case object["kind"]?.try(&.as_s?)
+          when "ParenExpr", "ImplicitCastExpr", "CStyleCastExpr"
+            child = object["inner"]?.try(&.as_a?).try(&.first?)
+            child.try { |value| unwrap(value) }
+          else
+            node
+          end
         end
 
         # The two arguments of `RARRAY_AREF(array, index)`.
@@ -323,11 +396,27 @@ module Tartan
           candidates.each do |loc|
             line = loc["line"]?.try(&.as_i?)
             col = loc["col"]?.try(&.as_i?)
+            if !line && (offset = loc["offset"]?.try(&.as_i?))
+              line = line_at(fallback, offset)
+            end
             next unless line && col
             file = loc["file"]?.try(&.as_s?) || fallback
             return IR::SourceSpan.new(file, line.to_i, col.to_i, line.to_i, col.to_i + 1)
           end
           nil
+        rescue
+          nil
+        end
+
+        # Clang omits `line` on nested locations that share a source line, so
+        # recover it from the byte offset when the file is readable.
+        private def line_at(path : String, offset : Int64) : Int32?
+          return unless offset >= 0
+          bytes = File.read(path).to_slice
+          return if offset > bytes.size
+          line = 1
+          bytes[0, offset.to_i].each { |byte| line += 1 if byte == 10_u8 }
+          line
         rescue
           nil
         end

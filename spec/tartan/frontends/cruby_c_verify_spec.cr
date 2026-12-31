@@ -205,6 +205,33 @@ describe Tartan::Frontends::CrubyC::BoundsScan do
     bounds.size.should eq(1)
     bounds.first.guarded?.should be_false
   end
+
+  it "recognises guarded RARRAY_PTR and RSTRING_PTR accesses with their length locals" do
+    bounds = cruby_clamp_audit("bounds_ptr_guarded.c").functions.flat_map(&.bounds)
+
+    bounds.size.should eq(4)
+    array = bounds.find! { |access| access.function == "bounds_ptr_guarded" }
+    array.array.should eq("ary")
+    array.index.should eq("i")
+    array.length.should eq("len")
+    array.guarded?.should be_true
+    offset = bounds.find! { |access| access.function == "bounds_ptr_offset_guarded" }
+    offset.array.should eq("ary")
+    offset.guarded?.should be_true
+    string = bounds.find! { |access| access.function == "bounds_string_guarded" }
+    string.array.should eq("str")
+    string.length.should eq("len")
+    string.guarded?.should be_true
+    string_offset = bounds.find! { |access| access.function == "bounds_string_offset_guarded" }
+    string_offset.guarded?.should be_true
+  end
+
+  it "marks unguarded RARRAY_PTR and RSTRING_PTR accesses as unguarded" do
+    bounds = cruby_clamp_audit("bounds_ptr_unguarded.c").functions.flat_map(&.bounds)
+
+    bounds.size.should eq(3)
+    bounds.all? { |access| !access.guarded? }.should be_true
+  end
 end
 
 describe Tartan::Backends::Lean4::CrubyEmitter do
@@ -230,6 +257,24 @@ describe Tartan::CLI do
       unguarded["verdict"].as_s.should eq("refuted")
       unguarded["witness"]["index"].as_i64.should eq(0)
       unguarded["witness"]["len"].as_i64.should eq(0)
+      code.should eq(1)
+    end
+  end
+
+  it "proves guarded pointer and string accesses and refutes unguarded ones" do
+    script = "#!/bin/sh\nfor a in \"$@\"; do f=\"$a\"; done\ncase \"$(cat \"$f\")\" in *witness*) exit 0 ;; esac\nexit 0\n"
+    with_c_verify_lake(script) do
+      code, output, _error = run_c_verify(["bounds_ptr_guarded.c", "bounds_ptr_unguarded.c"], "json")
+      results = JSON.parse(output)["results"].as_a
+      %w[bounds_ptr_guarded bounds_ptr_offset_guarded bounds_string_guarded bounds_string_offset_guarded].each do |name|
+        results.find! { |item| item["function"].as_s == name }["verdict"].as_s.should eq("proven")
+      end
+      %w[bounds_ptr_unguarded bounds_ptr_offset_unguarded bounds_string_unguarded].each do |name|
+        item = results.find! { |item| item["function"].as_s == name }
+        item["verdict"].as_s.should eq("refuted")
+        item["witness"]["index"].as_i64.should eq(0)
+        item["witness"]["len"].as_i64.should eq(0)
+      end
       code.should eq(1)
     end
   end
