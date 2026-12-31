@@ -178,6 +178,16 @@ describe Tartan::Frontends::Crystal::Frontend do
     method.assumptions.map(&.source).should_not contain("raise_path")
   end
 
+  it "does not record a raise path when a rescue catches the raise" do
+    method = single_method("def safe(x : Int32) : Int32\n  begin\n    raise \"boom\" if x < 0\n    x\n  rescue\n    0\n  end\nend")
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when the rescue handler itself raises" do
+    method = single_method("def safe(x : Int32) : Int32\n  begin\n    x\n  rescue\n    raise \"boom\"\n  end\nend")
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
   it "translates begin/rescue into a rescue node" do
     source = "def safe(x : Int32) : Int32\n  begin\n    raise \"boom\" if x < 0\n    x\n  rescue\n    0\n  end\nend"
     method = single_method(source)

@@ -45,7 +45,7 @@ module Tartan
         false
       end
 
-      private def children(expr : Expr) : Array(Expr)
+      def children(expr : Expr) : Array(Expr)
         case expr
         when Branch
           [expr.subject, expr.then_branch, expr.else_branch]

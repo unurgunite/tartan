@@ -158,8 +158,17 @@ module Tartan
         # nothing about it.  The report names that path instead of letting
         # bottom pass silently.
         private def record_raise_path(expr : IR::Expr) : Nil
-          return unless IR::Size.any?(expr) { |node| raise_node?(node) }
+          return unless uncaught_raise?(expr)
           record_assumption("raise_path", "#{@symbol} raises on some path instead of returning")
+        end
+
+        # A raise in the protected body of a rescue is caught by its handler
+        # and never leaves the method; a raise in the handler itself is not
+        # caught, so only that side counts.
+        private def uncaught_raise?(node : IR::Expr) : Bool
+          return uncaught_raise?(node.rescue_body) if node.is_a?(IR::Rescue)
+          return true if raise_node?(node)
+          IR::Size.children(node).any? { |child| uncaught_raise?(child) }
         end
 
         private def raise_node?(node : IR::Expr) : Bool

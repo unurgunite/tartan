@@ -1480,6 +1480,33 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.body.static_type.normalize.to_lean.should contain(%(Tartan.Ty.nominal "Exception" []))
   end
 
+  it "does not record a raise path for a raise the rescue catches" do
+    method = single_method(<<-RUBY)
+      def safe(flag)
+        begin
+          raise "boom" if flag
+          1
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when the rescue handler raises" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          1
+        rescue
+          raise "boom"
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
   it "translates begin without a rescue as its own body" do
     method = single_method("def label\n  begin\n    1 + 2\n  ensure\n    3\n  end\nend")
     method.return_type.should eq(int_type)
