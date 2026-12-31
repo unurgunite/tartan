@@ -24,6 +24,25 @@ module Tartan
     SCHEMA_VERSION = 1
     FORMATS        = %w[text json]
 
+    # Where a `nil` in the inferred body type comes from.  An explicit nil is
+    # evidence the declaration lies; a nilable call result or an unknown call
+    # is only a reason the body type says nothing the declaration already rules
+    # out.
+    private enum NilOrigin
+      Literal
+      Variable
+      Call
+      UnknownCall
+    end
+
+    private struct NilSource
+      getter origin : NilOrigin
+      getter name : String
+
+      def initialize(@origin : NilOrigin, @name : String = "")
+      end
+    end
+
     # Why a method was picked as a candidate.
     enum Kind
       NilUnion
@@ -155,12 +174,15 @@ module Tartan
       findings = [] of Finding
       skipped = [] of Skipped
       methods.each do |method|
-        next unless kind = candidate_kind(method)
-        result = confirm(method, kind, lake, workspace, timeout)
-        case result
-        when Finding then findings << result
-        when Skipped then skipped << result
-        when String  then skipped << skipped_for(method, kind, result)
+        if kind = candidate_kind(method)
+          result = confirm(method, kind, lake, workspace, timeout)
+          case result
+          when Finding then findings << result
+          when Skipped then skipped << result
+          when String  then skipped << skipped_for(method, kind, result)
+          end
+        elsif skip = nil_call_skip(method)
+          skipped << skip
         end
       end
       Report.new(findings, skipped)
@@ -177,29 +199,135 @@ module Tartan
       declared = method.return_type.normalize
       return if body.is_a?(IR::Type::Top) || declared.is_a?(IR::Type::Top)
       return if body == declared
-      return Kind::NilUnion if nil_union?(body) && !admits_nil?(declared) && returns_nil_literal?(method.body)
+      if nil_union?(body) && !admits_nil?(declared)
+        explicit = nil_sources(method.body).any? do |source|
+          source.origin == NilOrigin::Literal || source.origin == NilOrigin::Variable
+        end
+        return Kind::NilUnion if explicit
+      end
       return Kind::Primitive if IR::Type.refutable?(body, declared)
       return Kind::NominalArity if nominal_arity_mismatch?(body, declared)
       nil
     end
 
-    # A `nil` member of an inferred union only says the body can return nil
-    # when a nil literal is what the method actually returns on some path.
-    # When nil enters through a call result or an unmodelled `||`, the union is
-    # an inference approximation, not a path the method takes, so it is not a
-    # candidate.
-    private def returns_nil_literal?(expr : IR::Expr) : Bool
+    # A method whose body only reaches nil through a call result (its declared
+    # return type carries nil, or its type is unknown) is a cutoff with a
+    # reason, never a finding: the method itself never returns a nil literal,
+    # and the union is as strong as the callee's signature or as weak as a
+    # missing one.
+    def nil_call_skip(method : IR::Method) : Skipped?
+      declared = method.return_type.normalize
+      return if declared.is_a?(IR::Type::Top) || admits_nil?(declared)
+      body = method.body.static_type.normalize
+      return if body == declared
+      sources = nil_sources(method.body)
+      # A body whose type is Top only says the inference gave up.  It is worth
+      # a cutoff when the return position also reaches a concrete nil, but an
+      # unknown call alone is not evidence that the method returns nil.
+      if body.is_a?(IR::Type::Top)
+        concrete = sources.any? do |source|
+          source.origin == NilOrigin::Literal || source.origin == NilOrigin::Variable
+        end
+        return unless concrete
+      elsif !nil_union?(body)
+        return
+      end
+      return if sources.empty?
+      reasons = sources.map { |source| nil_source_reason(source, declared) }
+      reasons.uniq!
+      span = method.span
+      Skipped.new(method.symbol, span.try(&.file), span.try(&.start_line), Kind::NilUnion, reasons.join("; "))
+    end
+
+    private def nil_source_reason(source : NilSource, declared : IR::Type) : String
+      case source.origin
+      in NilOrigin::Literal     then "the body returns nil on one path"
+      in NilOrigin::Variable    then "the body returns a variable that may be nil (#{source.name}); witness #{nil_witness(declared)}"
+      in NilOrigin::Call        then "the body returns a call that may return nil (#{source.name}); witness #{nil_witness(declared)}"
+      in NilOrigin::UnknownCall then "the body returns a call with unknown return type (#{source.name})"
+      end
+    end
+
+    private def nil_witness(declared : IR::Type) : String
+      "nil : Tartan.Ty.nilTy is not a #{declared.to_lean}"
+    end
+
+    # Every nil-related leaf the return position can reach.  A truthy `||`
+    # branch whose then arm is the subject itself never returns nil (that is
+    # what truthy means), so the walk takes only the else arm there.
+    private def nil_sources(expr : IR::Expr) : Array(NilSource)
       case expr
-      when IR::Literal then expr.value.nil?
-      when IR::Return  then returns_nil_literal?(expr.value)
-      when IR::Seq     then !expr.exprs.empty? && returns_nil_literal?(expr.exprs.last)
-      when IR::Branch  then returns_nil_literal?(expr.then_branch) || returns_nil_literal?(expr.else_branch)
-      when IR::Rescue  then returns_nil_literal?(expr.body) || returns_nil_literal?(expr.rescue_body)
-      when IR::Phi     then expr.incoming.any? { |incoming| returns_nil_literal?(incoming) }
-      when IR::Assign, IR::IvarWrite, IR::GlobalWrite
-        returns_nil_literal?(expr.value)
+      when IR::Literal                                then literal_sources(expr)
+      when IR::Var                                    then var_sources(expr)
+      when IR::Call                                   then call_sources(expr)
+      when IR::Return                                 then nil_sources(expr.value)
+      when IR::Seq                                    then sequence_sources(expr)
+      when IR::Branch                                 then branch_sources(expr)
+      when IR::Rescue                                 then nil_sources(expr.body) + nil_sources(expr.rescue_body)
+      when IR::Phi                                    then phi_sources(expr)
+      when IR::Assign, IR::IvarWrite, IR::GlobalWrite then nil_sources(expr.value)
+      else                                                 [] of NilSource
+      end
+    end
+
+    private def literal_sources(expr : IR::Literal) : Array(NilSource)
+      expr.value.nil? ? [NilSource.new(NilOrigin::Literal)] : [] of NilSource
+    end
+
+    private def var_sources(expr : IR::Var) : Array(NilSource)
+      nil_union?(expr.static_type.normalize) ? [NilSource.new(NilOrigin::Variable, expr.name)] : [] of NilSource
+    end
+
+    private def sequence_sources(expr : IR::Seq) : Array(NilSource)
+      expr.exprs.empty? ? [] of NilSource : nil_sources(expr.exprs.last)
+    end
+
+    private def phi_sources(expr : IR::Phi) : Array(NilSource)
+      expr.incoming.flat_map { |incoming| nil_sources(incoming) }
+    end
+
+    private def call_sources(call : IR::Call) : Array(NilSource)
+      type = call.return_type.normalize
+      if type.is_a?(IR::Type::Top)
+        [NilSource.new(NilOrigin::UnknownCall, call.callee)]
+      elsif nil_union?(type)
+        [NilSource.new(NilOrigin::Call, call.callee)]
       else
-        false
+        [] of NilSource
+      end
+    end
+
+    private def branch_sources(branch : IR::Branch) : Array(NilSource)
+      if branch.predicate == IR::Predicate::Truthy && same_expression?(branch.subject, branch.then_branch)
+        return nil_sources(branch.else_branch)
+      end
+      nil_sources(branch.then_branch) + nil_sources(branch.else_branch)
+    end
+
+    # The `||` lowering duplicates the subject into the then arm, so both
+    # copies carry the same span.  Hand-built trees have no span, so fall back
+    # to a structural name.
+    private def same_expression?(left : IR::Expr, right : IR::Expr) : Bool
+      return false unless left.class == right.class
+      if (left_span = left.span) && (right_span = right.span)
+        return same_span?(left_span, right_span)
+      end
+      name = expression_name(left)
+      !name.empty? && name == expression_name(right)
+    end
+
+    private def same_span?(left : IR::SourceSpan, right : IR::SourceSpan) : Bool
+      left.file == right.file && left.start_line == right.start_line &&
+        left.start_column == right.start_column && left.end_line == right.end_line &&
+        left.end_column == right.end_column
+    end
+
+    private def expression_name(expr : IR::Expr) : String
+      case expr
+      when IR::Var     then "var:#{expr.name}"
+      when IR::Call    then "call:#{expr.callee}/#{expr.args.size}"
+      when IR::Literal then "literal:#{expr.value.inspect}"
+      else                  ""
       end
     end
 
