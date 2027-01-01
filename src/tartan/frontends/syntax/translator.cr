@@ -92,6 +92,9 @@ module Tartan
         )
           @locals = Hash(String, IR::Type).new
           @declared_locals = Set(String).new # typed by annotation or declaration
+          # What a guard branch proved about an instance variable, which holds
+          # only until a write or a call that may run other code reaches it.
+          @ivar_narrowing = Hash(String, IR::Type).new
           # Globals written by this method; a call that may mutate the receiver
           # clears them, and another file may hold a global.
           @globals = Hash(String, IR::Type).new
@@ -707,14 +710,10 @@ module Tartan
         private def translate_test_if(node : IfNode, condition : IsANode) : IR::Expr
           subject = translate_expr(condition.subject)
           saved = @locals.dup
-          narrow(condition, negated: false)
-          then_branch = translate_expr(node.then_node)
-          then_locals = @locals.dup
-          @locals = saved.dup
-          narrow(condition, negated: true)
-          else_branch = translate_else(node)
-          else_locals = @locals.dup
-          @locals = continuation_locals(saved, [then_locals, else_locals], [then_branch, else_branch])
+          then_branch, else_branch, merged = translate_branches(
+            node, saved, -> { narrow(condition, negated: false) }, -> { narrow(condition, negated: true) },
+          )
+          @locals = merged
           IR::Branch.new(
             predicate(condition),
             subject,
@@ -730,14 +729,10 @@ module Tartan
         private def translate_truthy_if(node : IfNode, condition : Node) : IR::Expr
           subject = translate_expr(condition)
           saved = @locals.dup
-          narrow_truthy(condition, holds: true)
-          then_branch = translate_expr(node.then_node)
-          then_locals = @locals.dup
-          @locals = saved.dup
-          narrow_truthy(condition, holds: false)
-          else_branch = translate_else(node)
-          else_locals = @locals.dup
-          @locals = continuation_locals(saved, [then_locals, else_locals], [then_branch, else_branch])
+          then_branch, else_branch, merged = translate_branches(
+            node, saved, -> { narrow_truthy(condition, holds: true) }, -> { narrow_truthy(condition, holds: false) },
+          )
+          @locals = merged
           IR::Branch.new(
             IR::Predicate::Truthy,
             subject,
@@ -746,24 +741,75 @@ module Tartan
           ).with_span(node.span)
         end
 
-        # Locals visible after an if.  When one branch leaves the method through
-        # `return` or `raise`, only the other branch reaches the code after it,
-        # so its narrowed locals carry over instead of being merged with the
-        # dead branch (a merge would put nil back into a guarded local).
-        private def continuation_locals(
+        # Translates both arms of an `if` under their own narrowed state and
+        # joins what continues after it.  An arm that raises or returns cannot
+        # reach the code after the `if`, so its state is not merged back.
+        private def translate_branches(
+          node : IfNode,
           saved : Hash(String, IR::Type),
-          branches : Array(Hash(String, IR::Type)),
-          bodies : Array(IR::Expr),
-        ) : Hash(String, IR::Type)
-          then_ends = terminates?(bodies[0])
-          else_ends = terminates?(bodies[1])
-          return branches[1] if then_ends && !else_ends
-          return branches[0] if else_ends && !then_ends
-          merge_locals(saved, branches)
+          then_narrow : Proc(Nil),
+          else_narrow : Proc(Nil),
+        ) : Tuple(IR::Expr, IR::Expr, Hash(String, IR::Type))
+          saved_ivars = @ivar_narrowing.dup
+          then_narrow.call
+          then_branch = translate_expr(node.then_node)
+          then_state = branch_state
+          restore_state(saved, saved_ivars)
+          else_narrow.call
+          else_branch = translate_else(node)
+          else_state = branch_state
+          @locals = continuation_locals(saved, then_branch, else_branch, then_state[0], else_state[0])
+          @ivar_narrowing = continuation_ivars(then_branch, else_branch, then_state[1], else_state[1])
+          {then_branch, else_branch, @locals}
         end
 
-        # Whether evaluating the expression always ends the method instead of
-        # producing a value.  `raise` surfaces as a call typed Bot.
+        private def branch_state : Tuple(Hash(String, IR::Type), Hash(String, IR::Type))
+          {@locals.dup, @ivar_narrowing.dup}
+        end
+
+        private def restore_state(saved : Hash(String, IR::Type), saved_ivars : Hash(String, IR::Type)? = nil) : Nil
+          @locals = saved.dup
+          @ivar_narrowing = saved_ivars.dup if saved_ivars
+        end
+
+        # The locals that hold after the branch.  When one arm terminates the
+        # other arm is the only path that continues.
+        private def continuation_locals(
+          saved : Hash(String, IR::Type),
+          then_branch : IR::Expr,
+          else_branch : IR::Expr,
+          then_locals : Hash(String, IR::Type),
+          else_locals : Hash(String, IR::Type),
+        ) : Hash(String, IR::Type)
+          then_ends = terminates?(then_branch)
+          else_ends = terminates?(else_branch)
+          return else_locals if then_ends && !else_ends
+          return then_locals if else_ends && !then_ends
+          merge_locals(saved, [then_locals, else_locals])
+        end
+
+        # The instance-variable facts that hold after the branch.  A field the
+        # two arms disagree on keeps the union; a field only one arm knows is
+        # dropped, because the other arm may leave the class-wide type.
+        private def continuation_ivars(
+          then_branch : IR::Expr,
+          else_branch : IR::Expr,
+          then_ivars : Hash(String, IR::Type),
+          else_ivars : Hash(String, IR::Type),
+        ) : Hash(String, IR::Type)
+          then_ends = terminates?(then_branch)
+          else_ends = terminates?(else_branch)
+          return else_ivars if then_ends && !else_ends
+          return then_ivars if else_ends && !then_ends
+          merged = {} of String => IR::Type
+          then_ivars.each do |name, type|
+            other = else_ivars[name]?
+            merged[name] = union_types([type, other]) if other
+          end
+          merged
+        end
+
+        # True when the expression cannot fall through to the next statement.
         private def terminates?(expr : IR::Expr) : Bool
           case expr
           when IR::Return, IR::Raise
@@ -771,9 +817,13 @@ module Tartan
           when IR::Call
             RAISES.includes?(expr.callee) || expr.return_type.normalize.is_a?(IR::Type::Bot)
           when IR::Seq
-            expr.exprs.any? { |item| terminates?(item) }
+            expr.exprs.any? { |child| terminates?(child) }
           when IR::Branch
             terminates?(expr.then_branch) && terminates?(expr.else_branch)
+          when IR::Rescue
+            terminates?(expr.body) && terminates?(expr.rescue_body)
+          when IR::Loop
+            terminates?(expr.body)
           else
             false
           end
@@ -826,10 +876,16 @@ module Tartan
         # made inside a branch are rolled back because they may not run.
         private def narrow(condition : IsANode, negated : Bool) : Nil
           subject = condition.subject
-          return unless subject.is_a?(VarNode)
-          current = @locals[subject.name]?
-          return unless current
-          @locals[subject.name] = negated ? without(current, condition.type) : condition.type
+          case subject
+          when VarNode
+            current = @locals[subject.name]?
+            return unless current
+            @locals[subject.name] = negated ? without(current, condition.type) : condition.type
+          when IvarReadNode
+            current = ivar_known(subject.name)
+            return unless current
+            @ivar_narrowing[subject.name] = negated ? without(current, condition.type) : condition.type
+          end
         end
 
         # A truthy test on a local shows what the branch can hold: the side
@@ -846,12 +902,21 @@ module Tartan
           case condition
           when VarNode
             narrow_slot(condition.name, holds)
+          when IvarReadNode
+            narrow_ivar_slot(condition.name, holds)
           when CallNode
             if condition.name == "!" && condition.args.empty? && (inner = condition.receiver)
               narrow_truthy(inner, !holds)
-            elsif (receiver = condition.receiver; receiver.is_a?(VarNode) && condition.args.empty? && predicate_call?(condition))
-              narrow_slot(receiver.name, holds)
+            elsif (receiver = condition.receiver; (receiver.is_a?(VarNode) || receiver.is_a?(IvarReadNode)) && condition.args.empty? && predicate_call?(condition))
+              narrow_receiver(receiver, holds)
             end
+          end
+        end
+
+        private def narrow_receiver(receiver : Node, holds : Bool) : Nil
+          case receiver
+          when VarNode      then narrow_slot(receiver.name, holds)
+          when IvarReadNode then narrow_ivar_slot(receiver.name, holds)
           end
         end
 
@@ -862,12 +927,27 @@ module Tartan
           @locals[name] = narrowed if narrowed
         end
 
+        private def narrow_ivar_slot(name : String, holds : Bool) : Nil
+          current = ivar_known(name)
+          return unless current
+          narrowed = holds ? truthy_type(current) : falsy_type(current)
+          @ivar_narrowing[name] = narrowed if narrowed
+        end
+
+        # The best type known for an instance variable: a narrowing from a
+        # guard, a write in this method, or the class-wide table.
+        private def ivar_known(name : String) : IR::Type?
+          @ivar_narrowing[name]? || @ivars[name]? || class_ivar(name)
+        end
+
         # A zero-argument call whose declaration says it returns `Bool` is a
         # truthiness test of its receiver, so the branch narrows the receiver.
         private def predicate_call?(node : CallNode) : Bool
           receiver = node.receiver
-          return false unless receiver.is_a?(VarNode)
-          current = @locals[receiver.name]?
+          current = case receiver
+                    when VarNode      then @locals[receiver.name]?
+                    when IvarReadNode then ivar_known(receiver.name)
+                    end
           return false unless current
           owner = owner_of(current)
           return false unless owner
@@ -1010,6 +1090,7 @@ module Tartan
           # holds; anything else may, so what was written before it is dropped.
           unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
             @ivars.clear
+            @ivar_narrowing.clear
             @globals.clear
           end
           block = node.block
@@ -1068,7 +1149,9 @@ module Tartan
           return unless node.name.matches?(/\A[A-Za-z_]\w*=\z/) && args.size == 1
           type = args.first.static_type.normalize
           return if type.is_a?(IR::Type::Top)
-          @ivars["@#{node.name.rchop('=')}"] = type
+          name = "@#{node.name.rchop('=')}"
+          @ivars[name] = type
+          @ivar_narrowing.delete(name)
         end
 
         # A write into a collection changes what it can hold.  Typing the write by
@@ -1144,7 +1227,7 @@ module Tartan
         private def slot_type(slot : Node) : IR::Type?
           case slot
           when VarNode      then @locals[slot.name]?
-          when IvarReadNode then @ivars[slot.name]?
+          when IvarReadNode then @ivar_narrowing[slot.name]? || @ivars[slot.name]?
           end
         end
 
@@ -1194,8 +1277,10 @@ module Tartan
 
         private def store_slot(slot : Node, type : IR::Type) : Nil
           case slot
-          when VarNode      then @locals[slot.name] = type
-          when IvarReadNode then @ivars[slot.name] = type
+          when VarNode then @locals[slot.name] = type
+          when IvarReadNode
+            @ivars[slot.name] = type
+            @ivar_narrowing.delete(slot.name)
           end
         end
 
@@ -1285,14 +1370,53 @@ module Tartan
         private def tuple_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)?
           return if count == 1 || name == "each_with_index" || name == "with_index"
           return unless type.is_a?(IR::Type::Nominal) && type.name != "Hash"
-          element = collection_element(type)
-          if element.is_a?(IR::Type::Tuple) && element.elems.size == count
-            return element.elems
+          destructured_element_types(collection_element(type), count)
+        end
+
+        # A block with several parameters destructures an element that is an
+        # array.  A tuple has fixed members: each parameter takes the member at
+        # its position and anything past the end is nil.  An inner `Array(T)`
+        # can be shorter than the parameter list, so every position is `T` or
+        # nil.  A union destructures each member.  Anything else stays unknown.
+        private def destructured_element_types(element : IR::Type, count : Int32) : Array(IR::Type)?
+          case element
+          when IR::Type::Tuple
+            tuple_types(element, count)
+          when IR::Type::Union
+            union_types_at(element, count)
+          when IR::Type::Nominal
+            nominal_types_at(element, count)
+          when IR::Type::NilTy, IR::Type::BoolTy, IR::Type::IntTy, IR::Type::FloatTy, IR::Type::StringTy, IR::Type::SymbolTy
+            Array(IR::Type).new(count) { |index| index.zero? ? element : IR::Type::NilTy.new }
           end
-          if element.is_a?(IR::Type::Nominal) && element.name == "Array" && element.args.size == 1
-            return Array(IR::Type).new(count) { element.args.first }
+        end
+
+        private def tuple_types(element : IR::Type::Tuple, count : Int32) : Array(IR::Type)
+          Array(IR::Type).new(count) do |index|
+            index < element.elems.size ? element.elems[index] : IR::Type::NilTy.new
           end
-          nil
+        end
+
+        private def union_types_at(element : IR::Type::Union, count : Int32) : Array(IR::Type)?
+          parts = Array(Array(IR::Type)).new(element.members.size)
+          element.members.each do |member|
+            part = destructured_element_types(member, count)
+            return unless part
+            parts << part
+          end
+          Array(IR::Type).new(count) { |index| union_types(parts.map { |part| part[index] }) }
+        end
+
+        # A hash is yielded as a key/value pair, never destructured from
+        # `to_ary`; any other nominal may implement `to_ary`, so it stays unknown.
+        private def nominal_types_at(element : IR::Type::Nominal, count : Int32) : Array(IR::Type)?
+          if element.name == "Array"
+            return unless element.args.size == 1
+            inner = union_types([element.args.first, IR::Type::NilTy.new])
+            Array(IR::Type).new(count) { inner }
+          elsif element.name == "Hash"
+            Array(IR::Type).new(count) { |index| index.zero? ? element : IR::Type::NilTy.new }
+          end
         end
 
         # A hash yields a pair to the blocks that walk it: `h.each { |k, v| }`
@@ -1311,11 +1435,15 @@ module Tartan
 
         private def element_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
           first = block_param_type(name, type)
-          followed = name == "each_with_index" || name == "with_index"
-          (0...count).map do |index|
-            next first if index.zero?
-            followed && index == 1 ? IR::Type::IntTy.new : block_param_type(name, type)
+          return [first] if count == 1
+          if name == "each_with_index" || name == "with_index"
+            return Array(IR::Type).new(count) do |index|
+              index.zero? ? first : (index == 1 ? IR::Type::IntTy.new : IR::Type::NilTy.new)
+            end
           end
+          # A block with several parameters may receive a destructured array or
+          # a plain value, so no parameter can take the element's type.
+          Array(IR::Type).new(count) { IR::Type::Top.new }
         end
 
         private def block_param_type(name : String, type : IR::Type?) : IR::Type
@@ -1387,7 +1515,7 @@ module Tartan
         end
 
         private def translate_ivar_read(node : IvarReadNode) : IR::Expr
-          type = @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new
+          type = @ivar_narrowing[node.name]? || @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new
           record_assumption("inference", "ivar #{node.name} : #{type.normalize.to_lean}") unless type.normalize.is_a?(IR::Type::Top)
           IR::IvarRead.new(node.name, type).with_span(node.span)
         end
@@ -1491,7 +1619,7 @@ module Tartan
         private def op_assign_read(node : OpAssignNode) : IR::Expr
           case node.target
           when .ivar?
-            IR::IvarRead.new(node.name, @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new)
+            IR::IvarRead.new(node.name, @ivar_narrowing[node.name]? || @ivars[node.name]? || class_ivar(node.name) || IR::Type::Top.new)
           when .global?
             name = global_name(node.name)
             IR::GlobalRead.new(name, @globals[name]? || @shared_globals.try(&.[name]?) || IR::Type::Top.new)
@@ -1505,6 +1633,7 @@ module Tartan
           case node.target
           when .ivar?
             @ivars[node.name] = type
+            @ivar_narrowing.delete(node.name)
             IR::IvarWrite.new(node.name, value)
           when .global?
             name = global_name(node.name)
@@ -1589,6 +1718,7 @@ module Tartan
         private def translate_ivar_write(node : IvarWriteNode) : IR::Expr
           value = translate_expr(node.value)
           @ivars[node.name] = value.static_type.normalize
+          @ivar_narrowing.delete(node.name)
           IR::IvarWrite.new(node.name, value).with_span(node.span)
         end
 

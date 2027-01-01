@@ -387,12 +387,15 @@ module Tartan
     C_VERIFY_USAGE = <<-TEXT
       Usage: tartan c-verify [options] PATH...
 
-      Emit a Lean obligation for every length clamp recognised in CRuby C
-      sources and check it against the `Tartan.CRuby` model with
-      `lake env lean`. A clamp is `if (cond) { len = orig - pos; }` with no else
-      branch; the obligation is that the stored `len` is at most `orig - pos`.
-      A failed proof is called refuted only when Lean accepts the negated bound
-      at one concrete input.
+      Emit a Lean obligation for every length clamp and every RARRAY_AREF
+      element access recognised in CRuby C sources and check it against the
+      `Tartan.CRuby` model with `lake env lean`. A clamp is
+      `if (cond) { len = orig - pos; }` with no else branch; the obligation is
+      that the stored `len` is at most `orig - pos`. An element access guarded
+      by a rejecting check (`i < 0 || len <= i` then return or raise) has
+      `0 <= i < len` proved; an unguarded one is refuted with a witness index.
+      A failed proof is called refuted only when Lean accepts a concrete
+      counterexample.
 
       Options:
         --include DIR      Add an include directory for Clang (repeatable)
@@ -2682,14 +2685,17 @@ module Tartan
 
     private def self.c_verify_text(results : Array(Diagnostics::CrubyVerifier::Result), output : IO) : Nil
       results.each do |result|
+        label = result.shape == "bounds" ? "element bound" : "clamp bound"
         line = String.build do |io|
-          io << "#{result.span}: #{result.function}: clamp bound #{result.verdict.to_token}"
+          io << "#{result.span}: #{result.function}: #{label} #{result.verdict.to_token}"
+          io << " (cached)" if result.cached?
           if witness = result.witness
             io << " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
+          elsif bounds = result.bounds_witness
+            io << " (index=#{bounds[:index]}, len=#{bounds[:length]})"
           elsif reason = result.reason
             io << " (#{reason})"
           end
-          io << " (cached)" if result.cached?
         end
         output.puts line
       end
@@ -2713,20 +2719,27 @@ module Tartan
         json.field "function", result.function
         json.field "shape", result.shape
         json.field "verdict", result.verdict.to_token
-        json.field "cached", true if result.is_a?(Diagnostics::CrubyVerifier::Result) && result.cached?
-        if witness = result.witness
-          write_c_verify_witness(json, witness)
-        end
+        json.field "cached", true if result.cached?
+        write_c_verify_witness(json, result)
         json.field "reason", result.reason if result.reason
       end
     end
 
-    private def self.write_c_verify_witness(json : JSON::Builder, witness : Backends::Lean4::CrubyEmitter::Witness) : Nil
-      json.field "witness" do
-        json.object do
-          json.field "orig", witness.orig
-          json.field "pos", witness.pos
-          json.field "len", witness.len
+    private def self.write_c_verify_witness(json : JSON::Builder, result : Diagnostics::CrubyVerifier::Result) : Nil
+      if witness = result.witness
+        json.field "witness" do
+          json.object do
+            json.field "orig", witness.orig
+            json.field "pos", witness.pos
+            json.field "len", witness.len
+          end
+        end
+      elsif bounds = result.bounds_witness
+        json.field "witness" do
+          json.object do
+            json.field "index", bounds[:index]
+            json.field "len", bounds[:length]
+          end
         end
       end
     end

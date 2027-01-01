@@ -55,6 +55,54 @@ describe Tartan::Contracts::Converter do
     loaded.lookup("Calc", "build", true).should_not be_nil
   end
 
+  it "converts RBS procedure types, block clauses and absolute scoped generics" do
+    result = Tartan::Contracts::Converter.convert_paths([declaration_fixture("block_types.rbs")])
+    result.diagnostics.should be_empty
+
+    init = converter_signature(result, "Parser::Engine#initialize")
+    init.params.first.kind.should eq(Tartan::Contracts::Declarations::Kind::Optional)
+    init.params.first.type.should eq(Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::Proc.new([
+        Tartan::IR::Type::Nominal.new("Diagnostic"),
+      ], Tartan::IR::Type::Top.new),
+      Tartan::IR::Type::NilTy.new,
+    ]).normalize)
+
+    each = converter_signature(result, "Parser::Engine#each")
+    each.params.should be_empty
+    each.return_type.should eq(Tartan::IR::Type::Top.new)
+    maybe = converter_signature(result, "Parser::Engine#maybe")
+    maybe.params.should be_empty
+    maybe.return_type.should eq(Tartan::IR::Type::Top.new)
+
+    column = converter_signature(result, "Parser::Engine#column_range")
+    column.return_type.should eq(Tartan::IR::Type::Nominal.new("Range", [Tartan::IR::Type::IntTy.new]))
+    diagnostic = converter_signature(result, "Parser::Engine#diagnostic")
+    diagnostic.params.first.type.should eq(Tartan::IR::Type::StringTy.new)
+    diagnostic.return_type.should eq(Tartan::IR::Type::Nominal.new("Parser::Diagnostic"))
+    callback = converter_signature(result, "Parser::Engine#callback")
+    callback.params.first.type.should eq(Tartan::IR::Type::Proc.new([
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]).normalize,
+    ], Tartan::IR::Type::BoolTy.new))
+    callback.return_type.should eq(Tartan::IR::Type::IntTy.new)
+
+    loaded = Tartan::Contracts::Declarations.from_json(result.document)
+    reloaded = loaded.lookup("Parser::Engine", "callback", false)
+    reloaded.should_not be_nil
+    reloaded.try(&.params.first.type).should eq(callback.params.first.type)
+  end
+
+  it "still diagnoses a procedure type with an unsupported parameter type" do
+    result = Tartan::Contracts::Converter.convert_source(
+      "class Bad\n  def value: (^(Integer & String) -> void handler) -> void\nend\n",
+      "bad_proc.rbs"
+    )
+    result.signatures.should be_empty
+    result.diagnostics.size.should eq(1)
+    result.diagnostics.first.message.should contain("intersection types are not supported")
+  end
+
   it "converts Sorbet sigs and recovers parameter kinds from the def line" do
     result = Tartan::Contracts::Converter.convert_paths([declaration_fixture("calc.rbi")])
 

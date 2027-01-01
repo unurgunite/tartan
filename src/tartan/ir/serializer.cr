@@ -46,6 +46,17 @@ module Tartan
       # The parameter, declared and inferred return types a client needs to turn
       # a verification report into source-level annotations.  The daemon sends
       # this beside the report so a socket client never has to run `tartan ir`.
+      # Structural payload of an expression without its source span, used to
+      # compare two IR subtrees by shape.
+      def expr_shape(expr : Expr) : String
+        JSON.build do |json|
+          json.object do
+            json.field "kind", expr_kind(expr)
+            write_expr_payload(json, expr)
+          end
+        end
+      end
+
       def dump_types(method : Method) : String
         String.build do |io|
           JSON.build(io) do |json|
