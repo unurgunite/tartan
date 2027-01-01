@@ -263,9 +263,13 @@ module Tartan
           recognizer.record_guard_cutoffs(body, name)
           cutoffs.concat(result.cutoffs)
           cutoffs.concat(recognizer.cutoffs)
-          clamps = ClampScan.in_function(JSON::Any.new(node), name, path)
-          bounds = BoundsScan.in_function(JSON::Any.new(node), name, path)
+          clamps, bounds = scans(node, name, path)
           LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps, bounds: bounds)
+        end
+
+        private def scans(node : Hash(String, JSON::Any), name : String, path : String)
+          ast = JSON::Any.new(node)
+          {ClampScan.in_function(ast, name, path), BoundsScan.in_function(ast, name, path)}
         end
 
         # Summaries of guard helpers defined in the audited file. Only the
