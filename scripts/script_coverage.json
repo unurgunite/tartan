@@ -13,12 +13,12 @@
     },
     "check_conformance_fuzz.rb": {
       "lines": [
-        273,
-        323
+        331,
+        401
       ],
       "branches": [
-        96,
-        132
+        121,
+        177
       ]
     },
     "check_contracts.rb": {
@@ -219,6 +219,36 @@
       "branches": [
         11,
         71
+      ]
+    },
+    "check_runtime_sweep.rb": {
+      "lines": [
+        95,
+        246
+      ],
+      "branches": [
+        23,
+        109
+      ]
+    },
+    "check_snapshot_pins.rb": {
+      "lines": [
+        76,
+        98
+      ],
+      "branches": [
+        19,
+        43
+      ]
+    },
+    "check_c_sanitizers.rb": {
+      "lines": [
+        62,
+        173
+      ],
+      "branches": [
+        12,
+        75
       ]
     }
   }

@@ -1,3 +1,4 @@
+require "file_utils"
 require "../../spec_helper"
 
 private def cruby_clamp_fixture(name : String) : String
@@ -154,11 +155,13 @@ describe Tartan::CLI do
   end
 
   it "keeps a failed proof without a verified witness a cutoff" do
-    with_c_verify_lake("#!/bin/sh\nexit 1\n") do
-      code, output, _error = run_c_verify(["slice_clamp.c"])
+    with_c_verify_cache do
+      with_c_verify_lake("#!/bin/sh\nexit 1\n") do
+        code, output, _error = run_c_verify(["slice_clamp.c"])
 
-      code.should eq(3)
-      output.should contain("cutoff")
+        code.should eq(3)
+        output.should contain("cutoff")
+      end
     end
   end
 
@@ -268,5 +271,76 @@ describe Tartan::CLI do
       code.should eq(1)
       output.should contain("clamp bound refuted")
     end
+  end
+end
+
+private def with_c_verify_cache(&)
+  dir = File.join(Dir.tempdir, "tartan-c-verify-cache-#{Process.pid}-#{Random.rand(1_000_000)}")
+  Dir.mkdir_p(dir)
+  original = ENV["TARTAN_CACHE_DIR"]?
+  ENV["TARTAN_CACHE_DIR"] = dir
+  yield
+ensure
+  if original
+    ENV["TARTAN_CACHE_DIR"] = original
+  else
+    ENV.delete("TARTAN_CACHE_DIR")
+  end
+  FileUtils.rm_rf(dir) if dir
+end
+
+describe Tartan::Diagnostics::CrubyVerifier do
+  it "reuses a cached verdict without running Lean again" do
+    with_c_verify_cache do
+      script = "#!/bin/sh\nfor a in \"$@\"; do f=\"$a\"; done\ncase \"$(cat \"$f\")\" in *_witness*) exit 0 ;; esac\nexit 1\n"
+      with_c_verify_lake(script) do
+        # Skip when the workspace has no built core: cutoffs are not cached.
+        if File.exists?(File.join("lean", ".lake", "build", "lib", "lean", "Tartan.olean"))
+          dir = File.dirname(cruby_clamp_fixture("slice_clamp_legacy.c"))
+          first = Tartan::Diagnostics::CrubyVerifier.check([cruby_clamp_fixture("slice_clamp_legacy.c")], [dir], Process.find_executable("lake"))
+          first.first.verdict.refuted?.should be_true
+          first.first.cached?.should be_false
+
+          second = Tartan::Diagnostics::CrubyVerifier.check([cruby_clamp_fixture("slice_clamp_legacy.c")], [dir], Process.find_executable("lake"))
+          second.first.verdict.refuted?.should be_true
+          second.first.cached?.should be_true
+          second.first.witness.try(&.len).should eq(Int64::MAX)
+        end
+      end
+    end
+  end
+
+  it "finds Ruby headers without --include" do
+    path = cruby_clamp_fixture("slice_clamp.c")
+    includes = Tartan::Frontends::CrubyC::Parser.effective_includes(path, [] of String)
+    # Either a Ruby install supplied headers or the environment has none; in the
+    # latter case the fixture still parses through ruby_stub.h beside it.
+    includes.each { |dir| Dir.exists?(dir).should be_true }
+    file = Tartan::Frontends::CrubyC::Parser.parse(path, [] of String)
+    file.functions.size.should eq(1)
+  end
+
+  it "reads include paths from a compile_commands.json" do
+    dir = File.join(Dir.tempdir, "tartan-cc-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir_p(dir)
+    target = File.join(dir, "unit.c")
+    File.write(target, "#include \"ruby_stub.h\"\nlong f(long x) { return x; }\n")
+    File.write(File.join(dir, "compile_commands.json"), %([{"directory":"#{dir}","file":"unit.c","arguments":["clang","-I#{File.dirname(cruby_clamp_fixture("slice_clamp.c"))}"]}]))
+    includes = Tartan::Frontends::CrubyC::Parser.compile_database_includes(target)
+    includes.should contain(File.dirname(cruby_clamp_fixture("slice_clamp.c")))
+    FileUtils.rm_rf(dir)
+  end
+
+  it "splits a compile_commands command string honouring quoted paths" do
+    dir = File.join(Dir.tempdir, "tartan-cc-#{Process.pid}-#{Random.rand(1_000_000)}")
+    spaced = File.join(dir, "include dir")
+    Dir.mkdir_p(spaced)
+    target = File.join(dir, "unit.c")
+    File.write(target, "#include \"ruby_stub.h\"\nlong f(long x) { return x; }\n")
+    File.write(File.join(dir, "compile_commands.json"),
+      %([{"directory":"#{dir}","file":"unit.c","command":"clang -I'#{spaced}' -c unit.c"}]))
+    includes = Tartan::Frontends::CrubyC::Parser.compile_database_includes(target)
+    includes.should contain(spaced)
+    FileUtils.rm_rf(dir)
   end
 end

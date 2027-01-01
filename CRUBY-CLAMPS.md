@@ -44,6 +44,10 @@ fails on a new refuted obligation, a new cutoff, or drift in any count. A refute
 baseline is reported by the command and accepted, so the sweep stays green while the model catches up. CI runs it in
 the `CRuby corpus` job.
 
+The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
+it), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
+fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI runs it in the `CRuby corpus` job.
+
 | File | Function | Line | Verdict |
 |---|---|---|---|
 | `array.c` | `ary_subseq_len` | 1762 | cutoff |
@@ -69,6 +73,16 @@ The refuted obligation is `string.c:7078 rb_str_slice_bang` (`if (beg + len > sl
 clamp written with the comparison sides swapped. Its witness uses unconstrained inputs (`orig = 0`), which the
 function's earlier `beg != 0` branch excludes; the obligation model has no preconditions. The six cutoffs are
 `||`-combined or offset clamp shapes that the recogniser reports as `unrecognised`.
+
+The check command is:
+
+```bash
+ruby scripts/check_cruby_clamps.rb --fetch --check
+```
+
+`--write-baseline` refreshes `scripts/cruby_clamps.json` after a deliberate model change; `--self-test` exercises the
+comparison, drift and parser cases without tartan or Lean. The sweep runs one `tartan c-verify` per top-level `.c`
+file in parallel (`TARTAN_JOBS` caps the workers at 8).
 
 The check command is:
 

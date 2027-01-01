@@ -1130,6 +1130,9 @@ ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_cruby_clamps.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_conformance_fuzz.rb --self-test
+ruby scripts/check_runtime_sweep.rb --check
+ruby scripts/check_snapshot_pins.rb --self-test
+ruby scripts/check_c_sanitizers.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
@@ -1158,14 +1161,34 @@ signatures against the actual argument and return classes of a Ruby run, reports
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
 
-`ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs over primitive
-parameters and runs each one through `tartan verify` and the real Ruby runtime. A program is `proven` or `refuted`
-by TARTAN and the returned classes are compared with the declaration: a proven case whose runtime value violates the
-declaration is a divergence, and is shrunk by replacing subexpressions and inputs with simpler ones until it stops
-reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not
-from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as
-unsupported rather than agreement, and a refuted case whose runtime value still conforms is counted as an unconfirmed
-refutation. `--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split.
+`ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs and runs each one
+through `tartan verify` and the real Ruby runtime. Parameters can be `Integer`, `String`, `Bool`, `Array(...)`,
+`Hash(...)`, tuples, nilables or unions; the grammar covers arithmetic, comparisons, branches, `Array`/`Hash` methods
+(`size`, `empty?`, `include?`, `key?`, `any?` with a block), `String` methods (`bytesize`, `count`, `match?`),
+`rescue` expressions and calls through a helper class with several methods, including chained calls. A program is
+`proven` or `refuted` by TARTAN and the returned classes are compared with the declaration: a proven case whose
+runtime value violates the declaration is a divergence, and is shrunk by replacing subexpressions and inputs with
+simpler ones until it stops reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name
+derived from the behaviour, not from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional`
+and error verdicts are counted as unsupported rather than agreement, with a breakdown by every diagnostic code the
+reports carry, and a refuted case whose runtime value still conforms is counted as an unconfirmed refutation.
+`--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split. A recorded run of
+seeds 1–5 with 50 programs each gave 227 agreements, 23 unsupported cases (22 `tartan.unsupported_subtyping` and 1
+`cutoff.missing_contract` from a call on the unreachable `nil?` arm of a non-nilable parameter), 0 unconfirmed
+refutations and 0 divergences.
+
+`ruby scripts/check_runtime_sweep.rb --check` reruns the 16-gem runtime observation sweep from
+[RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) against pinned gem versions and pinned `gem_rbs_collection` signatures, and fails
+when the observed, violated, matched or unobserved counts or the violation set drift from `scripts/runtime_sweep.json`;
+`--fetch` downloads missing pinned inputs, `--write-baseline` refreshes the baseline, and `--self-test` exercises the
+comparison and parser. `ruby scripts/check_snapshot_pins.rb --check` checks that the external project snapshots quoted
+in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits and versions in
+`scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
+`ruby scripts/check_c_sanitizers.rb --check` builds the json, msgpack, oj and zlib extensions from the pinned gem
+archives with AddressSanitizer and UndefinedBehaviorSanitizer, runs the committed drivers under
+`spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`. The build
+uses the clang named by `TARTAN_CLANG` and the platform extension suffix; `msgpack` suppresses the upstream
+zero-length `memcpy`/`NULL + 0` UBSan report in `ext/msgpack/buffer.c` on glibc.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
@@ -1393,6 +1416,11 @@ one of the two shapes is reported as an `unrecognised` cutoff with a reason, whi
 extremes plus their complements rather than a fixed list, and every witness is still checked by Lean.
 `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0, `slice_clamp_legacy.c` is the pre-fix
 form from v4.0.10 (`004a86462b`), and `clamp_forms.c` holds the equivalent spellings.
+Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
+emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For
+C sources, `--include` is optional: a `compile_commands.json` in the file's directory (or a parent) supplies `-I` flags
+(also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify` ask the Ruby on `PATH` for
+`rubyhdrdir` and `rubyarchhdrdir`.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
@@ -1419,11 +1447,13 @@ atoms `bot`, `top`, `nil`, `bool`, `int`, `float`, `string` and `symbol`, the li
 
 A law is `proven` when Lean accepts the emitted theorem. When Lean rejects it, the evaluator samples concrete types from
 a fixed pool (`Evaluate.pool`) for a violation of the ensures clause, shrinks it greedily to an earlier pool entry, and
-emits a second module that negates the ensures clause at that assignment. The law is `refuted` only when Lean accepts
-that witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never
-means the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
+emits a second module that negates the ensures clause at that assignment. Each side of the witness clause is folded by
+the evaluator before emission, because `Tartan.Ty.normalize` sorts through a well-founded merge sort that `decide`
+cannot reduce; the unfurled clause stays in the module comment. The law is `refuted` only when Lean accepts that
+witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never means
+the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
 `spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip, a congruence law after refactoring, a
-refuted law and a cutoff.
+refuted law, a law refuted only after `normalize`, and a cutoff.
 
 ## Mutation self-tests
 

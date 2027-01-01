@@ -90,6 +90,16 @@ fi
 if [[ -f "$root/scripts/check_conformance_fuzz.rb" ]]; then
   require_both "conformance fuzzer" "ruby scripts/check_conformance_fuzz.rb"
 fi
+
+if [[ -f "$root/scripts/check_runtime_sweep.rb" ]]; then
+  require_both "runtime sweep" "ruby scripts/check_runtime_sweep.rb"
+fi
+if [[ -f "$root/scripts/check_snapshot_pins.rb" ]]; then
+  require_both "snapshot pins" "ruby scripts/check_snapshot_pins.rb"
+fi
+if [[ -f "$root/scripts/check_c_sanitizers.rb" ]]; then
+  require_both "sanitizer drivers" "ruby scripts/check_c_sanitizers.rb"
+fi
 if [[ -f "$root/scripts/check_crystal_types.rb" ]]; then
   require_both "Crystal type differential" "ruby scripts/check_crystal_types.rb"
 fi

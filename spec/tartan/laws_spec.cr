@@ -143,6 +143,16 @@ describe Tartan::Backends::Lean4::LawEmitter do
     text.should contain("theorem law_union_bot_identity_witness")
     text.should contain("¬ (Tartan.Ty.union [Tartan.Ty.bot, Tartan.Ty.bot] = Tartan.Ty.bot) := by decide")
   end
+
+  it "folds normalize in the witness so decide can reduce it" do
+    law = parse_law("normalize_refuted")
+    witness = {"t" => Tartan::IR::Type::Union.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::Bot.new])}
+    text = Tartan::Backends::Lean4::LawEmitter.emit_witness(law, witness)
+
+    text.should contain("theorem law_normalize_not_identity_witness")
+    text.should contain("¬ (Tartan.Ty.intTy = Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.bot]) := by decide")
+    text.should_not contain("theorem law_normalize_not_identity_witness : ¬ (Tartan.Ty.normalize")
+  end
 end
 
 describe Tartan::Diagnostics::LawVerifier do
@@ -175,6 +185,18 @@ describe Tartan::Diagnostics::LawVerifier do
 
         results.first.verdict.should eq(Tartan::Diagnostics::Verdict::Cutoff)
         results.first.reason.to_s.should contain("witness module")
+      end
+    end
+  end
+
+  it "reports a law refuted after normalize once the folded witness is accepted" do
+    Dir.cd(File.expand_path("../..", __DIR__)) do
+      with_law_lake(law_lake("witness")) do
+        results = Tartan::Diagnostics::LawVerifier.check([law_fixture("normalize_refuted.law")], "lake")
+
+        results.first.verdict.should eq(Tartan::Diagnostics::Verdict::Refuted)
+        witness = results.first.witness || raise "expected a witness"
+        witness["t"].should eq("Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.bot]")
       end
     end
   end
