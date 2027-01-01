@@ -15,9 +15,7 @@ negated bound at one concrete input; otherwise the obligation stays a cutoff.
 
 The sweep below ran over the CRuby 4.1.0 source tree (commit `149c31e`) kept in the same cache the drift checker uses.
 The source archive has no generated `ruby/config.h`, so the sweep configures the tree (`autogen.sh` runs only when
-`configure` is missing) and passes the generated header directory to Clang. The sweep also picks the first `clang`
-that can preprocess `<stddef.h>` (an explicit `TARTAN_CLANG` wins): a Clang whose resource headers are missing turns
-every file into error recovery and silently loses obligations:
+`configure` is missing) and passes the generated header directory to Clang:
 
 ```bash
 CRUBY=~/.cache/tartan/cruby/ruby-4.1.0
@@ -44,9 +42,17 @@ fails on a new refuted obligation, a new cutoff, or drift in any count. A refute
 baseline is reported by the command and accepted, so the sweep stays green while the model catches up. CI runs it in
 the `CRuby corpus` job.
 
-The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
-it), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
-fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI runs it in the `CRuby corpus` job.
+`tartan c-verify` emits two kinds of obligation: length clamps (the two shapes above) and element-access bounds
+(`RARRAY_AREF`/`RARRAY_PTR`/`RSTRING_PTR` accesses with an index and length). The sweep records both; the table
+below lists every clamp obligation, and the 219 bounds obligations (1 proven, 218 refuted at `index = 0, len = 0`
+because the model has no path preconditions) are listed in `scripts/cruby_clamps.json`.
+
+The clamp sweep also recognises equivalent reorderings and folded constants of the two shapes and reports other
+clamp-shaped statements whose condition names their variables as `unrecognised` cutoffs with a reason. The
+refuted obligation is `string.c:7078 rb_str_slice_bang` (`if (beg + len > slen) len = slen - beg;`), an additive
+clamp written with the comparison sides swapped. Its witness uses unconstrained inputs (`orig = 0`), which the
+function's earlier `beg != 0` branch excludes; the obligation model has no preconditions. The six cutoffs are
+`||`-combined or offset clamp shapes that the recogniser reports as `unrecognised`.
 
 | File | Function | Line | Verdict |
 |---|---|---|---|
@@ -68,21 +74,6 @@ fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI r
 
 Counts: 114 top-level `.c` files, 114 parsed by Clang, 109 with no recognised clamp, 5 with obligations (15 in total:
 8 proven, 1 refuted, 6 cutoff).
-
-The refuted obligation is `string.c:7078 rb_str_slice_bang` (`if (beg + len > slen) len = slen - beg;`), an additive
-clamp written with the comparison sides swapped. Its witness uses unconstrained inputs (`orig = 0`), which the
-function's earlier `beg != 0` branch excludes; the obligation model has no preconditions. The six cutoffs are
-`||`-combined or offset clamp shapes that the recogniser reports as `unrecognised`.
-
-The check command is:
-
-```bash
-ruby scripts/check_cruby_clamps.rb --fetch --check
-```
-
-`--write-baseline` refreshes `scripts/cruby_clamps.json` after a deliberate model change; `--self-test` exercises the
-comparison, drift and parser cases without tartan or Lean. The sweep runs one `tartan c-verify` per top-level `.c`
-file in parallel (`TARTAN_JOBS` caps the workers at 8).
 
 The check command is:
 
@@ -112,7 +103,9 @@ locals to have an integer type, and `spec/fixtures/cruby_c/slice_clamp_pointer.c
 - Two shapes only. `orig < len + pos`, `pos <= orig - len` or a clamp inside a helper the walk does not read are
   invisible (false negative), not cutoffs.
 - The obligation covers the clamp's own bound. It does not state the function's preconditions on `pos` and `len`, so a
-  proven verdict says nothing about the surrounding checks.
-- The witness search samples a fixed set of 64-bit values; the verdict stays a cutoff until Lean accepts a witness.
+  proven verdict says nothing about the surrounding checks and a witness may sit on an input the surrounding branches
+  exclude.
+- The witness search draws from a boundary pool around 0, 1 and the `Int64` extremes plus their complements, and stays
+  a cutoff until Lean accepts a witness.
 - The sweep configures the pinned tree so CRuby's generated `ruby/config.h` exists; hand-running `c-verify` on an
   unconfigured source archive reports files that need generated headers as parse errors, not proofs.

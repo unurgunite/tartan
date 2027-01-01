@@ -80,11 +80,13 @@ disagreement about one variable, not a theorem about the method's return type, a
 `tartan c-verify` proves obligations over the `Tartan.CRuby` model, not over the CRuby interpreter. The C frontend
 reads a single translation unit through Clang's JSON AST: macros are expanded only by Clang, calls are not inlined,
 and facts are dropped at function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop
-writes, with the last three reported as cutoffs. The clamp recogniser parses the condition and stored value into a
-small expression tree and reduces equivalent forms (operand order, swapped comparison sides, folded constants, negated
-offsets) to the same additive or subtractive shape; a clamp-shaped statement it cannot reduce is reported as an
-`unrecognised` cutoff with a reason when its condition names the variables it stores or reads, and stays silent
-otherwise. `scripts/check_cruby_model.rb` checks the model against real CRuby on
+writes, with the last three reported as cutoffs. Length clamps become `Int64` bound obligations over `Length.clamp`;
+`RARRAY_AREF(ary, i)`, `RARRAY_PTR(ary)[i]`/`*(RARRAY_PTR(ary) + i)` and `RSTRING_PTR(str)[i]`/`*(RSTRING_PTR(str) + i)`
+accesses guarded by a rejecting `i < 0 || len <= i` check on the local `len = RARRAY_LEN(ary)` or `len = RSTRING_LEN(str)`
+become `0 ≤ i < len` obligations, and an unguarded access is refuted at the witness index 0 and length 0. The
+recogniser is syntactic: it does not model array resizing, aliasing, string encoding or pointer arithmetic beyond a
+single indexed or `+` offset. A clamp-shaped statement whose condition names the variables it stores or reads but
+cannot be reduced to the two shapes is reported as an `unrecognised` cutoff with a reason, and stays silent otherwise. `scripts/check_cruby_model.rb` checks the model against real CRuby on
 a finite grid: a C extension compiled against the running Ruby's headers observes `RB_TYPE_P`, `RARRAY_LEN` and
 `RSTRING_LEN` on real `VALUE`s, the same inputs are evaluated through `Tartan.CRuby` with `lake env lean`, and the two
 observation sets are compared. It runs in the CRuby corpus CI job on the pinned Ruby version and keeps its baseline in
