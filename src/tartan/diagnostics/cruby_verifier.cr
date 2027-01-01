@@ -4,6 +4,7 @@ require "../backends/lean4/cruby_emitter"
 require "./lean_runner"
 require "./report"
 require "./verifier"
+require "../cache"
 
 module Tartan
   module Diagnostics
@@ -22,6 +23,8 @@ module Tartan
         getter span : IR::SourceSpan
         getter witness : Backends::Lean4::CrubyEmitter::Witness?
         getter reason : String?
+        # True when the verdict came from the proof cache instead of Lean.
+        getter? cached : Bool
 
         def initialize(
           @file : String,
@@ -31,11 +34,17 @@ module Tartan
           @span : IR::SourceSpan,
           @witness : Backends::Lean4::CrubyEmitter::Witness? = nil,
           @reason : String? = nil,
+          @cached : Bool = false,
         )
         end
 
-        def with(verdict : Verdict, witness : Backends::Lean4::CrubyEmitter::Witness? = nil, reason : String? = nil) : Result
-          Result.new(@file, @function, @shape, verdict, @span, witness, reason)
+        def with(
+          verdict : Verdict,
+          witness : Backends::Lean4::CrubyEmitter::Witness? = nil,
+          reason : String? = nil,
+          cached : Bool = false,
+        ) : Result
+          Result.new(@file, @function, @shape, verdict, @span, witness, reason, cached)
         end
       end
 
@@ -76,13 +85,50 @@ module Tartan
         unless lake
           return result.with(Verdict::Cutoff, reason: "lake is not on PATH")
         end
-        return result.with(Verdict::Proven) if compiles?(Backends::Lean4::CrubyEmitter.emit(clamp, width), lake, workspace)
+        key = obligation_key(clamp, workspace, lake, width)
+        if record = Cache.fetch_obligation(key)
+          return result_from(result, record, cached: true)
+        end
+        resolve(clamp, result, key, lake, workspace, width)
+      end
+
+      private def resolve(
+        clamp : Frontends::CrubyC::Clamp,
+        result : Result,
+        key : String,
+        lake : String,
+        workspace : String,
+        width : Backends::Lean4::CrubyEmitter::Width,
+      ) : Result
+        return store(key, result.with(Verdict::Proven), workspace) if compiles?(Backends::Lean4::CrubyEmitter.emit(clamp, width), lake, workspace)
         if witness = witness_for(clamp, width)
           if compiles?(Backends::Lean4::CrubyEmitter.emit_witness(clamp, witness, width), lake, workspace)
-            return result.with(Verdict::Refuted, witness: witness)
+            return store(key, result.with(Verdict::Refuted, witness: witness), workspace)
           end
         end
-        result.with(Verdict::Cutoff, reason: "the bound did not close and no counterexample was verified")
+        store(key, result.with(Verdict::Cutoff, reason: "the bound did not close and no counterexample was verified"), workspace)
+      end
+
+      private def store(key : String, result : Result, workspace : String) : Result
+        return result unless Cache.enabled?
+        record = Cache::ObligationRecord.new(result.verdict.to_token, result.witness.try { |item| {orig: item.orig, pos: item.pos, len: item.len} }, result.reason)
+        Cache.store_obligation(key, record, workspace)
+        result
+      end
+
+      private def result_from(result : Result, record : Cache::ObligationRecord, cached : Bool) : Result
+        witness = record.witness.try { |item| Backends::Lean4::CrubyEmitter::Witness.new(item[:orig], item[:pos], item[:len]) }
+        result.with(Verdict.from_token(record.verdict), witness: witness, reason: record.reason, cached: cached)
+      end
+
+      private def obligation_key(
+        clamp : Frontends::CrubyC::Clamp,
+        workspace : String,
+        lake : String,
+        width : Backends::Lean4::CrubyEmitter::Width,
+      ) : String
+        normal = "#{clamp.function}|#{clamp.shape}|#{clamp.orig}|#{clamp.pos}|#{clamp.len}|#{width}"
+        Cache.obligation_key(normal, workspace, lake)
       end
 
       private def result_for(clamp : Frontends::CrubyC::Clamp) : Result

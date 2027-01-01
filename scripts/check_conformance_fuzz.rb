@@ -3,9 +3,10 @@
 
 # Fuzzes small typed Ruby programs against TARTAN and the real Ruby runtime.
 #
-# Each generated program is a method over primitive parameters (`a` Integer,
-# `s` String) built from the arithmetic, comparison, branch and collection
-# operations the bundled core contracts model. The generator declares the
+# Each generated program is a method over primitive, collection, tuple,
+# nilable or union parameters built from the arithmetic, comparison, branch
+# and collection operations the bundled core contracts model, with calls
+# through a helper class with several methods. The generator declares the
 # expression's own type most of the time and mutates the declaration on some
 # cases, so both honest declarations and wrong ones are exercised.
 #
@@ -43,97 +44,228 @@ ACCEPTED_CLASSES = {
   'Bool' => %w[TrueClass FalseClass],
   'String' => %w[String]
 }.freeze
+PARAM_TYPES = [
+  { type: :int, declared: 'Integer' },
+  { type: :string, declared: 'String' },
+  { type: :array, declared: 'Array(Integer)' },
+  { type: :hash, declared: 'Hash(String, Integer)' },
+  { type: :tuple, declared: 'Tuple(Integer, String)' },
+  { type: :nilable_int, declared: 'Integer?' },
+  { type: :union, declared: 'Integer | String' }
+].freeze
 INPUT_POOL = {
-  'a' => [0, 1, -1, 2],
-  's' => ['', 'a', 'xy']
+  int: [0, 1, -1, 2, -2, 3],
+  string: ['', 'a', 'xy', 'ab', 'z'],
+  array: [[], [0], [1], [1, 2], [-1, 0, 2], [0, 0]],
+  hash: [{}, { 'a' => 0 }, { 'a' => 1 }, { 'a' => 1, 'xy' => 2 }, { '' => -1 }],
+  tuple: [[0, ''], [1, 'a'], [-1, 'xy']],
+  nilable_int: [nil, 0, 1, -1, 2],
+  union: [0, 1, -1, '', 'a', 'xy']
 }.freeze
 COMPARISONS = %w[< <= > >= == !=].freeze
 BOOL_OPS = %w[& | ^].freeze
 INT_METHODS = %w[abs succ pred].freeze
 STRING_METHODS = %w[upcase downcase strip reverse].freeze
-STRING_PREDICATES = %w[empty? include? start_with? end_with?].freeze
+STRING_PREDICATES = %w[empty? include? start_with? end_with? match?].freeze
+ARRAY_METHODS = %w[size empty?].freeze
+HASH_METHODS = %w[size empty?].freeze
+HELPER_METHODS = [
+  { name: 'identity', param_type: 'Integer', return_type: 'Integer', body: 'v' },
+  { name: 'increment', param_type: 'Integer', return_type: 'Integer', body: 'v + 1' },
+  { name: 'double', param_type: 'Integer', return_type: 'Integer', body: 'v * 2' }
+].freeze
 
 # Generates small typed expressions and the input rows they are run on.
 module Generator
   module_function
 
   def program(rng)
-    if rng.rand(8).zero?
+    params = pick_params(rng)
+    ctx = { rng: rng, params: params }
+    roll = rng.rand(10)
+    if roll.zero?
       # A mixed branch is outside the emitter's rule set: the verdict is a
       # cutoff even when the runtime disagrees with the declaration.
       return {
-        expr: [:if, bool_expr(rng, 2), int_expr(rng, 2), string_expr(rng, 2)],
+        expr: [:if, bool_expr(ctx, 2), int_expr(ctx, 2), string_expr(ctx, 2)],
+        params: params,
         declared: 'Integer'
       }
+    end
+    if roll == 1
+      # Calls through the helper class exercise dispatch across its methods.
+      return { expr: [:helper, helper_chain(rng), int_expr(ctx, 2)], params: params, declared: 'Integer' }
     end
 
     type = %i[int bool string][rng.rand(3)]
     declared = TYPE_NAMES.fetch(type)
     declared = (TYPE_NAMES.values - [declared]).sample(random: rng) if rng.rand(4).zero?
-    { expr: expr(rng, type, 3), declared: declared }
+    { expr: expr(ctx, type, 3), params: params, declared: declared }
   end
 
-  def inputs(rng)
+  def pick_params(rng)
+    PARAM_TYPES.sample(2, random: rng).each_with_index.map do |entry, index|
+      { name: %w[x y][index], type: entry[:type], declared: entry[:declared] }
+    end
+  end
+
+  def inputs(rng, params)
     Array.new(3) do
-      { 'a' => INPUT_POOL['a'].sample(random: rng), 's' => INPUT_POOL['s'].sample(random: rng) }
+      params.to_h { |param| [param[:name], INPUT_POOL.fetch(param[:type]).sample(random: rng)] }
     end.uniq
   end
 
-  def int_expr(rng, depth)
-    case rng.rand(6)
-    when 0 then leaf(rng, :int)
-    when 1 then [:bin, %w[+ - *].sample(random: rng), expr(rng, :int, depth - 1), expr(rng, :int, depth - 1)]
-    when 2 then [:call, expr(rng, :int, depth - 1), INT_METHODS.sample(random: rng), []]
-    when 3 then [:call, [:array, [expr(rng, :int, depth - 1), expr(rng, :int, depth - 1)]], 'size', []]
-    when 4 then [:call, [:hash, [[leaf(rng, :string), expr(rng, :int, depth - 1)]]], 'size', []]
-    else [:if, expr(rng, :bool, depth - 1), expr(rng, :int, depth - 1), expr(rng, :int, depth - 1)]
+  def int_expr(ctx, depth)
+    rng = ctx[:rng]
+    case rng.rand(11)
+    when 0 then leaf(ctx, :int)
+    when 1 then [:bin, %w[+ - *].sample(random: rng), expr(ctx, :int, depth - 1), expr(ctx, :int, depth - 1)]
+    when 2 then [:call, expr(ctx, :int, depth - 1), INT_METHODS.sample(random: rng), []]
+    when 3 then [:call, array_expr(ctx, depth - 1), 'size', []]
+    when 4 then [:call, hash_expr(ctx, depth - 1), 'size', []]
+    when 5 then [:call, expr(ctx, :string, depth - 1), 'bytesize', []]
+    when 6 then [:call, expr(ctx, :string, depth - 1), 'count', [expr(ctx, :string, depth - 1)]]
+    when 7 then [:rescue, expr(ctx, :int, depth - 1), expr(ctx, :int, depth - 1)]
+    when 8 then [:if, expr(ctx, :bool, depth - 1), expr(ctx, :int, depth - 1), expr(ctx, :int, depth - 1)]
+    when 9 then narrowed_int_expr(ctx)
+    else tuple_truthy_expr(ctx, :int, depth)
     end
   end
 
-  def bool_expr(rng, depth)
-    case rng.rand(5)
-    when 0 then [:bin, COMPARISONS.sample(random: rng), expr(rng, :int, depth - 1), expr(rng, :int, depth - 1)]
-    when 1 then [:bin, %w[== !=].sample(random: rng), expr(rng, :string, depth - 1), expr(rng, :string, depth - 1)]
-    when 2 then [:not, expr(rng, :bool, depth - 1)]
-    when 3 then [:bin, BOOL_OPS.sample(random: rng), expr(rng, :bool, depth - 1), expr(rng, :bool, depth - 1)]
-    else string_predicate(rng, depth)
+  def narrowed_int_expr(ctx)
+    candidates = ctx[:params].select { |param| %i[nilable_int union].include?(param[:type]) }
+    return [:lit, 0] if candidates.empty?
+
+    param = candidates.sample(random: ctx[:rng])
+    name = param[:name]
+    if param[:type] == :nilable_int
+      [:if, [:var, name], [:bin, '+', [:var, name], [:lit, 1]], [:lit, 0]]
+    else
+      [:if, [:is_a, name, 'Integer'], [:bin, '+', [:var, name], [:lit, 1]], [:lit, 0]]
     end
   end
 
-  def string_predicate(rng, depth)
+  def bool_expr(ctx, depth)
+    rng = ctx[:rng]
+    case rng.rand(12)
+    when 0 then [:bin, COMPARISONS.sample(random: rng), expr(ctx, :int, depth - 1), expr(ctx, :int, depth - 1)]
+    when 1 then [:bin, %w[== !=].sample(random: rng), expr(ctx, :string, depth - 1), expr(ctx, :string, depth - 1)]
+    when 2 then [:not, expr(ctx, :bool, depth - 1)]
+    when 3 then [:bin, BOOL_OPS.sample(random: rng), expr(ctx, :bool, depth - 1), expr(ctx, :bool, depth - 1)]
+    when 4 then [:call, array_expr(ctx, depth - 1), 'empty?', []]
+    when 5 then [:call, array_expr(ctx, depth - 1), 'include?', [expr(ctx, :int, depth - 1)]]
+    when 6 then [:call, hash_expr(ctx, depth - 1), 'key?', [expr(ctx, :string, depth - 1)]]
+    when 7 then [:call, hash_expr(ctx, depth - 1), 'empty?', []]
+    when 8 then [:any, array_expr(ctx, depth - 1), COMPARISONS.sample(random: rng), expr(ctx, :int, depth - 1)]
+    when 9 then string_predicate(ctx, depth)
+    when 10 then nil_check_expr(ctx)
+    else type_test_expr(ctx)
+    end
+  end
+
+  def array_expr(ctx, depth)
+    rng = ctx[:rng]
+    var = param_var(ctx, :array)
+    return var if var && rng.rand(2).zero?
+
+    elements = Array.new(1 + rng.rand(2)) { expr(ctx, :int, depth - 1) }
+    [:array, elements]
+  end
+
+  def hash_expr(ctx, depth)
+    rng = ctx[:rng]
+    var = param_var(ctx, :hash)
+    return var if var && rng.rand(2).zero?
+
+    pairs = Array.new(1 + rng.rand(2)) { [expr(ctx, :string, depth - 1), expr(ctx, :int, depth - 1)] }
+    [:hash, pairs]
+  end
+
+  def string_predicate(ctx, depth)
+    rng = ctx[:rng]
     method = STRING_PREDICATES.sample(random: rng)
-    args = method == 'empty?' ? [] : [leaf(rng, :string)]
-    [:call, expr(rng, :string, depth - 1), method, args]
+    args = method == 'empty?' ? [] : [leaf(ctx, :string)]
+    [:call, expr(ctx, :string, depth - 1), method, args]
   end
 
-  def expr(rng, type, depth)
-    return leaf(rng, type) if depth <= 0
+  def type_test_expr(ctx)
+    rng = ctx[:rng]
+    candidates = ctx[:params].select { |param| %i[nilable_int union].include?(param[:type]) }
+    return nil_check_expr(ctx) if candidates.empty?
+
+    param = candidates.sample(random: rng)
+    klass = param[:type] == :nilable_int ? 'Integer' : %w[Integer String].sample(random: rng)
+    [:is_a, param[:name], klass]
+  end
+
+  def nil_check_expr(ctx)
+    param = ctx[:params].sample(random: ctx[:rng])
+    [:nil_check, param[:name]]
+  end
+
+  def string_expr(ctx, depth)
+    rng = ctx[:rng]
+    case rng.rand(6)
+    when 0 then leaf(ctx, :string)
+    when 1 then [:bin, '+', expr(ctx, :string, depth - 1), expr(ctx, :string, depth - 1)]
+    when 2 then [:call, expr(ctx, :string, depth - 1), STRING_METHODS.sample(random: rng), []]
+    when 3 then [:if, expr(ctx, :bool, depth - 1), expr(ctx, :string, depth - 1), expr(ctx, :string, depth - 1)]
+    when 4 then narrowed_string_expr(ctx)
+    else tuple_truthy_expr(ctx, :string, depth)
+    end
+  end
+
+  def helper_chain(rng)
+    names = HELPER_METHODS.map { |method| method[:name] }
+    rng.rand(2).zero? ? [names.sample(random: rng)] : names.sample(2, random: rng)
+  end
+
+  def narrowed_string_expr(ctx)
+    param = ctx[:params].find { |candidate| candidate[:type] == :union }
+    return [:lit, ''] unless param
+
+    name = param[:name]
+    [:if, [:is_a, name, 'String'], [:call, [:var, name], 'upcase', []], [:lit, '']]
+  end
+
+  def tuple_truthy_expr(ctx, type, depth)
+    param = ctx[:params].find { |candidate| candidate[:type] == :tuple }
+    return expr(ctx, type, depth - 1) unless param
+
+    [:if, [:var, param[:name]], expr(ctx, type, depth - 1), expr(ctx, type, depth - 1)]
+  end
+
+  def expr(ctx, type, depth)
+    return leaf(ctx, type) if depth <= 0
 
     case type
-    when :int then int_expr(rng, depth)
-    when :bool then bool_expr(rng, depth)
-    else string_expr(rng, depth)
+    when :int then int_expr(ctx, depth)
+    when :bool then bool_expr(ctx, depth)
+    else string_expr(ctx, depth)
     end
   end
 
-  def string_expr(rng, depth)
-    case rng.rand(5)
-    when 0 then leaf(rng, :string)
-    when 1 then [:bin, '+', expr(rng, :string, depth - 1), expr(rng, :string, depth - 1)]
-    when 2 then [:call, expr(rng, :string, depth - 1), STRING_METHODS.sample(random: rng), []]
-    else [:if, expr(rng, :bool, depth - 1), expr(rng, :string, depth - 1), expr(rng, :string, depth - 1)]
-    end
-  end
-
-  def leaf(rng, type)
+  def leaf(ctx, type)
+    rng = ctx[:rng]
     case type
     when :int
-      rng.rand(3).zero? ? [:var, 'a'] : [:lit, [-1, 0, 1, 2].sample(random: rng)]
+      var = param_var(ctx, :int)
+      return var if var && rng.rand(3).zero?
+
+      [:lit, INPUT_POOL[:int].sample(random: rng)]
     when :bool
       [:lit, rng.rand(2).zero?]
     else
-      rng.rand(3).zero? ? [:var, 's'] : [:lit, ['', 'a', 'xy'].sample(random: rng)]
+      var = param_var(ctx, :string)
+      return var if var && rng.rand(3).zero?
+
+      [:lit, INPUT_POOL[:string].sample(random: rng)]
     end
+  end
+
+  def param_var(ctx, type)
+    names = ctx[:params].select { |param| param[:type] == type }.map { |param| param[:name] }
+    names.empty? ? nil : [:var, names.sample(random: ctx[:rng])]
   end
 end
 
@@ -142,7 +274,51 @@ module Render
   module_function
 
   def program(program)
-    "class Generated\n  def f(a, s)\n    #{expr(program[:expr])}\n  end\nend\n"
+    helper = helper?(program[:expr]) ? helper_source : ''
+    names = program[:params].map { |param| param[:name] }.join(', ')
+    "#{helper}class Generated\n  def f(#{names})\n    #{expr(program[:expr])}\n  end\nend\n"
+  end
+
+  def declarations(program)
+    methods = [{
+      'owner' => 'Generated',
+      'method' => 'f',
+      'class_method' => false,
+      'params' => program[:params].map do |param|
+        { 'name' => param[:name], 'type' => param[:declared], 'kind' => 'required' }
+      end,
+      'return_type' => program[:declared]
+    }]
+    if helper?(program[:expr])
+      HELPER_METHODS.each do |method|
+        methods << {
+          'owner' => 'Helper',
+          'method' => method[:name],
+          'class_method' => false,
+          'params' => [{ 'name' => 'v', 'type' => method[:param_type], 'kind' => 'required' }],
+          'return_type' => method[:return_type]
+        }
+      end
+    end
+    JSON.generate({
+                    'schema_version' => 1,
+                    'source' => 'conformance-fuzz',
+                    'source_version' => 'tartan',
+                    'methods' => methods
+                  })
+  end
+
+  def helper?(node)
+    return false unless node.is_a?(Array)
+
+    node[0] == :helper || node.any? { |child| child.is_a?(Array) && helper?(child) }
+  end
+
+  def helper_source
+    methods = HELPER_METHODS.map do |method|
+      "  def #{method[:name]}(v)\n    #{method[:body]}\n  end\n"
+    end.join("\n")
+    "class Helper\n#{methods}end\n\n"
   end
 
   def expr(node)
@@ -159,6 +335,13 @@ module Render
     when :hash
       pairs = node[1].map { |key, value| "#{expr(key)} => #{expr(value)}" }.join(', ')
       "{#{pairs}}"
+    when :any then "#{expr(node[1])}.any? { |item| item #{node[2]} #{expr(node[3])} }"
+    when :rescue
+      "(begin\n#{expr(node[1])}\nrescue StandardError\n#{expr(node[2])}\nend)"
+    when :nil_check then "#{node[1]}.nil?"
+    when :is_a then "#{node[1]}.is_a?(#{node[2]})"
+    when :helper
+      node[1].reverse.reduce(expr(node[2])) { |inner, method| "Helper.new.#{method}(#{inner})" }
     else raise "unknown node #{node[0]}"
     end
   end
@@ -166,83 +349,99 @@ module Render
   def literal(value)
     value.is_a?(String) ? value.inspect : value.to_s
   end
-
-  def declarations(declared)
-    JSON.generate({
-                    'schema_version' => 1,
-                    'source' => 'conformance-fuzz',
-                    'source_version' => 'tartan',
-                    'methods' => [{
-                      'owner' => 'Generated',
-                      'method' => 'f',
-                      'class_method' => false,
-                      'params' => [
-                        { 'name' => 'a', 'type' => 'Integer', 'kind' => 'required' },
-                        { 'name' => 's', 'type' => 'String', 'kind' => 'required' }
-                      ],
-                      'return_type' => declared
-                    }]
-                  })
-  end
 end
 
 # Minimises an expression and its inputs while a predicate still holds.
 module Shrink
   module_function
 
-  def child_variants(node)
+  def child_variants(node, types)
     result = []
     case node[0]
     when :bin
-      candidates(node[2]).each { |child| result << [:bin, node[1], child, node[3]] }
-      candidates(node[3]).each { |child| result << [:bin, node[1], node[2], child] }
+      candidates(node[2], types).each { |child| result << [:bin, node[1], child, node[3]] }
+      candidates(node[3], types).each { |child| result << [:bin, node[1], node[2], child] }
     when :call
-      candidates(node[1]).each { |child| result << [:call, child, node[2], node[3]] }
+      candidates(node[1], types).each { |child| result << [:call, child, node[2], node[3]] }
+      node[3].each_with_index do |argument, index|
+        candidates(argument, types).each do |child|
+          copy = node[3].dup
+          copy[index] = child
+          result << [:call, node[1], node[2], copy]
+        end
+      end
+    when :any
+      candidates(node[1], types).each { |child| result << [:any, child, node[2], node[3]] }
+      candidates(node[3], types).each { |child| result << [:any, node[1], node[2], child] }
+    when :rescue
+      candidates(node[1], types).each { |child| result << [:rescue, child, node[2]] }
+      candidates(node[2], types).each { |child| result << [:rescue, node[1], child] }
+    when :helper
+      candidates(node[2], types).each { |child| result << [:helper, node[1], child] }
+      result << [:helper, [node[1].first], node[2]] if node[1].size > 1
     when :if
       result << [:if, [:lit, true], node[2], node[3]]
       result << [:if, [:lit, false], node[2], node[3]]
-      candidates(node[1]).each { |child| result << [:if, child, node[2], node[3]] }
-      candidates(node[2]).each { |child| result << [:if, node[1], child, node[3]] }
-      candidates(node[3]).each { |child| result << [:if, node[1], node[2], child] }
+      candidates(node[1], types).each { |child| result << [:if, child, node[2], node[3]] }
+      candidates(node[2], types).each { |child| result << [:if, node[1], child, node[3]] }
+      candidates(node[3], types).each { |child| result << [:if, node[1], node[2], child] }
     when :not
-      candidates(node[1]).each { |child| result << [:not, child] }
+      candidates(node[1], types).each { |child| result << [:not, child] }
     when :array
       node[1].each_with_index do |element, index|
-        candidates(element).each do |child|
+        candidates(element, types).each do |child|
           copy = node[1].dup
           copy[index] = child
           result << [:array, copy]
+        end
+      end
+    when :hash
+      node[1].each_with_index do |(key, value), index|
+        candidates(key, types).each do |child|
+          copy = node[1].dup
+          copy[index] = [child, value]
+          result << [:hash, copy]
+        end
+        candidates(value, types).each do |child|
+          copy = node[1].dup
+          copy[index] = [key, child]
+          result << [:hash, copy]
         end
       end
     end
     result
   end
 
-  def both(program, inputs, &)
-    program = program(program, inputs, &)
-    inputs = inputs(program, inputs, &)
-    [program, inputs]
+  def both(spec, rows, &)
+    types = types_of(spec)
+    spec = program(spec, types, rows, &)
+    rows = inputs(spec, rows, &)
+    [spec, rows]
   end
 
-  def program(program, inputs, &reproduces)
+  def types_of(spec)
+    spec[:params].to_h { |param| [param[:name], param[:type]] }
+  end
+
+  def program(spec, types, rows, &reproduces)
     loop do
-      smaller = candidates(program[:expr]).find do |expr|
-        reproduces.call(program.merge(expr: expr), inputs)
+      smaller = candidates(spec[:expr], types).find do |expr|
+        reproduces.call(spec.merge(expr: expr), rows)
       end
       break unless smaller
 
-      program = program.merge(expr: smaller)
+      spec = spec.merge(expr: smaller)
     end
-    program
+    spec
   end
 
   # Strictly smaller expressions of the same type, in a fixed order.
-  def candidates(node)
+  def candidates(node, types)
     return [] if node[0] == :lit
 
-    result = [literal_for(expr_type(node))]
-    result.concat(children(node))
-    result.concat(child_variants(node))
+    result = [literal_for(expr_type(node, types))]
+    result.concat(children(node, types))
+    result.concat(child_variants(node, types))
     result.compact.uniq
   end
 
@@ -258,72 +457,81 @@ module Shrink
     LITERALS[type]
   end
 
-  def children(node)
+  def children(node, types)
     case node[0]
-    when :bin then [node[2], node[3]].select { |child| expr_type(child) == expr_type(node) }
+    when :bin
+      [node[2], node[3]].select { |child| expr_type(child, types) == expr_type(node, types) }
     when :if then [node[2], node[3]]
+    when :rescue then [node[1], node[2]]
+    when :helper then [node[2]]
     else []
     end
   end
 
-  def expr_type(node)
+  def expr_type(node, types)
     case node[0]
     when :lit then if node[1].is_a?(String)
                      :string
                    else
                      (node[1].is_a?(Integer) ? :int : :bool)
                    end
-    when :var then node[1] == 'a' ? :int : :string
-    when :not then :bool
-    when :bin then bin_type(node[1])
+    when :var then types.fetch(node[1])
+    when :not, :any, :nil_check, :is_a then :bool
+    when :bin then bin_type(node, types)
     when :call then call_type(node[2])
-    when :if then expr_type(node[2])
+    when :if then expr_type(node[2], types)
     when :array then :array
     when :hash then :hash
+    when :rescue, :helper then expr_type(node[0] == :rescue ? node[1] : node[2], types)
     end
   end
 
-  def bin_type(operator)
-    return :bool if (COMPARISONS + BOOL_OPS).include?(operator)
-    return :string if operator == '+'
+  def bin_type(node, types)
+    return :bool if (COMPARISONS + BOOL_OPS).include?(node[1])
+    return :string if node[1] == '+' && [node[2], node[3]].any? { |child| expr_type(child, types) == :string }
 
     :int
   end
 
   def call_type(method)
-    return :int if %w[size abs succ pred].include?(method)
+    return :int if %w[size bytesize count abs succ pred].include?(method)
     return :string if STRING_METHODS.include?(method)
 
     :bool
   end
 
-  def inputs(program, inputs, &reproduces)
+  def inputs(spec, rows, &reproduces)
+    pools = pools_for(spec)
     loop do
       changed = false
-      inputs.each_index do |index|
-        smaller = smaller_inputs(inputs[index]).find do |row|
-          trial = inputs.dup
+      rows.each_index do |index|
+        smaller = smaller_inputs(rows[index], pools).find do |row|
+          trial = rows.dup
           trial[index] = row
-          reproduces.call(program, trial)
+          reproduces.call(spec, trial)
         end
         next unless smaller
 
-        inputs = inputs.dup
-        inputs[index] = smaller
+        rows = rows.dup
+        rows[index] = smaller
         changed = true
       end
-      if inputs.size > 1 && reproduces.call(program, inputs[0..-2])
-        inputs = inputs[0..-2]
+      if rows.size > 1 && reproduces.call(spec, rows[0..-2])
+        rows = rows[0..-2]
         changed = true
       end
       break unless changed
     end
-    inputs
+    rows
   end
 
-  def smaller_inputs(row)
+  def pools_for(spec)
+    spec[:params].to_h { |param| [param[:name], INPUT_POOL.fetch(param[:type])] }
+  end
+
+  def smaller_inputs(row, pools)
     result = []
-    INPUT_POOL.each do |name, pool|
+    pools.each do |name, pool|
       current = pool.index(row[name])
       next unless current
 
@@ -343,7 +551,7 @@ DRIVER = <<~RUBY
   inputs = JSON.parse(ARGV[1])
   results = inputs.map do |row|
     begin
-      value = Generated.new.f(row['a'], row['s'])
+      value = Generated.new.f(row['x'], row['y'])
       { 'class' => value.class.name }
     rescue StandardError => error
       { 'error' => error.class.name }
@@ -356,17 +564,69 @@ RUBY
 module Harness
   module_function
 
-  def tartan_verdict(tartan, source, declared, dir)
+  VERDICT_PRIORITY = %w[error cutoff conditional refuted proven].freeze
+
+  def tartan_verdict(tartan, source, declarations, dir)
     path = File.join(dir, 'program.rb')
-    declarations = File.join(dir, 'declarations.json')
+    declarations_path = File.join(dir, 'declarations.json')
     File.write(path, source)
-    File.write(declarations, Render.declarations(declared))
-    stdout, _stderr, _status = Open3.capture3(
-      tartan, 'verify', path, '--declarations', declarations, '--format', 'json', chdir: ROOT
+    File.write(declarations_path, declarations)
+    stdout, stderr, _status = Open3.capture3(
+      tartan, 'verify', path, '--declarations', declarations_path, '--format', 'json', chdir: ROOT
     )
-    JSON.parse(stdout)['verdict'].to_s
+    verdict_from(stdout, stderr)
   rescue StandardError
     'error'
+  end
+
+  def verdict_from(stdout, stderr)
+    reports = parse_reports(stdout)
+    cutoffs = cutoff_reasons(stderr)
+    verdicts = reports.map { |report| report['verdict'].to_s }
+    verdicts << 'cutoff' unless cutoffs.empty?
+    { 'verdict' => overall_verdict(verdicts), 'reasons' => unsupported_reasons(reports, cutoffs) }
+  end
+
+  def parse_reports(stdout)
+    parsed = stdout.lines.filter_map do |line|
+      JSON.parse(line)
+    rescue JSON::ParserError
+      nil
+    end
+    parsed.select { |report| report.is_a?(Hash) && report['verdict'] }
+  end
+
+  def cutoff_reasons(stderr)
+    stderr.lines.filter_map do |line|
+      match = /\Atartan verify: (cutoff\.[a-z_]+):/.match(line)
+      match && match[1]
+    end
+  end
+
+  def overall_verdict(verdicts)
+    return 'error' if verdicts.empty?
+
+    VERDICT_PRIORITY.find { |token| verdicts.include?(token) } || verdicts.first
+  end
+
+  def unsupported_reasons(reports, cutoffs)
+    reasons = cutoffs.dup
+    reports.each do |report|
+      verdict = report['verdict'].to_s
+      next if %w[proven refuted].include?(verdict)
+
+      diagnostics = report['diagnostics']
+      codes = if diagnostics.is_a?(Array)
+                diagnostics.filter_map do |diagnostic|
+                  diagnostic['code'] if diagnostic.is_a?(Hash)
+                end
+              else
+                []
+              end
+      reason_codes = codes.empty? ? [verdict] : codes
+      reasons.concat(reason_codes)
+    end
+    reasons.uniq.sort
   end
 
   def audit(seed:, count:, verifier:, ruby:, dir:)
@@ -375,20 +635,25 @@ module Harness
     agreement = 0
     unsupported = 0
     unconfirmed = 0
+    unsupported_reasons = Hash.new(0)
     divergences = []
     cache = {}
 
     count.times do
       program = Generator.program(rng)
-      rows = Generator.inputs(rng)
+      rows = Generator.inputs(rng, program[:params])
       source = Render.program(program)
-      verdict = cache[[source, program[:declared]]] ||= verifier.call(source, program[:declared])
-      verdicts[verdict] += 1
+      declarations = Render.declarations(program)
+      verdict = cache[[source, declarations]] ||= verifier.call(source, declarations)
+      token = verdict_of(verdict)
+      verdicts[token] += 1
       results = runtime(ruby, source, rows, dir)
-      outcome = classify(verdict, results, program[:declared])
+      outcome = classify(token, results, program[:declared])
       case outcome
       when :agreement then agreement += 1
-      when :unsupported then unsupported += 1
+      when :unsupported
+        unsupported += 1
+        reason_of(verdict).each { |reason| unsupported_reasons[reason] += 1 }
       when :unconfirmed_refutation then unconfirmed += 1
       when :divergence
         divergences << minimize(program, rows, verifier, ruby, dir)
@@ -404,6 +669,7 @@ module Harness
       'verdicts' => verdicts.sort.to_h,
       'agreement' => agreement,
       'unsupported' => unsupported,
+      'unsupported_reasons' => unsupported_reasons.sort.to_h,
       'unconfirmed_refutations' => unconfirmed,
       'divergences' => unique
     }
@@ -412,8 +678,8 @@ module Harness
   def minimize(program, rows, verifier, ruby, dir)
     reproduces = lambda do |candidate, candidate_inputs|
       source = Render.program(candidate)
-      verdict = verifier.call(source, candidate[:declared])
-      verdict == 'proven' &&
+      verdict = verifier.call(source, Render.declarations(candidate))
+      verdict_of(verdict) == 'proven' &&
         violated?(runtime(ruby, source, candidate_inputs, dir), candidate[:declared])
     end
     minimum, inputs = Shrink.both(program, rows, &reproduces)
@@ -423,8 +689,13 @@ module Harness
       'declared' => minimum[:declared],
       'observed' => observed(runtime(ruby, source, inputs, dir)),
       'source' => source,
-      'inputs' => inputs
+      'inputs' => inputs,
+      'declarations' => JSON.parse(Render.declarations(minimum))
     }
+  end
+
+  def verdict_of(value)
+    value.is_a?(Hash) ? value['verdict'].to_s : value.to_s
   end
 
   def runtime(ruby, source, inputs, dir)
@@ -451,6 +722,12 @@ module Harness
     end
   end
 
+  def reason_of(value)
+    reasons = value.is_a?(Hash) ? (value['reasons'] || value['reason'] || value['verdict']) : value
+    list = Array(reasons).compact.map(&:to_s).reject(&:empty?)
+    list.empty? ? ['unclassified'] : list
+  end
+
   def violated?(results, declared)
     accepted = ACCEPTED_CLASSES.fetch(declared)
     results.any? { |result| result['class'] && !accepted.include?(result['class']) }
@@ -470,7 +747,7 @@ module Harness
       'declared' => divergence['declared'],
       'observed' => divergence['observed'],
       'inputs' => divergence['inputs'],
-      'declarations' => JSON.parse(Render.declarations(divergence['declared']))
+      'declarations' => divergence['declarations']
     }
     File.write(File.join(dir, "#{name}.json"), "#{JSON.pretty_generate(metadata)}\n")
     name
@@ -488,6 +765,8 @@ module Harness
              "agreement=#{report['agreement']} unsupported=#{report['unsupported']} " \
              "unconfirmed_refutations=#{report['unconfirmed_refutations']} " \
              "divergences=#{report['divergences'].size}"]
+    reasons = report['unsupported_reasons']
+    lines << "unsupported reasons: #{reasons.map { |code, total| "#{code}=#{total}" }.join(', ')}" unless reasons.empty?
     report['divergences'].each do |divergence|
       lines << "#{divergence['kind']}: declared #{divergence['declared']} " \
                "observed #{divergence['observed'].join(',')} inputs #{JSON.generate(divergence['inputs'])}"
@@ -507,27 +786,141 @@ def self_test
   different = Array.new(5) { Generator.program(Random.new(8)) }
   raise 'different seeds must generate different programs' if first == different
 
+  programs = Array.new(200) { |seed| Generator.program(Random.new(seed)) }
+  kinds = []
+  helper_methods = []
+  walk = lambda do |node|
+    next unless node.is_a?(Array) && node[0].is_a?(Symbol)
+
+    kinds << node[0]
+    helper_methods << node[1] if node[0] == :helper
+    node.each { |child| walk.call(child) }
+  end
+  programs.each { |program| walk.call(program[:expr]) }
+  missing = %i[any rescue helper array hash nil_check is_a].reject { |kind| kinds.include?(kind) }
+  raise "generator never produced #{missing.join(', ')}" unless missing.empty?
+
+  expected_helper_methods = HELPER_METHODS.map { |method| method[:name] }.sort
+  used_helper_methods = helper_methods.flatten.uniq.sort
+  unused_helper_methods = expected_helper_methods - used_helper_methods
+  unless unused_helper_methods.empty?
+    raise "generator never exercised helper methods #{unused_helper_methods.join(', ')}"
+  end
+  raise 'no helper expression chains multiple helper methods' unless helper_methods.any? { |methods| methods.size > 1 }
+
+  param_types = programs.flat_map { |program| program[:params].map { |param| param[:type] } }.uniq
+  missing_types = PARAM_TYPES.map { |entry| entry[:type] } - param_types
+  raise "generator never used parameter types #{missing_types.join(', ')}" unless missing_types.empty?
+
+  declared_params = programs.flat_map do |program|
+    JSON.parse(Render.declarations(program))['methods'].first['params'].map { |param| param['type'] }
+  end.uniq
+  missing_declared = PARAM_TYPES.map { |entry| entry[:declared] } - declared_params
+  raise "declarations never named #{missing_declared.join(', ')}" unless missing_declared.empty?
+
+  unless programs.all? { |program| program[:params].map { |param| param[:name] } == %w[x y] }
+    raise 'generated parameters must be named x and y'
+  end
+
+  helper_program = programs.find { |program| Render.helper?(program[:expr]) }
+  helper_source = Render.program(helper_program)
+  expected_helper_methods.each do |name|
+    raise "helper class must define #{name}" unless helper_source.include?("def #{name}(v)")
+  end
+  helper_declared = JSON.parse(Render.declarations(helper_program))['methods']
+                        .select { |method| method['owner'] == 'Helper' }
+                        .map { |method| method['method'] }.sort
+  raise 'declarations must cover every helper method' unless helper_declared == expected_helper_methods
+
+  observed_values = Hash.new { |hash, key| hash[key] = [] }
+  programs.each_with_index do |program, index|
+    rows = Generator.inputs(Random.new(1000 + index), program[:params])
+    raise 'inputs must be deterministic' unless rows == Generator.inputs(Random.new(1000 + index), program[:params])
+
+    program[:params].each { |param| observed_values[param[:type]].concat(rows.map { |row| row[param[:name]] }) }
+  end
+  INPUT_POOL.each_key do |type|
+    raise "input pool for #{type} was never sampled" if observed_values[type].empty?
+  end
+  if observed_values[:nilable_int].none?(&:nil?) || observed_values[:array].uniq.size < 2
+    raise 'input pool did not expand'
+  end
+
+  types = { 'x' => :int, 'y' => :union }
+  node = [:rescue, [:bin, '+', [:lit, 1], [:var, 'x']], [:lit, 0]]
+  raise 'shrinker must simplify a rescue expression' if Shrink.candidates(node, types).empty?
+
+  block = [:any, [:array, [[:var, 'x']]], '<', [:lit, 1]]
+  raise 'shrinker must simplify a block call' if Shrink.candidates(block, types).empty?
+
+  hash = [:hash, [[[:lit, 'a'], [:bin, '+', [:var, 'x'], [:lit, 1]]]]]
+  hash_candidates = Shrink.candidates(hash, types)
+  raise 'shrinker must simplify inside hash pairs' unless hash_candidates.include?([:hash, [[[:lit, 'a'], [:lit, 0]]]])
+
+  raise 'shrinker must simplify a nil check' unless Shrink.candidates([:nil_check, 'x'], types).include?([:lit, false])
+  raise 'shrinker must simplify an is_a test' unless Shrink.candidates([:is_a, 'y', 'Integer'],
+                                                                       types).include?([:lit, false])
+
+  helper_node = [:helper, %w[identity double], [:var, 'x']]
+  unless Shrink.candidates(helper_node, types).include?([:helper, ['identity'], [:var, 'x']])
+    raise 'shrinker must drop helper chain methods'
+  end
+
+  pools = { 'x' => INPUT_POOL[:array], 'y' => INPUT_POOL[:nilable_int] }
+  smaller = Shrink.smaller_inputs({ 'x' => [1, 2], 'y' => 0 }, pools)
+  unless smaller.any? { |row| row['x'] == [] } && smaller.any? { |row| row['y'].nil? }
+    raise 'shrinker must offer simpler collection and nilable inputs'
+  end
+
+  proven = JSON.generate({ 'verdict' => 'proven', 'diagnostics' => [] })
+  refuted = JSON.generate({ 'verdict' => 'refuted', 'diagnostics' => [{ 'code' => 'tartan.refuted_obligation' }] })
+  cutoff = JSON.generate({
+                           'verdict' => 'cutoff',
+                           'diagnostics' => [{ 'code' => 'tartan.search_limit_exceeded' },
+                                             { 'code' => 'tartan.toolchain_error' }]
+                         })
+  collected = Harness.verdict_from("#{proven}\n#{cutoff}\n",
+                                   "tartan verify: cutoff.unsupported_syntax: Generated#f: nope\n")
+  expected_reasons = %w[cutoff.unsupported_syntax tartan.search_limit_exceeded tartan.toolchain_error]
+  unless collected['verdict'] == 'cutoff' && collected['reasons'] == expected_reasons
+    raise "all unsupported diagnostics must be collected: #{collected.inspect}"
+  end
+  raise 'refutation must outrank a proof' unless Harness.verdict_from("#{proven}\n#{refuted}\n",
+                                                                      '')['verdict'] == 'refuted'
+  raise 'an empty run must be an error' unless Harness.verdict_from('', '')['verdict'] == 'error'
+
   Dir.mktmpdir('tartan-conformance-fuzz') do |dir|
-    verifier = ->(_source, _declared) { 'proven' }
+    verifier = ->(_source, _declarations) { 'proven' }
     report = Harness.audit(seed: 7, count: 8, verifier: verifier, ruby: DEFAULT_RUBY, dir: dir)
     raise 'expected at least one divergence' if report['divergences'].empty?
 
     divergence = report['divergences'].first
-    raise 'a shrunk divergence must still be a string method body' unless divergence['source'].include?('def f(a, s)')
+    raise 'a shrunk divergence must still be a string method body' unless divergence['source'].include?('def f(x, y)')
 
     again = Harness.audit(seed: 7, count: 8, verifier: verifier, ruby: DEFAULT_RUBY, dir: dir)
     raise 'audit is not deterministic' unless report == again
 
-    cutoff = Harness.audit(seed: 7, count: 2, verifier: lambda { |_source, _declared|
+    cutoff_verdict = Harness.audit(seed: 7, count: 2, verifier: lambda { |_source, _declarations|
       'cutoff'
     }, ruby: DEFAULT_RUBY, dir: dir)
-    unless cutoff['agreement'].zero? && cutoff['unsupported'].positive?
+    unless cutoff_verdict['agreement'].zero? && cutoff_verdict['unsupported'].positive?
       raise 'cutoff must count as unsupported, not agreement'
     end
+
+    reasons = Harness.audit(seed: 7, count: 2, verifier: lambda { |_source, _declarations|
+      { 'verdict' => 'cutoff', 'reasons' => %w[tartan.unsupported_subtyping tartan.toolchain_error] }
+    }, ruby: DEFAULT_RUBY, dir: dir)
+    expected = { 'tartan.toolchain_error' => 2, 'tartan.unsupported_subtyping' => 2 }
+    raise 'every unsupported reason must be counted' unless reasons['unsupported_reasons'] == expected
 
     name = Harness.write_fixture(File.join(dir, 'fixtures'), divergence)
     raise 'fixture must be named by behaviour' unless name.start_with?('proven_violates_runtime_declared_')
     raise 'fixture source missing' unless File.file?(File.join(dir, 'fixtures', "#{name}.rb"))
+
+    metadata = JSON.parse(File.read(File.join(dir, 'fixtures', "#{name}.json")))
+    unless metadata['declarations']['methods'].any? { |method| method['method'] == 'f' }
+      raise 'fixture metadata must carry the declarations'
+    end
   end
   puts 'conformance-fuzz self-test: ok'
   0
@@ -583,8 +976,8 @@ if $PROGRAM_NAME == __FILE__
 
     Dir.mktmpdir('tartan-conformance-fuzz') do |dir|
       cache = {}
-      verifier = lambda do |source, declared|
-        cache[[source, declared]] ||= Harness.tartan_verdict(options[:tartan], source, declared, dir)
+      verifier = lambda do |source, declarations|
+        cache[[source, declarations]] ||= Harness.tartan_verdict(options[:tartan], source, declarations, dir)
       end
       report = Harness.audit(
         seed: options[:seed], count: options[:count], verifier: verifier, ruby: options[:ruby], dir: dir

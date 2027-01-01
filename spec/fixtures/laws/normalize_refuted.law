@@ -1,0 +1,4 @@
+# normalize is not the identity on raw terms; the counterexample only appears
+# after normalize is evaluated.
+law normalize_not_identity (t : Ty)
+  ensures normalize(t) = t

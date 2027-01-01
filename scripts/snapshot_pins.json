@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "snapshots": [
+    {
+      "name": "docscribe",
+      "path": "~/projects/docscribe",
+      "commit": "d78421e",
+      "version": "1.7.1",
+      "ruby": "3.4.5",
+      "steep": "2.0.0",
+      "docs": ["STEEP.md", "TRUST.md"]
+    },
+    {
+      "name": "arfi",
+      "path": "~/projects/arfi",
+      "commit": "bbac173",
+      "version": "1.1.0",
+      "docs": ["STEEP.md"]
+    }
+  ]
+}
