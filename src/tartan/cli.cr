@@ -2664,14 +2664,16 @@ module Tartan
     private def self.c_verify_text(results : Array(Diagnostics::CrubyVerifier::Result), output : IO) : Nil
       results.each do |result|
         label = result.shape == "bounds" ? "element bound" : "clamp bound"
-        line = "#{result.span}: #{result.function}: #{label} #{result.verdict.to_token}"
-        line += " (cached)" if result.cached?
-        if witness = result.witness
-          line += " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
-        elsif bounds = result.bounds_witness
-          line += " (index=#{bounds[:index]}, len=#{bounds[:length]})"
-        elsif reason = result.reason
-          line += " (#{reason})"
+        line = String.build do |io|
+          io << "#{result.span}: #{result.function}: #{label} #{result.verdict.to_token}"
+          io << " (cached)" if result.cached?
+          if witness = result.witness
+            io << " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
+          elsif bounds = result.bounds_witness
+            io << " (index=#{bounds[:index]}, len=#{bounds[:length]})"
+          elsif reason = result.reason
+            io << " (#{reason})"
+          end
         end
         output.puts line
       end
@@ -2695,28 +2697,27 @@ module Tartan
         json.field "function", result.function
         json.field "shape", result.shape
         json.field "verdict", result.verdict.to_token
-        json.field "cached", true if result.is_a?(Diagnostics::CrubyVerifier::Result) && result.cached?
-        if witness = result.witness
-          write_c_verify_witness(json, witness)
-        end
-        if bounds = result.bounds_witness
-          json.field "witness" do
-            json.object do
-              json.field "index", bounds[:index]
-              json.field "len", bounds[:length]
-            end
-          end
-        end
+        json.field "cached", true if result.cached?
+        write_c_verify_witness(json, result)
         json.field "reason", result.reason if result.reason
       end
     end
 
-    private def self.write_c_verify_witness(json : JSON::Builder, witness : Backends::Lean4::CrubyEmitter::Witness) : Nil
-      json.field "witness" do
-        json.object do
-          json.field "orig", witness.orig
-          json.field "pos", witness.pos
-          json.field "len", witness.len
+    private def self.write_c_verify_witness(json : JSON::Builder, result : Diagnostics::CrubyVerifier::Result) : Nil
+      if witness = result.witness
+        json.field "witness" do
+          json.object do
+            json.field "orig", witness.orig
+            json.field "pos", witness.pos
+            json.field "len", witness.len
+          end
+        end
+      elsif bounds = result.bounds_witness
+        json.field "witness" do
+          json.object do
+            json.field "index", bounds[:index]
+            json.field "len", bounds[:length]
+          end
         end
       end
     end
