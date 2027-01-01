@@ -84,6 +84,22 @@ module Tartan
         CLANG_ENV = "TARTAN_CLANG"
         CLANG     = "clang"
 
+        # Pointer width reported by the selected Clang target, in bits.
+        def pointer_bits : Int32?
+          clang = ENV[CLANG_ENV]? || Process.find_executable(CLANG)
+          return unless clang
+          output = IO::Memory.new
+          error = IO::Memory.new
+          status = Process.run(clang, ["-dM", "-E", "-x", "c", "/dev/null"], output: output, error: error)
+          return unless status.success?
+          output.to_s.each_line do |line|
+            if match = line.match(/\A#define __SIZEOF_POINTER__ (\d+)/)
+              return match[1].to_i32
+            end
+          end
+          nil
+        end
+
         def parse(path : String, includes : Array(String) = [] of String) : LowFile
           clang = ENV[CLANG_ENV]? || Process.find_executable(CLANG)
           raise ParseError.new("clang not found on PATH (set #{CLANG_ENV})") unless clang

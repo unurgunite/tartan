@@ -41,8 +41,9 @@ safe at 32-bit width, while `Length.clampLegacy32_unsafe` shows the pre-fix addi
 
 - The model's range assumptions are now stated and proved where operations produce values; a value read out of the
   model is assumed well formed rather than guaranteed by the type.
-- `tartan c-verify` emits obligations over `Int64` by default and over `Int32` when `--platform ilp32` is passed,
-  choosing the width with `Backends::Lean4::CrubyEmitter::Width` and the matching sample pool. `TRUST.md` and
+- `tartan c-verify` infers the target width from the selected Clang (`Int64` on 64-bit targets, `Int32` on 32-bit
+targets) and accepts `--platform lp64`/`llp64`/`ilp32` to override it, choosing the width with
+`Backends::Lean4::CrubyEmitter::Width` and the matching sample pool. `TRUST.md` and
   `CONTRACTS.md` record which width each form proves.
 - A future change can replace the `Int` field with a bounded `Fixnum` subtype without changing the theorems'
   statements, because the invariant is already an explicit predicate.

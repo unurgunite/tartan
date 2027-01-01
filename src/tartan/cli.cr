@@ -394,7 +394,7 @@ module Tartan
 
       Options:
         --include DIR      Add an include directory for Clang (repeatable)
-        --platform WIDTH   rb_len_t width: lp64/llp64 (Int64) or ilp32 (Int32)
+        --platform WIDTH   rb_len_t width: lp64/llp64 (Int64) or ilp32 (Int32); inferred from Clang otherwise
         --format FORMAT    text or json (default: text)
         -h, --help       Show this help
 
@@ -2542,10 +2542,14 @@ module Tartan
       getter paths = [] of String
       getter includes = [] of String
       property format = "text"
-      property platform = "lp64"
+      property platform : String? = nil
 
       def width : Backends::Lean4::CrubyEmitter::Width
-        Backends::Lean4::CrubyEmitter::Width.parse(@platform) || Backends::Lean4::CrubyEmitter::Width::W64
+        if platform = @platform
+          return Backends::Lean4::CrubyEmitter::Width.parse(platform) || Backends::Lean4::CrubyEmitter::Width::W64
+        end
+        bits = Frontends::CrubyC::Parser.pointer_bits
+        bits && bits <= 32 ? Backends::Lean4::CrubyEmitter::Width::W32 : Backends::Lean4::CrubyEmitter::Width::W64
       end
     end
 

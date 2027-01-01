@@ -36,12 +36,21 @@ private def witness_lake : String
   "#!/bin/sh\nfor argument in \"$@\"; do file=\"$argument\"; done\ncase \"$(cat \"$file\")\" in *_witness*) exit 0 ;; esac\nexit 1\n"
 end
 
-private def run_c_verify(names : Array(String), format : String = "text") : {Int32, String, String}
+private def run_c_verify_inferred(names : Array(String), format : String = "text") : {Int32, String, String}
   output = IO::Memory.new
   error = IO::Memory.new
   dir = File.dirname(cruby_clamp_fixture(names.first))
   paths = names.map { |name| cruby_clamp_fixture(name) }
   code = Tartan::CLI.run(["c-verify", "--include", dir, "--format", format] + paths, output, error)
+  {code, output.to_s, error.to_s}
+end
+
+private def run_c_verify(names : Array(String), format : String = "text") : {Int32, String, String}
+  output = IO::Memory.new
+  error = IO::Memory.new
+  dir = File.dirname(cruby_clamp_fixture(names.first))
+  paths = names.map { |name| cruby_clamp_fixture(name) }
+  code = Tartan::CLI.run(["c-verify", "--include", dir, "--platform", "lp64", "--format", format] + paths, output, error)
   {code, output.to_s, error.to_s}
 end
 
@@ -149,6 +158,45 @@ describe Tartan::CLI do
 
     code.should eq(2)
     error.to_s.should contain("unknown format")
+  end
+
+  it "infers the platform width from the selected Clang target" do
+    clang = Process.find_executable("clang")
+    fail "clang is not on PATH" unless clang
+    dir = File.join(Dir.tempdir, "tartan-c-verify-clang-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir(dir)
+    wrapper = File.join(dir, "clang")
+    File.write(wrapper, <<-SH)
+      #!/bin/sh
+      for argument in "$@"; do
+        if [ "$argument" = "-dM" ]; then
+          echo "#define __SIZEOF_POINTER__ 4"
+          exit 0
+        fi
+      done
+      exec "#{clang}" "$@"
+      SH
+    File.chmod(wrapper, 0o755)
+    original = ENV["TARTAN_CLANG"]?
+    ENV["TARTAN_CLANG"] = wrapper
+    with_c_verify_lake("#!/bin/sh\nfor argument in \"$@\"; do file=\"$argument\"; done\ngrep -q \"(orig_len pos len : Int32)\" \"$file\"\n") do
+      code, output, _error = run_c_verify_inferred(["slice_clamp.c"])
+
+      code.should eq(0)
+      output.should contain("clamp bound proven")
+    end
+  ensure
+    if original
+      ENV["TARTAN_CLANG"] = original
+    else
+      ENV.delete("TARTAN_CLANG")
+    end
+    if wrapper
+      File.delete(wrapper) if File.exists?(wrapper)
+    end
+    if dir
+      Dir.delete(dir) if Dir.exists?(dir)
+    end
   end
 
   it "rejects an unknown platform" do
