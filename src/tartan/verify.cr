@@ -5,6 +5,9 @@ require "./contracts"
 require "./certificate"
 require "./diagnostics"
 require "./backends/lean4/emitter"
+require "./backends/lean4/batch_emitter"
+require "./cache"
+require "./limits"
 require "./frontends"
 
 module Tartan
@@ -157,8 +160,10 @@ module Tartan
       observed : Set(String)? = nil,
     ) : Outcome
       usage = result.declaration_usage
+      batched = batch_reports(result.methods, lake, workspace)
       entries = result.methods.map do |method|
-        report = method_report(method, lake, workspace).with_assumptions(Diagnostics::Verifier.assumptions_for(method))
+        report = (batched[method.symbol]? || method_report(method, lake, workspace))
+          .with_assumptions(Diagnostics::Verifier.assumptions_for(method))
         report = report.with_declarations(usage) if usage
         report = report.with_observed(observed.includes?(method.symbol)) if observed
         Entry.new(method.symbol, report, method)
@@ -168,6 +173,98 @@ module Tartan
         file, entries, result.cutoffs + result.file_cutoffs, result.unused_declarations, result.warnings,
         result.missing_declarations, result.declined_declarations, usage,
       )
+    end
+
+    # Proves every eligible method of a file in one `lake env lean` run.  The
+    # per-method reports this returns are the same proven/conditional reports
+    # the single-method path produces; any method that is hollow, oversized,
+    # not expressible by the emitter, uncached or rejected by the batch stays
+    # out and is verified one by one.
+    private def batch_reports(
+      methods : Array(IR::Method),
+      lake : String?,
+      workspace : String,
+    ) : Hash(String, Diagnostics::Report)
+      reports = {} of String => Diagnostics::Report
+      return reports unless lake && Diagnostics::Verifier.project?(workspace)
+
+      candidates = methods.reject { |method| batch_skipped?(method) }
+      remaining = [] of IR::Method
+      cached_reports(candidates, lake, workspace, reports, remaining)
+      emittable = remaining.select { |method| emittable?(method) }
+      return reports unless run_batch_module(lake, workspace, emittable)
+      emittable.each { |method| reports[method.symbol] = store_batch_report(method, lake, workspace) }
+      reports
+    end
+
+    private def cached_reports(
+      candidates : Array(IR::Method),
+      lake : String,
+      workspace : String,
+      reports : Hash(String, Diagnostics::Report),
+      remaining : Array(IR::Method),
+    ) : Nil
+      candidates.each do |method|
+        cached = cache_hit(method, lake, workspace)
+        if cached
+          reports[method.symbol] = cached
+        else
+          remaining << method
+        end
+      end
+    end
+
+    private def store_batch_report(method : IR::Method, lake : String, workspace : String) : Diagnostics::Report
+      report = Diagnostics::Report.new([] of Diagnostics::Diagnostic, method.hypotheses)
+      Cache.store(Cache.key(method, workspace, lake), report, workspace) if Cache.enabled?
+      report
+    end
+
+    private def batch_skipped?(method : IR::Method) : Bool
+      Diagnostics::Verifier.vacuous?(method) ||
+        Diagnostics::Verifier.tautological?(method) ||
+        oversized?(method)
+    end
+
+    private def run_batch_module(lake : String, workspace : String, methods : Array(IR::Method)) : Bool
+      return false if methods.empty?
+
+      batch = Backends::Lean4::BatchEmitter.new(methods)
+      if limit = Limits.max_proof_bytes
+        return false if batch.source.bytesize.to_i64 > limit
+      end
+      run_batch(lake, workspace, batch.source)
+    rescue Backends::Lean4::Emitter::UnsupportedSubtyping
+      false
+    end
+
+    private def cache_hit(method : IR::Method, lake : String, workspace : String) : Diagnostics::Report?
+      return unless Cache.enabled?
+      Cache.fetch(Cache.key(method, workspace, lake))
+    end
+
+    private def oversized?(method : IR::Method) : Bool
+      limit = Limits.max_ir_nodes
+      !limit.nil? && IR::Size.method_nodes(method) > limit
+    end
+
+    private def emittable?(method : IR::Method) : Bool
+      Backends::Lean4::Emitter.new.emit(method)
+      true
+    rescue Backends::Lean4::Emitter::UnsupportedSubtyping
+      false
+    end
+
+    private def run_batch(lake : String, workspace : String, source : String) : Bool
+      ok = false
+      File.tempfile("tartan-report-batch", ".lean") do |file|
+        file.print source
+        file.flush
+        ok = Diagnostics::LeanRunner.run(lake, file.path, workspace).success?
+      end
+      ok
+    rescue IO::Error
+      false
     end
 
     # A declaration for a method the file's own class does not define is a

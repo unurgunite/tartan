@@ -474,11 +474,13 @@ tartan report lib --declarations declarations.json --runtime runtime-report.json
 
 Verifies every method under the given files or directories and writes one audit document instead of one output stream
 per command: the summary counts, proven obligations, refuted obligations with their witness, cutoffs with a reason and
-span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Paths are written relative to
-the working directory and the document carries no timestamp, so two runs over one tree are byte identical; the SARIF
-form uploads to GitHub code scanning. A file the frontend cannot read becomes one file-level cutoff rather than
-stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an execution
-error or a cutoff.
+span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Eligible methods of a file
+are checked in one batched `lake env lean` run before the per-method path is used, and the reports keep the same
+verdicts, witnesses and spans. Paths are written relative to the working directory and the document carries no
+timestamp, so two runs over one tree are byte identical; `ruby scripts/check_sarif.rb --report <path>` validates the
+SARIF 2.1.0 form in CI without uploading anything. A file the frontend cannot read becomes one file-level cutoff rather
+than stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an
+execution error or a cutoff.
 
 ### signature-audit
 
@@ -1130,6 +1132,7 @@ ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_cruby_clamps.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_conformance_fuzz.rb --self-test
+ruby scripts/check_sarif.rb --self-test
 ruby scripts/check_runtime_sweep.rb --check
 ruby scripts/check_snapshot_pins.rb --self-test
 ruby scripts/check_c_sanitizers.rb --self-test

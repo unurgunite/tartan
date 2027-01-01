@@ -161,6 +161,16 @@
         88
       ]
     },
+    "check_sarif.rb": {
+      "lines": [
+        122,
+        163
+      ],
+      "branches": [
+        39,
+        76
+      ]
+    },
     "check_script_coverage.rb": {
       "lines": [
         159,
