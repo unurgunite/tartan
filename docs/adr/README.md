@@ -21,8 +21,9 @@ the newer decision, and the conflict has to be resolved openly.
 | [0011](0011-yjit-abstract-types-and-guards.md)       | YJIT abstract types, guards and block-version preservation slice           | Accepted | M7        |
 | [0012](0012-ir-evalm-soundness.md)                   | Typed IR bridge to EvalM                                                    | Accepted | M5        |
 | [0013](0013-declaration-type-language.md)            | Declaration type language as a Lean model                                   | Accepted | M3        |
+| [0014](0014-fixnum-range-and-rb-len-t.md)            | Fixnum range and `rb_len_t` platform width                                  | Accepted | M6        |
 
-## Why these thirteen
+## Why these fourteen
 
 TARTAN is a verifier that issues checkable certificates, not a faster type checker. That claim only holds if a handful
 of things are true, and each of these ADRs pins one of them down:
@@ -50,3 +51,5 @@ of things are true, and each of these ADRs pins one of them down:
 - the type language a declaration is written in gets a meaning the kernel's own subtyping order agrees with,
   so a declared goal is traceable to `Subtype` rather than to whatever the loader parsed, and a conversion that
   would change the accepted set has a proved counterexample against it (0013).
+- the CRuby value model states its numeric range and `rb_len_t` width as explicit invariants and platform families
+  instead of letting an unbounded `Int` or a 64-bit `Int64` stand in for them (0014).
