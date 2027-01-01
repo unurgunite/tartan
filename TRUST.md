@@ -47,8 +47,9 @@ agreement with it is tested by examples rather than proved.
   by a handler whose filter names the raised class or an ancestor of it, and does not record the assumption; a known
   mismatched class, a class that cannot be read, or a raise in a handler body still does. The common built-in
   exception hierarchy is modelled (`ArgumentError` and `RuntimeError` descend from `StandardError`, and a bare Ruby
-  `rescue` catches `StandardError` rather than `Exception`); unknown or user-defined superclasses are not resolved.
-  Later clauses of one rescue chain do not catch raises from earlier handlers.
+  `rescue` catches `StandardError` rather than `Exception`), and a class declared in the same file is matched through
+  its declared superclass; superclasses declared in other files are not resolved. Later clauses of one rescue chain do
+  not catch raises from earlier handlers.
 - Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof.
 - Parameter types at the public boundary are assumed. In-file calls and literal or constructor shapes are inferred, but
   an external caller is not checked.
