@@ -16,6 +16,44 @@ module Tartan
       # Path facts on every access and check come from a control flow dataflow
       # (see `Cfg`): a guard survives a join only when every incoming path
       # carries it.
+      # Splits a compile_commands `command` string into argv, honouring
+      # single/double quotes and backslash escapes so paths with spaces work.
+      class CommandWords
+        getter words = [] of String
+        @word = String::Builder.new
+        @quote : Char? = nil
+        @escaped = false
+
+        def initialize(command : String)
+          command.each_char { |char| consume(char) }
+          flush
+        end
+
+        private def consume(char : Char) : Nil
+          if @escaped
+            @word << char
+            @escaped = false
+          elsif @quote.nil? && char == '\\'
+            @escaped = true
+          elsif @quote.nil? && (char == '"' || char == '\'')
+            @quote = char
+          elsif char == @quote
+            @quote = nil
+          elsif @quote.nil? && char.whitespace?
+            flush
+          else
+            @word << char
+          end
+        end
+
+        private def flush : Nil
+          return if @word.empty?
+
+          @words << @word.to_s
+          @word = String::Builder.new
+        end
+      end
+
       module Parser
         extend self
 
@@ -59,9 +97,93 @@ module Tartan
 
         private def arguments(path : String, includes : Array(String)) : Array(String)
           args = ["-Xclang", "-ast-dump=json", "-fsyntax-only"]
-          includes.each { |dir| args << "-I#{dir}" }
+          effective_includes(path, includes).each { |dir| args << "-I#{dir}" }
           args << path
           args
+        end
+
+        # Include directories for a translation unit: the explicit ones win,
+        # then any entry for this file in a compile_commands.json beside it or
+        # above it, then the Ruby headers of the Ruby running the tool.
+        def effective_includes(path : String, includes : Array(String)) : Array(String)
+          dirs = includes.dup
+          compile_database_includes(path).each { |dir| dirs << dir unless dirs.includes?(dir) }
+          if dirs.empty?
+            ruby_header_includes.each { |dir| dirs << dir unless dirs.includes?(dir) }
+          end
+          dirs
+        end
+
+        # Reads -I paths for `path` from a compile_commands.json in its
+        # directory or one of its parents.  Missing or malformed databases are
+        # ignored: the explicit --include and Ruby headers remain.
+        def compile_database_includes(path : String) : Array(String)
+          database = find_compile_database(File.dirname(path))
+          return [] of String unless database
+          read_compile_database(database, path)
+        rescue JSON::ParseException | IO::Error
+          [] of String
+        end
+
+        def read_compile_database(database : String, path : String) : Array(String)
+          absolute = File.expand_path(path)
+          entries = JSON.parse(File.read(database)).as_a?
+          return [] of String unless entries
+          entry = entries.find { |item| compile_entry_file?(item, absolute) }
+          return [] of String unless entry
+          if arguments = entry["arguments"]?.try(&.as_a?)
+            return includes_from(arguments.map(&.as_s))
+          end
+          command = entry["command"]?.try(&.as_s?)
+          return [] of String unless command
+          includes_from(CommandWords.new(command).words)
+        end
+
+        private def find_compile_database(dir : String) : String?
+          current = dir
+          loop do
+            candidate = File.join(current, "compile_commands.json")
+            return candidate if File.exists?(candidate)
+            parent = File.dirname(current)
+            break if parent == current
+            current = parent
+          end
+          nil
+        end
+
+        private def compile_entry_file?(entry : JSON::Any, absolute : String) : Bool
+          file = entry["file"]?.try(&.as_s?) || return false
+          directory = entry["directory"]?.try(&.as_s?) || ""
+          return true if file.ends_with?(File.basename(absolute)) && directory.empty?
+          candidate = File.expand_path(file, directory)
+          candidate == absolute || File.expand_path(file) == absolute
+        end
+
+        private def includes_from(flags : Array(String)) : Array(String)
+          dirs = [] of String
+          flags.each_with_index do |flag, index|
+            if flag.starts_with?("-I")
+              value = flag[2..]
+              dirs << value unless value.empty?
+            elsif flag == "-isystem" && (value = flags[index + 1]?)
+              dirs << value
+            end
+          end
+          dirs
+        end
+
+        # The installed Ruby's header directories, asked of the Ruby on PATH.
+        # A missing Ruby or an unusual installation simply yields no extra
+        # include path.
+        def ruby_header_includes : Array(String)
+          ruby = Process.find_executable("ruby")
+          return [] of String unless ruby
+          output = IO::Memory.new
+          status = Process.run(ruby, ["-rrbconfig", "-e", %q(print RbConfig::CONFIG["rubyhdrdir"], "\n", RbConfig::CONFIG["rubyarchhdrdir"])], output: output, error: Process::Redirect::Close)
+          return [] of String unless status.success?
+          output.to_s.lines.map(&.strip).reject(&.empty?).select { |dir| Dir.exists?(dir) }
+        rescue File::Error
+          [] of String
         end
 
         private def parse_json(source : String, path : String) : JSON::Any
