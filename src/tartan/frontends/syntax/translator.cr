@@ -1247,14 +1247,53 @@ module Tartan
         private def tuple_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)?
           return if count == 1 || name == "each_with_index" || name == "with_index"
           return unless type.is_a?(IR::Type::Nominal) && type.name != "Hash"
-          element = collection_element(type)
-          if element.is_a?(IR::Type::Tuple) && element.elems.size == count
-            return element.elems
+          destructured_element_types(collection_element(type), count)
+        end
+
+        # A block with several parameters destructures an element that is an
+        # array.  A tuple has fixed members: each parameter takes the member at
+        # its position and anything past the end is nil.  An inner `Array(T)`
+        # can be shorter than the parameter list, so every position is `T` or
+        # nil.  A union destructures each member.  Anything else stays unknown.
+        private def destructured_element_types(element : IR::Type, count : Int32) : Array(IR::Type)?
+          case element
+          when IR::Type::Tuple
+            tuple_types(element, count)
+          when IR::Type::Union
+            union_types_at(element, count)
+          when IR::Type::Nominal
+            nominal_types_at(element, count)
+          when IR::Type::NilTy, IR::Type::BoolTy, IR::Type::IntTy, IR::Type::FloatTy, IR::Type::StringTy, IR::Type::SymbolTy
+            Array(IR::Type).new(count) { |index| index.zero? ? element : IR::Type::NilTy.new }
           end
-          if element.is_a?(IR::Type::Nominal) && element.name == "Array" && element.args.size == 1
-            return Array(IR::Type).new(count) { element.args.first }
+        end
+
+        private def tuple_types(element : IR::Type::Tuple, count : Int32) : Array(IR::Type)
+          Array(IR::Type).new(count) do |index|
+            index < element.elems.size ? element.elems[index] : IR::Type::NilTy.new
           end
-          nil
+        end
+
+        private def union_types_at(element : IR::Type::Union, count : Int32) : Array(IR::Type)?
+          parts = Array(Array(IR::Type)).new(element.members.size)
+          element.members.each do |member|
+            part = destructured_element_types(member, count)
+            return unless part
+            parts << part
+          end
+          Array(IR::Type).new(count) { |index| union_types(parts.map { |part| part[index] }) }
+        end
+
+        # A hash is yielded as a key/value pair, never destructured from
+        # `to_ary`; any other nominal may implement `to_ary`, so it stays unknown.
+        private def nominal_types_at(element : IR::Type::Nominal, count : Int32) : Array(IR::Type)?
+          if element.name == "Array"
+            return unless element.args.size == 1
+            inner = union_types([element.args.first, IR::Type::NilTy.new])
+            Array(IR::Type).new(count) { inner }
+          elsif element.name == "Hash"
+            Array(IR::Type).new(count) { |index| index.zero? ? element : IR::Type::NilTy.new }
+          end
         end
 
         # A hash yields a pair to the blocks that walk it: `h.each { |k, v| }`
@@ -1273,11 +1312,15 @@ module Tartan
 
         private def element_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
           first = block_param_type(name, type)
-          followed = name == "each_with_index" || name == "with_index"
-          (0...count).map do |index|
-            next first if index.zero?
-            followed && index == 1 ? IR::Type::IntTy.new : block_param_type(name, type)
+          return [first] if count == 1
+          if name == "each_with_index" || name == "with_index"
+            return Array(IR::Type).new(count) do |index|
+              index.zero? ? first : (index == 1 ? IR::Type::IntTy.new : IR::Type::NilTy.new)
+            end
           end
+          # A block with several parameters may receive a destructured array or
+          # a plain value, so no parameter can take the element's type.
+          Array(IR::Type).new(count) { IR::Type::Top.new }
         end
 
         private def block_param_type(name : String, type : IR::Type?) : IR::Type
