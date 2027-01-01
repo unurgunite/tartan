@@ -19,4 +19,5 @@ clang_bin="${TARTAN_CLANG:-clang}"
   "$fixtures/bounds_unguarded.c" \
   "$fixtures/bounds_ptr_guarded.c" \
   "$fixtures/bounds_ptr_unguarded.c" \
-  "$fixtures/branch_guard.c"
+  "$fixtures/branch_guard.c" \
+  "$fixtures/cfg_joins.c"

@@ -76,7 +76,8 @@ agreement with it is tested by examples rather than proved.
   `RSTRING_LEN`; it does not model a buffer that is resized between the check and the access, aliasing, string encoding,
   or pointer arithmetic beyond a single indexed or `+` offset. The C path sees one translation unit, relies on Clang for macro expansion, does not
   inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
-  cutoffs.
+  cutoffs. `tartan c-audit` also drops type facts on writes through pointers, array elements and struct fields and on
+  calls with pointer or address arguments, and reports cutoffs for guard shapes its dataflow does not model.
 - A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the
   declared return type and the inferred body type, but the body type is inferred by the frontend, so a lost narrowing
   or an unmodelled construct can make a declaration look false when it holds at runtime. A candidate the static filter
