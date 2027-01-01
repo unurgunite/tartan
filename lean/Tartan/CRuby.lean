@@ -14,9 +14,13 @@
   hypotheses; in particular `HeapInvariant` is an assumption about a heap
   snapshot, not a theorem about CRuby's GC.
 
-  `rb_len_t` is modelled as a wrapping 64-bit signed integer, so the length
-  arithmetic of a clamp is the modelled arithmetic, and a buffer carries the
-  invariant that an index is readable exactly below its length.
+  `rb_len_t` is modelled as a wrapping 64-bit signed integer, which matches
+  `long` on LP64 and `int64_t` on 64-bit mswin. On 32-bit builds `rb_len_t` is
+  a 32-bit `long`; the fixed clamp is proved safe there too (`clamp32_bound`)
+  and the pre-fix check still wraps (`clampLegacy32_unsafe`), but the `c-verify`
+  obligations are emitted over `Int64`, so they assume a 64-bit `rb_len_t`.
+  A buffer carries the invariant that an index is readable exactly below its
+  length.
 -/
 import Tartan.Types
 import Tartan.LowTypes
@@ -320,6 +324,55 @@ theorem clampLegacy_wraps : clampLegacy 1 1 rbLenMax = rbLenMax := by decide
 theorem clampLegacy_unsafe : ∃ orig pos len : Int64, clampLegacy orig pos len > orig - pos :=
   ⟨1, 1, rbLenMax, by decide⟩
 
+/-- A CRuby platform family, named by the width of `rb_len_t`. -/
+inductive Platform where
+  /-- 64-bit Unix: `long` is 64-bit, so `rb_len_t` is 64-bit. -/
+  | lp64
+  /-- 64-bit Windows: `long` is 32-bit, so `rb_len_t` is `int64_t`. -/
+  | llp64
+  /-- 32-bit: `long` is 32-bit, so `rb_len_t` is 32-bit. -/
+  | ilp32
+  deriving DecidableEq, Repr
+
+/-- `RB_LEN_MAX` on a 32-bit `rb_len_t` platform (`ILP32`). -/
+def rbLenMax32 : Int32 := Int32.maxValue
+
+/-- The fixed clamp at 32-bit width: subtract the already-bounded `pos`. -/
+def clamp32 (orig pos len : Int32) : Int32 :=
+  if len > orig - pos then orig - pos else len
+
+/-- The pre-fix clamp at 32-bit width: add `pos` and `len` before comparing. -/
+def clampLegacy32 (orig pos len : Int32) : Int32 :=
+  if orig < pos + len then orig - pos else len
+
+theorem clamp32_bound (orig pos len : Int32) : clamp32 orig pos len ≤ orig - pos := by
+  unfold clamp32
+  split
+  · exact Int32.le_refl _
+  · rename_i hlt
+    rw [Int32.le_iff_toInt_le]
+    have hlt' : ¬ Int32.toInt (orig - pos) < Int32.toInt len := by
+      simpa [Int32.lt_iff_toInt_lt] using hlt
+    omega
+
+theorem clamp32_nonneg (orig pos len : Int32) (hpos : 0 ≤ pos) (hle : pos ≤ orig)
+    (hlen : 0 ≤ len) : 0 ≤ clamp32 orig pos len := by
+  unfold clamp32
+  split
+  · rw [Int32.le_iff_toInt_le, Int32.toInt_zero, Int32.toInt_sub_of_le orig pos hpos hle]
+    have hle' : Int32.toInt pos ≤ Int32.toInt orig := Int32.le_iff_toInt_le.mp hle
+    have hpos' : 0 ≤ Int32.toInt pos := by simpa using Int32.le_iff_toInt_le.mp hpos
+    omega
+  · exact hlen
+
+theorem clampLegacy32_wraps : clampLegacy32 1 1 rbLenMax32 = rbLenMax32 := by decide
+
+/-- The pre-fix check wraps at 32-bit width too: `1 + Int32.maxValue` wraps
+negative, so the clamp is skipped. -/
+theorem clampLegacy32_unsafe :
+    ∃ orig pos len : Int32, clampLegacy32 orig pos len > orig - pos :=
+  ⟨1, 1, rbLenMax32, by decide⟩
+
 end Length
 
 /-- A modelled element buffer: the logical length and the lookup that answers an
@@ -444,6 +497,13 @@ def fixnumMax : Int := 2 ^ 62 - 1
 /-- Whether an integer fits in a fixnum immediate on a 64-bit build. -/
 def inFixnumRange (n : Int) : Bool := decide (fixnumMin ≤ n ∧ n ≤ fixnumMax)
 
+/-- The well-formedness invariant for modelled values: a fixnum immediate lies
+in the 63-bit immediate range, and a string's byte length fits a fixnum. -/
+def WellFormed : VALUE → Prop
+  | .fixnum n => inFixnumRange n = true
+  | .heap (.string s) => s.length ≤ fixnumMax.toNat
+  | _ => True
+
 /-- The result of a modelled primitive operation. -/
 inductive Outcome where
   | value (v : VALUE)
@@ -488,6 +548,13 @@ theorem eq_string_of_valueType {v : VALUE} (h : v.valueType = .string) :
       | string s => exact ⟨s, rfl⟩
       | _ => simp [VALUE.valueType] at h
   | _ => simp [VALUE.valueType] at h
+
+/-- Boundary checks for the fixnum immediate range: both endpoints are in
+range, one past either endpoint is not, and zero is in range. -/
+theorem fixnum_range_bounds :
+    inFixnumRange fixnumMin = true ∧ inFixnumRange fixnumMax = true ∧
+      inFixnumRange (fixnumMax + 1) = false ∧ inFixnumRange (fixnumMin - 1) = false ∧
+      inFixnumRange 0 = true := by decide
 
 theorem int_add_in_range (n m : Int) (h : inFixnumRange (n + m) = true) :
     intAdd (.fixnum n) (.fixnum m) = .value (.fixnum (n + m)) := by
@@ -540,6 +607,40 @@ theorem int_add_overflow_witness :
     intAdd (.fixnum fixnumMax) (.fixnum 1) = .bignum := by
   apply int_add_overflow
   decide
+
+/-- `Integer#+` always yields a well-formed fixnum, a bignum or a raise, and a
+returned fixnum is in the immediate range. -/
+theorem int_add_wellFormed (a b : VALUE) :
+    (∃ v, intAdd a b = .value v ∧ WellFormed v) ∨
+      intAdd a b = .bignum ∨ ∃ kind, intAdd a b = .raise kind := by
+  cases a with
+  | fixnum n =>
+    cases b with
+    | fixnum m =>
+      simp only [intAdd]
+      split
+      · rename_i h
+        left
+        exact ⟨.fixnum (n + m), rfl, h⟩
+      · right; left; rfl
+    | _ => right; right; exact ⟨"TypeError", rfl⟩
+  | _ =>
+    cases b <;> simp [intAdd]
+
+/-- `String#size` preserves well-formedness: a string whose byte length fits a
+fixnum returns a fixnum in the immediate range. -/
+theorem string_size_wellFormed (v : VALUE) (hv : WellFormed v)
+    (hs : v.valueType = .string) :
+    ∃ r, stringSize v = .value r ∧ WellFormed r := by
+  rcases eq_string_of_valueType hs with ⟨s, rfl⟩
+  have hlen : s.length ≤ fixnumMax.toNat := hv
+  refine ⟨.fixnum (Int.ofNat s.length), rfl, ?_⟩
+  unfold WellFormed inFixnumRange
+  have hmin : fixnumMin = -4611686018427387904 := by decide
+  have hmax' : fixnumMax = 4611686018427387903 := by decide
+  simp only [hmin, hmax', decide_eq_true_eq]
+  have hnat : Int.ofNat s.length = (s.length : Int) := rfl
+  omega
 
 end Primitives
 
