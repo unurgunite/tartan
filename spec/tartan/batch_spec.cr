@@ -138,3 +138,70 @@ end
 private def tartan_lean_dir : String
   File.join(Dir.current, "lean")
 end
+
+private def report_batch_workspace(&)
+  root = File.tempname("tartan-report-batch")
+  Dir.mkdir_p(root)
+  File.write(File.join(root, "lakefile.lean"), "")
+  begin
+    yield root
+  ensure
+    lakefile = File.join(root, "lakefile.lean")
+    File.delete(lakefile) if File.exists?(lakefile)
+    Dir.delete(root) if Dir.exists?(root)
+  end
+end
+
+private def report_batch_lake(counter : String, code : Int32 = 0) : String
+  dir = File.tempname("tartan-report-lake")
+  Dir.mkdir_p(dir)
+  path = File.join(dir, "lake")
+  File.write(path, "#!/bin/sh\necho run >> #{counter}\nexit #{code}\n")
+  File.chmod(path, 0o755)
+  path
+end
+
+private def report_batch_source : String
+  "def label : String\n  \"x\"\nend\n\ndef other : String\n  \"y\"\nend\n"
+end
+
+private def report_batch_cache(&)
+  previous = ENV["TARTAN_CACHE_DIR"]?
+  path = File.tempname("tartan-report-cache")
+  Dir.mkdir_p(path)
+  ENV["TARTAN_CACHE_DIR"] = path
+  begin
+    yield
+  ensure
+    ENV.delete("TARTAN_CACHE_DIR")
+    ENV["TARTAN_CACHE_DIR"] = previous if previous
+  end
+end
+
+describe Tartan::Verify do
+  it "checks every method of a file in one Lean run" do
+    report_batch_cache do
+      report_batch_workspace do |workspace|
+        counter = File.tempname("tartan-report-runs")
+        lake = report_batch_lake(counter)
+        outcome = Tartan::Verify.source(report_batch_source, "sample.cr", lake: lake, workspace: workspace)
+
+        outcome.entries.map(&.report.verdict).should eq([Tartan::Diagnostics::Verdict::Proven, Tartan::Diagnostics::Verdict::Proven])
+        File.read(counter).lines.size.should eq(1)
+      end
+    end
+  end
+
+  it "falls back to one run per method when the batch fails" do
+    report_batch_cache do
+      report_batch_workspace do |workspace|
+        counter = File.tempname("tartan-report-runs")
+        lake = report_batch_lake(counter, 1)
+        outcome = Tartan::Verify.source(report_batch_source, "sample.cr", lake: lake, workspace: workspace)
+
+        outcome.entries.size.should eq(2)
+        File.read(counter).lines.size.should eq(3)
+      end
+    end
+  end
+end

@@ -415,10 +415,162 @@ describe Tartan::Frontends::Crystal::Frontend do
     result.methods.size.should eq(1)
   end
 
-  it "accepts a type alias and keeps its name nominal" do
+  it "expands a type alias to the type it names" do
     result = translate_source("alias Count = Int32\n\ndef take(value : Count) : Count\n  value\nend")
     result.file_cutoffs.should be_empty
-    result.methods.first.return_type.should eq(Tartan::IR::Type::Nominal.new("Count"))
+    result.methods.first.return_type.should eq(int_type)
+    result.methods.first.params.first.type.should eq(int_type)
+  end
+
+  it "expands an alias chain and an alias to a generic type" do
+    source = <<-CR
+      alias Count = Int32
+      alias MaybeCount = Count | Nil
+      alias Pair = Tuple(String, Count)
+
+      def take(value : MaybeCount, pair : Pair, list : Array(Count)) : MaybeCount
+        value
+      end
+      CR
+    result = translate_source(source)
+    result.file_cutoffs.should be_empty
+    method = result.methods.first
+    expected = Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize
+    method.params[0].type.normalize.should eq(expected)
+    method.params[1].type.should eq(Tartan::IR::Type::Nominal.new("Tuple", [string_type, int_type] of Tartan::IR::Type))
+    method.params[2].type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type))
+  end
+
+  it "follows a relative require to find an alias declared in another file" do
+    dir = File.join(Dir.tempdir, "tartan-crystal-alias-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir_p(dir)
+    begin
+      File.write(File.join(dir, "requirement.cr"), "alias Requirement = Version | Ref | Any\n")
+      main = File.join(dir, "dependency.cr")
+      File.write(main, "require \"./requirement\"\n\ndef take(value : Requirement) : Requirement\n  value\nend\n")
+      result = Tartan::Frontends::Crystal::Frontend.translate_file(main)
+      result.file_cutoffs.should be_empty
+      method = result.methods.first
+      expected = Tartan::IR::Type::Union.new([
+        Tartan::IR::Type::Nominal.new("Version"),
+        Tartan::IR::Type::Nominal.new("Ref"),
+        Tartan::IR::Type::Nominal.new("Any"),
+      ]).normalize
+      method.return_type.normalize.should eq(expected)
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "expands same-named aliases in different namespaces to their own types" do
+    source = <<-CR
+      module Left
+        alias Item = Int32
+      end
+      module Right
+        alias Item = String
+      end
+
+      def take(left : Left::Item, right : Right::Item) : Int32
+        1
+      end
+      CR
+    result = translate_source(source)
+    result.file_cutoffs.should be_empty
+    method = result.methods.first
+    method.params[0].type.should eq(int_type)
+    method.params[1].type.should eq(string_type)
+  end
+
+  it "resolves aliases from the innermost enclosing namespace outward" do
+    source = <<-CR
+      alias Fallback = Int32
+
+      module Outer
+        alias Item = Int32
+        module Inner
+          alias Item = String
+
+          def take(inner : Item, outer : Outer::Item, fallback : Fallback) : Item
+            inner
+          end
+        end
+      end
+      CR
+    result = translate_source(source)
+    result.file_cutoffs.should be_empty
+    method = result.methods.first
+    method.params[0].type.should eq(string_type)
+    method.params[1].type.should eq(int_type)
+    method.params[2].type.should eq(int_type)
+    method.return_type.should eq(string_type)
+  end
+
+  it "does not resolve an unqualified name past a nearer class declaration" do
+    source = <<-CR
+      alias Item = Int32
+
+      module Outer
+        class Item
+        end
+
+        def take(value : Item) : Int32
+          1
+        end
+      end
+      CR
+    result = translate_source(source)
+    result.file_cutoffs.should be_empty
+    result.methods.first.params.first.type.should eq(Tartan::IR::Type::Nominal.new("Item"))
+  end
+
+  it "follows a non-relative require from the source directory and project roots" do
+    dir = File.join(Dir.tempdir, "tartan-crystal-root-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(File.join(dir, "src"))
+    FileUtils.mkdir_p(File.join(dir, "lib", "support"))
+    begin
+      File.write(File.join(dir, "src", "local.cr"), "alias Local = Int32\n")
+      File.write(File.join(dir, "lib", "support", "remote.cr"), "alias Remote = String\n")
+      main = File.join(dir, "src", "main.cr")
+      File.write(main, <<-CR)
+        require "local"
+        require "support/remote"
+
+        def take(local : Local, remote : Remote) : Int32
+          1
+        end
+        CR
+      result = Tartan::Frontends::Crystal::Frontend.translate_file(main)
+      result.file_cutoffs.should be_empty
+      method = result.methods.first
+      method.params[0].type.should eq(int_type)
+      method.params[1].type.should eq(string_type)
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "follows an absolute require path" do
+    dir = File.join(Dir.tempdir, "tartan-crystal-abs-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(File.join(dir, "shared"))
+    begin
+      required = File.join(dir, "shared", "requirement.cr")
+      File.write(required, "alias Absolute = String\n")
+      main = File.join(dir, "main.cr")
+      File.write(main, "require #{required.inspect}\n\ndef take(value : Absolute) : String\n  value\nend\n")
+      result = Tartan::Frontends::Crystal::Frontend.translate_file(main)
+      result.file_cutoffs.should be_empty
+      method = result.methods.first
+      method.params.first.type.should eq(string_type)
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "cuts off a recursive type alias instead of recursing" do
+    result = translate_source("alias Loop = Loop | Nil\n\ndef take(value : Loop) : Int32\n  1\nend")
+    result.cutoffs.should_not be_empty
+    result.cutoffs.first.message.should contain("recursive type alias: Loop")
   end
 
   it "cuts off an enum with its member names" do
