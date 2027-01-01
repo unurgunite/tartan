@@ -27,6 +27,11 @@ int_add_contract
 int_lt_contract
 string_size_contract
 int_add_overflow_witness
+fixnum_range_bounds
+int_add_wellFormed
+string_size_wellFormed
+clamp32_bound
+clampLegacy32_unsafe
 
 acquire_preserves_invariant
 acquire_rejects_second_owner
