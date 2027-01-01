@@ -369,12 +369,16 @@ module Tartan
       getter rescue_body : Expr
       getter exception_type : Type?
       getter rescue_var : String?
+      getter caught : Array(String)
+      getter? chained : Bool
 
       def initialize(
         @body : Expr,
         @rescue_body : Expr,
         @exception_type : Type? = nil,
         @rescue_var : String? = nil,
+        @caught : Array(String) = [] of String,
+        @chained : Bool = false,
       )
         if (var = @rescue_var) && var.empty?
           raise ArgumentError.new("rescue variable must not be empty")

@@ -94,11 +94,12 @@ module Tartan
           getter owners : Set(String)
           getter method_keys : Set(String)
           getter def_keys : Set(String)
+          getter exception_parents : Hash(String, String)
 
           def initialize(
             @file, @table, @defs, @file_cutoffs, @constants, @callees,
             @contracts, @provider, @untyped_params, @declarations, @global_aliases, @class_constants,
-            @globals, @owners, @method_keys, @def_keys,
+            @globals, @owners, @method_keys, @def_keys, @exception_parents,
           )
           end
         end
@@ -141,8 +142,7 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           globals : Hash(String, IR::Type)?,
         ) : Context
-          table = SymbolTable.build(tree)
-          scan = scan_definitions(tree)
+          table = SymbolTable.build(tree); scan = scan_definitions(tree)
           aliases, global_aliases = alias_maps(tree)
           aliases.each_key { |key| scan.method_keys << key }
           constants, class_constants = constant_types(tree, table, file, contracts, provider)
@@ -152,7 +152,34 @@ module Tartan
           Context.new(
             file, table, scan.defs, scan.cutoffs, constants, callees, contracts, provider, untyped_params,
             declarations, global_aliases, class_constants, globals, scan.owners, scan.method_keys, scan.def_keys,
+            exception_parents(tree),
           )
+        end
+
+        # Class declarations in the file, so a rescue can match a user-defined
+        # exception against its declared superclass.
+        private def exception_parents(tree : Node) : Hash(String, String)
+          found = {} of String => String
+          collect_exception_parents(tree, found, nil)
+          found
+        end
+
+        private def collect_exception_parents(node : Node?, found : Hash(String, String), owner : String?) : Nil
+          case node
+          when Nil, DefNode
+            nil
+          when ClassNode
+            qualified = qualify(owner, node.name)
+            if (parent = node.superclass) && !parent.empty?
+              found[qualified] = parent
+              found[node.name] ||= parent
+            end
+            collect_exception_parents(node.body, found, qualified)
+          when ModuleNode
+            collect_exception_parents(node.body, found, qualify(owner, node.name))
+          when SeqNode
+            node.nodes.each { |child| collect_exception_parents(child, found, owner) }
+          end
         end
 
         # A declaration is a promise from outside, so it answers a call even
@@ -252,6 +279,7 @@ module Tartan
           translator.class_constants = context.class_constants
           translator.shared_globals = context.globals
           translator.class_ivars = context.callees.class_ivars
+          translator.exception_parents = context.exception_parents
           translator.untyped_ivars = context.callees.untyped_ivars
           translator.class_names = context.owners
           translator

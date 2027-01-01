@@ -45,7 +45,13 @@ agreement with it is tested by examples rather than proved.
   fuel-indexed, so a terminating evaluation is a derivation for some fuel, but no obligation asks for that derivation:
   a loop is typed with `nil` included (it may run zero times) and may diverge, and a recursive call is not followed. A
   path that raises ends in `Bot`: the verdict covers the returning path, and the report names the raise path as a
-  `raise_path` assumption instead of hiding it behind bottom.
+  `raise_path` assumption instead of hiding it behind bottom. A raise in the protected body of a `rescue` is caught
+  by a handler whose filter names the raised class or an ancestor of it, and does not record the assumption; a known
+  mismatched class, a class that cannot be read, or a raise in a handler body still does. The common built-in
+  exception hierarchy is modelled (`ArgumentError` and `RuntimeError` descend from `StandardError`, and a bare Ruby
+  `rescue` catches `StandardError` rather than `Exception`), and a class declared in the same file is matched through
+  its declared superclass; superclasses declared in other files are not resolved. Later clauses of one rescue chain do
+  not catch raises from earlier handlers.
 - Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof. When one arm of an `if`/`unless`/`&&`/`||`/ternary terminates through `return` or `raise`, only the surviving arm reaches the code after it, so its narrowed locals are kept instead of being merged with the dead arm.
 - Block parameter destructuring in the translator is a tested translation rule, not extracted from Lean. A tuple binds members by position, an inner `Array(T)` binds `T | nil` per parameter, and an element of unknown shape binds `Top` for every parameter of a multi-parameter block. The Ruby semantics behind it rest on the specs, not on a kernel proof.
 - Instance-variable narrowing is the same kind of translation rule: the translator narrows `@x` from a guard test and drops the fact on a write, a self setter or a call that may mutate the receiver. That a mutation invalidates the fact is enforced by the translator and tested by specs, not by a kernel proof.

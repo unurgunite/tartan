@@ -1675,6 +1675,145 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.body.static_type.normalize.to_lean.should contain(%(Tartan.Ty.nominal "Exception" []))
   end
 
+  it "does not record a raise path for a raise the rescue catches" do
+    method = single_method(<<-RUBY)
+      def safe(flag)
+        begin
+          raise "boom" if flag
+          1
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "does not record a raise path when a rescue names the raised class" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when a rescue names a different class" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise TypeError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "catches a raised subclass when the rescue names a superclass" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue StandardError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "catches a user-defined exception through its declared superclass" do
+    method = single_method(<<-RUBY)
+      class CustomError < TypeError
+      end
+
+      def safe
+        begin
+          raise CustomError, "boom"
+        rescue TypeError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "does not catch a user-defined exception outside the rescued class" do
+    method = single_method(<<-RUBY)
+      class CustomError < TypeError
+      end
+
+      def unsafe
+        begin
+          raise CustomError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "does not catch a raise outside StandardError with a bare rescue" do
+    method = single_method(<<-RUBY)
+      def exits
+        begin
+          raise SystemExit, "bye"
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "catches every raise when the rescue names Exception" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue Exception
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when an earlier chained rescue handler raises" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise ArgumentError, "first"
+        rescue ArgumentError
+          raise "second"
+        rescue StandardError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "records a raise path when the rescue handler raises" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          1
+        rescue
+          raise "boom"
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
   it "translates begin without a rescue as its own body" do
     method = single_method("def label\n  begin\n    1 + 2\n  ensure\n    3\n  end\nend")
     method.return_type.should eq(int_type)

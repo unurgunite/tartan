@@ -21,6 +21,42 @@ module Tartan
         # Calls that end a path instead of returning a value.
         RAISES = %w[raise fail]
 
+        # Built-in Ruby exception inheritance.  A rescue catches a raise when
+        # the raised class is the rescued class or one of its descendants.
+        EXCEPTION_PARENTS = {
+          "NoMemoryError"       => "Exception",
+          "ScriptError"         => "Exception",
+          "LoadError"           => "ScriptError",
+          "NotImplementedError" => "ScriptError",
+          "SyntaxError"         => "ScriptError",
+          "SecurityError"       => "Exception",
+          "SignalException"     => "Exception",
+          "Interrupt"           => "SignalException",
+          "SystemExit"          => "Exception",
+          "SystemStackError"    => "Exception",
+          "StandardError"       => "Exception",
+          "ArgumentError"       => "StandardError",
+          "EncodingError"       => "StandardError",
+          "FiberError"          => "StandardError",
+          "IOError"             => "StandardError",
+          "EOFError"            => "IOError",
+          "IndexError"          => "StandardError",
+          "KeyError"            => "IndexError",
+          "StopIteration"       => "IndexError",
+          "LocalJumpError"      => "StandardError",
+          "NameError"           => "StandardError",
+          "NoMethodError"       => "NameError",
+          "RangeError"          => "StandardError",
+          "FloatDomainError"    => "RangeError",
+          "RegexpError"         => "StandardError",
+          "RuntimeError"        => "StandardError",
+          "FrozenError"         => "RuntimeError",
+          "SystemCallError"     => "StandardError",
+          "ThreadError"         => "StandardError",
+          "TypeError"           => "StandardError",
+          "ZeroDivisionError"   => "StandardError",
+        }
+
         WRITES = %w[[]= store << push unshift append prepend concat]
 
         # Calls a hash answers by yielding each entry's key and value.
@@ -36,6 +72,8 @@ module Tartan
         property class_names : Set(String) = Set(String).new
 
         property assumptions : Array(IR::Assumption) = [] of IR::Assumption
+        # Exception superclasses declared in the source file, by name.
+        property exception_parents : Hash(String, String) = {} of String => String
 
         # Instance variables written by this method, by the write itself or by a
         # `self.x = v` setter.  A read this method makes after the write sees it;
@@ -161,8 +199,93 @@ module Tartan
         # nothing about it.  The report names that path instead of letting
         # bottom pass silently.
         private def record_raise_path(expr : IR::Expr) : Nil
-          return unless IR::Size.any?(expr) { |node| raise_node?(node) }
+          return unless uncaught_raise?(expr)
           record_assumption("raise_path", "#{@symbol} raises on some path instead of returning")
+        end
+
+        # A raise in the protected body of a rescue is caught when the handler
+        # has no class filter or names the raised class; a known mismatched
+        # class or a raise in a handler still leaves the method.
+        private def uncaught_raise?(node : IR::Expr) : Bool
+          case node
+          when IR::Rescue
+            rescue_raise?(node)
+          else
+            return true if raise_node?(node)
+            IR::Size.children(node).any? { |child| uncaught_raise?(child) }
+          end
+        end
+
+        # Raises in a chained rescue wrapper's body are handler raises, not a
+        # protected body, so later clauses of the same rescue do not catch them.
+        private def rescue_raise?(node : IR::Rescue) : Bool
+          return uncaught_raise?(node.body) || uncaught_raise?(node.rescue_body) if node.chained?
+          protected_raise = uncaught_raise_under?(node.body, node.caught)
+          protected_raise || uncaught_raise?(node.rescue_body)
+        end
+
+        private def uncaught_raise_under?(node : IR::Expr, caught : Array(String)) : Bool
+          return !caught_by?(node, caught) if raise_node?(node)
+          return uncaught_raise?(node) if node.is_a?(IR::Rescue)
+          IR::Size.children(node).any? { |child| uncaught_raise_under?(child, caught) }
+        end
+
+        private def caught_by?(node : IR::Expr, caught : Array(String)) : Bool
+          name = raise_class(node)
+          filters = caught.empty? ? [default_rescue_class] : caught
+          return filters.includes?("Exception") if name.nil?
+
+          filters.any? { |filter| exception_descendant?(name, filter) }
+        end
+
+        # `rescue` without a class catches StandardError in Ruby and Exception
+        # in Crystal; an explicit `rescue Exception` catches everything.
+        private def default_rescue_class : String
+          @provider == "ruby" ? "StandardError" : "Exception"
+        end
+
+        private def parent_of(name : String) : String?
+          @exception_parents[name]? || EXCEPTION_PARENTS[name]?
+        end
+
+        private def exception_descendant?(name : String, parent : String) : Bool
+          return true if name == parent
+          return true if parent == "Exception"
+
+          current = parent_of(name)
+          while current
+            return true if current == parent
+            current = parent_of(current)
+          end
+          false
+        end
+
+        private def raise_class(node : IR::Expr) : String?
+          case node
+          when IR::Raise
+            exception_class(node.value)
+          when IR::Call
+            return unless RAISES.includes?(node.callee)
+            arg = node.args.first?
+            return "RuntimeError" unless arg
+            exception_class(arg)
+          end
+        end
+
+        private def exception_class(node : IR::Expr) : String?
+          case node
+          when IR::ConstantRead
+            node.name
+          when IR::Var
+            type = node.static_type.normalize
+            type.name if type.is_a?(IR::Type::Nominal)
+          when IR::Call
+            type = node.return_type.normalize
+            type.name if type.is_a?(IR::Type::Nominal)
+          when IR::Literal
+            value = node.value
+            "RuntimeError" if value.is_a?(String)
+          end
         end
 
         private def raise_node?(node : IR::Expr) : Bool
@@ -573,7 +696,7 @@ module Tartan
           # The bound name is part of the IR so a report can say which variable
           # carries the exception; its type is the one the body saw.
           exception_type = variable ? IR::Type::Nominal.new("Exception") : nil
-          IR::Rescue.new(body, rescue_body, exception_type, variable).with_span(node.span)
+          IR::Rescue.new(body, rescue_body, exception_type, variable, node.caught, node.chained?).with_span(node.span)
         end
 
         private def translate_if(node : IfNode) : IR::Expr

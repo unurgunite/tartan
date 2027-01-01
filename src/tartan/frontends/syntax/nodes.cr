@@ -29,8 +29,9 @@ module Tartan
       class ClassNode < Node
         getter name : String
         getter body : Node?
+        getter superclass : String?
 
-        def initialize(@name : String, @body : Node?, span : IR::SourceSpan? = nil)
+        def initialize(@name : String, @body : Node?, span : IR::SourceSpan? = nil, @superclass : String? = nil)
           super(span)
         end
       end
@@ -298,12 +299,20 @@ module Tartan
         getter rescue_body : Node
         # The variable `rescue => e` binds for the rescue body.
         getter variable : String?
+        # Exception class names named by this rescue clause; empty for a bare
+        # `rescue`.
+        getter caught : Array(String)
+        # A synthetic node in a rescue chain whose body is the previous handler,
+        # not a protected body of its own.
+        getter? chained : Bool
 
         def initialize(
           @body : Node,
           @rescue_body : Node,
           @variable : String? = nil,
           span : IR::SourceSpan? = nil,
+          @caught : Array(String) = [] of String,
+          @chained : Bool = false,
         )
           super(span)
         end
