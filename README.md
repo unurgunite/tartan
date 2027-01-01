@@ -1381,6 +1381,11 @@ reads like a clamp is left out. The obligation is that the stored `len` is at mo
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
 obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
+Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
+emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For
+C sources, `--include` is optional: a `compile_commands.json` in the file's directory (or a parent) supplies `-I` flags
+(also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify` ask the Ruby on `PATH` for
+`rubyhdrdir` and `rubyarchhdrdir`.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off

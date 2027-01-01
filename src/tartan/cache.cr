@@ -70,6 +70,77 @@ module Tartan
       Digest::SHA256.hexdigest(parts.join('|'))
     end
 
+    # Key for a C obligation.  The C path has no IR::Method, so the key is a
+    # digest of the normalised obligation text (function, shape and the three
+    # length variables), the toolchain, the core and the emitter, for the same
+    # reason `key` includes them: a model or toolchain change cannot reuse an
+    # old answer.
+    def obligation_key(obligation : String, project_dir : String, lake : String) : String
+      parts = [
+        SCHEMA.to_s,
+        "c-obligation",
+        obligation,
+        toolchain(project_dir, lake),
+        core_digest(project_dir),
+        emitter_digest,
+      ]
+      Digest::SHA256.hexdigest(parts.join('|'))
+    end
+
+    # An entry for a C obligation.  Shape kept separate from a method report so
+    # the two cannot be read as each other.
+    struct ObligationRecord
+      getter verdict : String
+      getter witness : NamedTuple(orig: Int64, pos: Int64, len: Int64)?
+      getter reason : String?
+
+      def initialize(@verdict : String, @witness = nil, @reason = nil)
+      end
+
+      def to_json(json : JSON::Builder) : Nil
+        json.object do
+          json.field "kind", "c-obligation"
+          json.field "verdict", @verdict
+          if witness = @witness
+            json.field "witness" do
+              json.object do
+                json.field "orig", witness[:orig]
+                json.field "pos", witness[:pos]
+                json.field "len", witness[:len]
+              end
+            end
+          end
+          json.field "reason", @reason if @reason
+        end
+      end
+    end
+
+    def fetch_obligation(key : String) : ObligationRecord?
+      path = path_for(key)
+      return unless File.exists?(path)
+      object = JSON.parse(File.read(path))
+      return unless object["kind"]?.try(&.as_s?) == "c-obligation"
+      witness = object["witness"]?.try do |item|
+        {orig: item["orig"].as_i64, pos: item["pos"].as_i64, len: item["len"].as_i64}
+      end
+      ObligationRecord.new(object["verdict"].as_s, witness, object["reason"]?.try(&.as_s?))
+    rescue JSON::ParseException | KeyError | TypeCastError
+      nil
+    end
+
+    # Stores a C obligation verdict unless it is a cutoff caused by a missing
+    # toolchain, which says nothing that stays true after the toolchain is fixed.
+    def store_obligation(key : String, record : ObligationRecord, workspace : String = ".") : Nil
+      return unless built?(workspace)
+      path = path_for(key)
+      Dir.mkdir_p(File.dirname(path))
+      File.chmod(dir, File::Permissions.new(0o700))
+      File.chmod(File.dirname(path), File::Permissions.new(0o700))
+      File.write(path, record.to_json)
+    rescue IO::Error
+      nil
+    end
+
     def fetch(key : String) : Diagnostics::Report?
       path = path_for(key)
       return unless File.exists?(path)
