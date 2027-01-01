@@ -189,6 +189,12 @@ describe Tartan::Frontends::Crystal::Frontend do
     method.assumptions.map(&.source).should contain("raise_path")
   end
 
+  it "catches a raised subclass when the rescue names Exception" do
+    source = "def safe(x : Int32) : Int32\n  begin\n    raise ArgumentError.new(\"boom\") if x < 0\n    x\n  rescue Exception\n    0\n  end\nend"
+    method = single_method(source)
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
   it "records a raise path when an earlier chained rescue handler raises" do
     source = "def unsafe(x : Int32) : Int32\n  begin\n    x\n  rescue ArgumentError\n    raise \"second\"\n  rescue\n    0\n  end\nend"
     method = single_method(source)

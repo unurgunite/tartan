@@ -21,6 +21,42 @@ module Tartan
         # Calls that end a path instead of returning a value.
         RAISES = %w[raise fail]
 
+        # Built-in Ruby exception inheritance.  A rescue catches a raise when
+        # the raised class is the rescued class or one of its descendants.
+        EXCEPTION_PARENTS = {
+          "NoMemoryError"       => "Exception",
+          "ScriptError"         => "Exception",
+          "LoadError"           => "ScriptError",
+          "NotImplementedError" => "ScriptError",
+          "SyntaxError"         => "ScriptError",
+          "SecurityError"       => "Exception",
+          "SignalException"     => "Exception",
+          "Interrupt"           => "SignalException",
+          "SystemExit"          => "Exception",
+          "SystemStackError"    => "Exception",
+          "StandardError"       => "Exception",
+          "ArgumentError"       => "StandardError",
+          "EncodingError"       => "StandardError",
+          "FiberError"          => "StandardError",
+          "IOError"             => "StandardError",
+          "EOFError"            => "IOError",
+          "IndexError"          => "StandardError",
+          "KeyError"            => "IndexError",
+          "StopIteration"       => "IndexError",
+          "LocalJumpError"      => "StandardError",
+          "NameError"           => "StandardError",
+          "NoMethodError"       => "NameError",
+          "RangeError"          => "StandardError",
+          "FloatDomainError"    => "RangeError",
+          "RegexpError"         => "StandardError",
+          "RuntimeError"        => "StandardError",
+          "FrozenError"         => "RuntimeError",
+          "SystemCallError"     => "StandardError",
+          "ThreadError"         => "StandardError",
+          "TypeError"           => "StandardError",
+          "ZeroDivisionError"   => "StandardError",
+        }
+
         WRITES = %w[[]= store << push unshift append prepend concat]
 
         # Calls a hash answers by yielding each entry's key and value.
@@ -190,9 +226,29 @@ module Tartan
         end
 
         private def caught_by?(node : IR::Expr, caught : Array(String)) : Bool
-          return true if caught.empty?
           name = raise_class(node)
-          !!name && caught.includes?(name)
+          filters = caught.empty? ? [default_rescue_class] : caught
+          return filters.includes?("Exception") if name.nil?
+
+          filters.any? { |filter| exception_descendant?(name, filter) }
+        end
+
+        # `rescue` without a class catches StandardError in Ruby and Exception
+        # in Crystal; an explicit `rescue Exception` catches everything.
+        private def default_rescue_class : String
+          @provider == "ruby" ? "StandardError" : "Exception"
+        end
+
+        private def exception_descendant?(name : String, parent : String) : Bool
+          return true if name == parent
+          return true if parent == "Exception"
+
+          current = EXCEPTION_PARENTS[name]?
+          while current
+            return true if current == parent
+            current = EXCEPTION_PARENTS[current]?
+          end
+          false
         end
 
         private def raise_class(node : IR::Expr) : String?

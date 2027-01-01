@@ -1520,6 +1520,45 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.assumptions.map(&.source).should contain("raise_path")
   end
 
+  it "catches a raised subclass when the rescue names a superclass" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue StandardError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "does not catch a raise outside StandardError with a bare rescue" do
+    method = single_method(<<-RUBY)
+      def exits
+        begin
+          raise SystemExit, "bye"
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "catches every raise when the rescue names Exception" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue Exception
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
   it "records a raise path when an earlier chained rescue handler raises" do
     method = single_method(<<-RUBY)
       def unsafe
