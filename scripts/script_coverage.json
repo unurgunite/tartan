@@ -13,12 +13,12 @@
     },
     "check_conformance_fuzz.rb": {
       "lines": [
-        273,
-        323
+        331,
+        401
       ],
       "branches": [
-        96,
-        132
+        121,
+        177
       ]
     },
     "check_contracts.rb": {
