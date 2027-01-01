@@ -199,39 +199,44 @@ module Tartan
       declared = method.return_type.normalize
       return if body.is_a?(IR::Type::Top) || declared.is_a?(IR::Type::Top)
       return if body == declared
-      if nil_union?(body) && !admits_nil?(declared)
-        explicit = nil_sources(method.body).any? do |source|
-          source.origin == NilOrigin::Literal || source.origin == NilOrigin::Variable
-        end
-        return Kind::NilUnion if explicit
+      if nil_carrying?(body) && !admits_nil?(declared)
+        return if call_only_nil?(method, body)
+        sources = nil_sources(method.body)
+        explicit = sources.any? { |source| explicit_origin?(source.origin) }
+        return Kind::NilUnion if nil_union?(body) && explicit
       end
       return Kind::Primitive if IR::Type.refutable?(body, declared)
       return Kind::NominalArity if nominal_arity_mismatch?(body, declared)
       nil
     end
 
-    # A method whose body only reaches nil through a call result (its declared
+    # A nil body reached only through a call result is a cutoff, not a
+    # primitive mismatch: the method itself never returns a nil literal.
+    private def call_only_nil?(method : IR::Method, body : IR::Type) : Bool
+      return false unless body.is_a?(IR::Type::NilTy)
+      sources = nil_sources(method.body)
+      !sources.any? { |source| explicit_origin?(source.origin) } &&
+        sources.any? { |source| call_origin?(source.origin) }
+    end
+
+    private def explicit_origin?(origin : NilOrigin) : Bool
+      origin == NilOrigin::Literal || origin == NilOrigin::Variable
+    end
+
+    # A method whose body reaches nil through a call result (its declared
     # return type carries nil, or its type is unknown) is a cutoff with a
     # reason, never a finding: the method itself never returns a nil literal,
     # and the union is as strong as the callee's signature or as weak as a
-    # missing one.
+    # missing one.  A body that is `Top` stays silent unless the return
+    # position reaches a call or nil the walk can name, so a method whose
+    # inference degraded elsewhere is not listed.
     def nil_call_skip(method : IR::Method) : Skipped?
       declared = method.return_type.normalize
       return if declared.is_a?(IR::Type::Top) || admits_nil?(declared)
       body = method.body.static_type.normalize
       return if body == declared
+      return unless body.is_a?(IR::Type::Top) || nil_carrying?(body)
       sources = nil_sources(method.body)
-      # A body whose type is Top only says the inference gave up.  It is worth
-      # a cutoff when the return position also reaches a concrete nil, but an
-      # unknown call alone is not evidence that the method returns nil.
-      if body.is_a?(IR::Type::Top)
-        concrete = sources.any? do |source|
-          source.origin == NilOrigin::Literal || source.origin == NilOrigin::Variable
-        end
-        return unless concrete
-      elsif !nil_union?(body)
-        return
-      end
       return if sources.empty?
       reasons = sources.map { |source| nil_source_reason(source, declared) }
       reasons.uniq!
@@ -252,21 +257,30 @@ module Tartan
       "nil : Tartan.Ty.nilTy is not a #{declared.to_lean}"
     end
 
-    # Every nil-related leaf the return position can reach.  A truthy `||`
-    # branch whose then arm is the subject itself never returns nil (that is
-    # what truthy means), so the walk takes only the else arm there.
-    private def nil_sources(expr : IR::Expr) : Array(NilSource)
+    private alias LocalSources = Hash(String, Array(NilSource))
+
+    # Every nil-related leaf the return position can reach.  Local assignments
+    # are tracked so a nil handed through a local chain keeps the origin of
+    # the value that produced it, and a reassignment replaces the earlier
+    # binding.  A truthy `||` branch whose then arm is the subject itself
+    # never returns nil (that is what truthy means), so the walk takes only the
+    # else arm there.
+    private def nil_sources(expr : IR::Expr, locals : LocalSources = LocalSources.new) : Array(NilSource)
       case expr
-      when IR::Literal                                then literal_sources(expr)
-      when IR::Var                                    then var_sources(expr)
-      when IR::Call                                   then call_sources(expr)
-      when IR::Return                                 then nil_sources(expr.value)
-      when IR::Seq                                    then sequence_sources(expr)
-      when IR::Branch                                 then branch_sources(expr)
-      when IR::Rescue                                 then nil_sources(expr.body) + nil_sources(expr.rescue_body)
-      when IR::Phi                                    then phi_sources(expr)
-      when IR::Assign, IR::IvarWrite, IR::GlobalWrite then nil_sources(expr.value)
-      else                                                 [] of NilSource
+      when IR::Literal then literal_sources(expr)
+      when IR::Var     then var_sources(expr, locals)
+      when IR::Call    then call_sources(expr)
+      when IR::Return  then nil_sources(expr.value, locals)
+      when IR::Seq     then sequence_sources(expr, locals)
+      when IR::Branch  then branch_sources(expr, locals)
+      when IR::Rescue  then rescue_sources(expr, locals)
+      when IR::Phi     then phi_sources(expr, locals)
+      when IR::Assign
+        sources = nil_sources(expr.value, locals)
+        locals[expr.name] = sources
+        sources
+      when IR::IvarWrite, IR::GlobalWrite then nil_sources(expr.value, locals)
+      else                                     [] of NilSource
       end
     end
 
@@ -274,46 +288,106 @@ module Tartan
       expr.value.nil? ? [NilSource.new(NilOrigin::Literal)] : [] of NilSource
     end
 
-    private def var_sources(expr : IR::Var) : Array(NilSource)
-      nil_union?(expr.static_type.normalize) ? [NilSource.new(NilOrigin::Variable, expr.name)] : [] of NilSource
+    private def var_sources(expr : IR::Var, locals : LocalSources) : Array(NilSource)
+      if tracked = locals[expr.name]?
+        return tracked
+      end
+      nil_carrying?(expr.static_type.normalize) ? [NilSource.new(NilOrigin::Variable, expr.name)] : [] of NilSource
     end
 
-    private def sequence_sources(expr : IR::Seq) : Array(NilSource)
-      expr.exprs.empty? ? [] of NilSource : nil_sources(expr.exprs.last)
+    private def sequence_sources(expr : IR::Seq, locals : LocalSources) : Array(NilSource)
+      expr.exprs[0, expr.exprs.size - 1].each { |statement| apply_statement(statement, locals) }
+      nil_sources(expr.exprs.last, locals)
     end
 
-    private def phi_sources(expr : IR::Phi) : Array(NilSource)
-      expr.incoming.flat_map { |incoming| nil_sources(incoming) }
+    private def phi_sources(expr : IR::Phi, locals : LocalSources) : Array(NilSource)
+      expr.incoming.flat_map { |incoming| nil_sources(incoming, locals.dup) }
+    end
+
+    private def rescue_sources(expr : IR::Rescue, locals : LocalSources) : Array(NilSource)
+      nil_sources(expr.body, locals.dup) + nil_sources(expr.rescue_body, locals.dup)
     end
 
     private def call_sources(call : IR::Call) : Array(NilSource)
       type = call.return_type.normalize
       if type.is_a?(IR::Type::Top)
         [NilSource.new(NilOrigin::UnknownCall, call.callee)]
-      elsif nil_union?(type)
+      elsif nil_carrying?(type)
         [NilSource.new(NilOrigin::Call, call.callee)]
       else
         [] of NilSource
       end
     end
 
-    private def branch_sources(branch : IR::Branch) : Array(NilSource)
+    private def branch_sources(branch : IR::Branch, locals : LocalSources) : Array(NilSource)
       if branch.predicate == IR::Predicate::Truthy && same_expression?(branch.subject, branch.then_branch)
-        return nil_sources(branch.else_branch)
+        return nil_sources(branch.else_branch, locals.dup)
       end
-      nil_sources(branch.then_branch) + nil_sources(branch.else_branch)
+      unique_sources(nil_sources(branch.then_branch, locals.dup) + nil_sources(branch.else_branch, locals.dup))
     end
 
-    # The `||` lowering duplicates the subject into the then arm, so both
-    # copies carry the same span.  Hand-built trees have no span, so fall back
-    # to a structural name.
-    private def same_expression?(left : IR::Expr, right : IR::Expr) : Bool
-      return false unless left.class == right.class
-      if (left_span = left.span) && (right_span = right.span)
-        return same_span?(left_span, right_span)
+    # Walks a statement for the bindings it leaves behind.  An arm that does
+    # not bind a name the other arm binds leaves the Ruby default nil there,
+    # and a loop may run zero times, so both cases merge an implicit nil.
+    private def apply_statement(expr : IR::Expr, locals : LocalSources) : Nil
+      case expr
+      when IR::Assign then nil_sources(expr, locals)
+      when IR::Seq    then expr.exprs.each { |statement| apply_statement(statement, locals) }
+      when IR::Branch then apply_branch(expr, locals)
+      when IR::Loop   then apply_loop(expr, locals)
+      when IR::Rescue then apply_rescue(expr, locals)
+      when IR::Return then apply_statement(expr.value, locals)
       end
-      name = expression_name(left)
-      !name.empty? && name == expression_name(right)
+      nil
+    end
+
+    private def apply_branch(branch : IR::Branch, locals : LocalSources) : Nil
+      then_locals = locals.dup
+      else_locals = locals.dup
+      apply_statement(branch.then_branch, then_locals)
+      apply_statement(branch.else_branch, else_locals)
+      merge_locals(locals, then_locals, else_locals)
+    end
+
+    private def apply_loop(loop : IR::Loop, locals : LocalSources) : Nil
+      body_locals = locals.dup
+      apply_statement(loop.body, body_locals)
+      merge_locals(locals, locals.dup, body_locals)
+    end
+
+    private def apply_rescue(rescue : IR::Rescue, locals : LocalSources) : Nil
+      body_locals = locals.dup
+      rescue_locals = locals.dup
+      apply_statement(rescue.body, body_locals)
+      apply_statement(rescue.rescue_body, rescue_locals)
+      merge_locals(locals, body_locals, rescue_locals)
+    end
+
+    private def merge_locals(into : LocalSources, left : LocalSources, right : LocalSources) : Nil
+      (left.keys | right.keys).each do |name|
+        left_sources = left[name]?
+        right_sources = right[name]?
+        sources = [] of NilSource
+        sources.concat(left_sources) if left_sources
+        sources.concat(right_sources) if right_sources
+        sources << NilSource.new(NilOrigin::Literal) if left_sources.nil? || right_sources.nil?
+        into[name] = unique_sources(sources)
+      end
+    end
+
+    private def unique_sources(sources : Array(NilSource)) : Array(NilSource)
+      sources.uniq { |source| {source.origin, source.name} }
+    end
+
+    # The `||` lowering duplicates the subject into the then arm, so the two
+    # IR expressions are structurally equal.  Spans, when both are present,
+    # confirm one source occurrence: an `if` that calls the same expression
+    # twice evaluates it twice and is not the subject's own value.
+    private def same_expression?(left : IR::Expr, right : IR::Expr) : Bool
+      if (left_span = left.span) && (right_span = right.span)
+        return false unless same_span?(left_span, right_span)
+      end
+      structurally_equal?(left, right)
     end
 
     private def same_span?(left : IR::SourceSpan, right : IR::SourceSpan) : Bool
@@ -322,13 +396,16 @@ module Tartan
         left.end_column == right.end_column
     end
 
-    private def expression_name(expr : IR::Expr) : String
-      case expr
-      when IR::Var     then "var:#{expr.name}"
-      when IR::Call    then "call:#{expr.callee}/#{expr.args.size}"
-      when IR::Literal then "literal:#{expr.value.inspect}"
-      else                  ""
-      end
+    private def structurally_equal?(left : IR::Expr, right : IR::Expr) : Bool
+      IR::Serializer.expr_shape(left) == IR::Serializer.expr_shape(right)
+    end
+
+    private def call_origin?(origin : NilOrigin) : Bool
+      origin == NilOrigin::Call || origin == NilOrigin::UnknownCall
+    end
+
+    private def nil_carrying?(type : IR::Type) : Bool
+      type.is_a?(IR::Type::NilTy) || nil_union?(type)
     end
 
     private def nil_union?(type : IR::Type) : Bool

@@ -119,6 +119,19 @@ describe Tartan::SignatureAudit do
     from_or = by_name["from_or"]
     Tartan::SignatureAudit.candidate_kind(from_or).should be_nil
     Tartan::SignatureAudit.nil_call_skip(from_or).should be_nil
+
+    # A nil handed through a local assignment chain keeps its origin: a nil
+    # literal is a finding, a nilable call is a cutoff naming the call.
+    Tartan::SignatureAudit.candidate_kind(by_name["from_local_literal"]).should_not be_nil
+    chain = by_name["from_local_chain"]
+    Tartan::SignatureAudit.candidate_kind(chain).should be_nil
+    if skip = Tartan::SignatureAudit.nil_call_skip(chain)
+      skip.reason.should contain("a call that may return nil (maybe_value)")
+    else
+      fail("expected a cutoff for a nil carried through locals")
+    end
+    Tartan::SignatureAudit.candidate_kind(by_name["reassigned_clean"]).should be_nil
+    Tartan::SignatureAudit.nil_call_skip(by_name["reassigned_clean"]).should be_nil
   end
 
   it "reports findings only when Lean rejects the obligation" do
