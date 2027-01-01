@@ -63,6 +63,9 @@ fi
 if [[ -f "$root/scripts/check_cruby_model.rb" ]]; then
   require_both "CRuby model" "ruby scripts/check_cruby_model.rb"
 fi
+if [[ -f "$root/scripts/check_cruby_clamps.rb" ]]; then
+  require_both "CRuby clamps" "ruby scripts/check_cruby_clamps.rb"
+fi
 if [[ -f "$root/scripts/check_corpus_fixtures.rb" ]]; then
   require_both "corpus fixtures" "ruby scripts/check_corpus_fixtures.rb"
 fi
