@@ -6,7 +6,7 @@
 # Runs `tartan c-verify` over every top-level .c file of a pinned CRuby source
 # tree (fetched into a cache, never committed) and compares the recognised
 # obligations and verdicts with scripts/cruby_clamps.json. --check fails on a
-# new refuted obligation, an unexpected cutoff, or any drift in the recorded
+# new refuted obligation, a new cutoff, or any drift in the recorded
 # counts; --write-baseline refreshes the baseline; --self-test exercises the
 # comparison and parsing without tartan or Lean. Exit codes: 0 baseline met,
 # 1 drift or refuted/cutoff obligation, 2 setup error.
@@ -85,7 +85,10 @@ def self_test
   ]
   cutoff['counts'] = { 'proven' => 1, 'refuted' => 0, 'cutoff' => 1 }
   problems = problems_for(base, cutoff)
-  raise "unexpected cutoff not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('cutoff') }
+  raise "new cutoff not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('cutoff') }
+
+  raise 'baselined refuted obligation rejected' unless problems_for(refuted, deep_copy(refuted)).empty?
+  raise 'baselined cutoff rejected' unless problems_for(cutoff, deep_copy(cutoff)).empty?
 
   drift = deep_copy(base)
   drift['files_parsed'] = 1
@@ -121,6 +124,15 @@ def self_test
 
   raise 'invalid JSON should not parse' unless parse_results('not json').nil?
 
+  Dir.mktmpdir('tartan-cruby-clamps-config') do |tree|
+    configure = File.join(tree, 'configure')
+    File.write(configure, "#!/bin/sh\nmkdir -p .ext/include/test/ruby\n: > .ext/include/test/ruby/config.h\n")
+    File.chmod(0o755, configure)
+    include_dir = ensure_config(tree)
+    expected = File.join(tree, '.ext', 'include', 'test')
+    raise "configured include dir wrong: #{include_dir.inspect}" unless include_dir == expected
+  end
+
   puts 'cruby_clamps self-test: comparison, drift and parser cases passed'
   0
 end
@@ -134,13 +146,20 @@ def run(options)
     warn "cruby_clamps: tartan binary not found at #{TARTAN_BIN}"
     return 2
   end
-  unless find_executable(ENV.fetch('TARTAN_CLANG', 'clang'))
-    warn 'cruby_clamps: clang is not on PATH'
+  clang = choose_clang
+  unless clang
+    warn 'cruby_clamps: no working clang on PATH (set TARTAN_CLANG)'
     return 2
   end
+  ENV['TARTAN_CLANG'] = clang
   tree = options[:tree] ? File.expand_path(options[:tree]) : locate_tree(options[:fetch])
   unless tree
     warn "cruby_clamps: no CRuby #{TAG} tree in #{CACHE_DIR}; pass --fetch or --tree"
+    return 2
+  end
+  config_include = ensure_config(tree)
+  unless config_include
+    warn "cruby_clamps: cannot configure the CRuby tree at #{tree}"
     return 2
   end
   files = Dir.glob(File.join(tree, '*.c'))
@@ -148,7 +167,7 @@ def run(options)
     warn "cruby_clamps: no .c files under #{tree}"
     return 2
   end
-  measured = measure(tree, files)
+  measured = measure(tree, files, config_include)
   if options[:json]
     puts JSON.pretty_generate(measured)
   else
@@ -201,8 +220,40 @@ rescue StandardError => error
   nil
 end
 
-def measure(tree, files)
-  includes = ['--include', File.join(tree, 'include'), '--include', tree]
+def ensure_config(tree)
+  existing = config_include_dir(tree)
+  return existing if existing
+  return nil unless configure_tree?(tree)
+
+  config_include_dir(tree)
+end
+
+def config_include_dir(tree)
+  config = Dir.glob(File.join(tree, '.ext', 'include', '*', 'ruby', 'config.h')).first
+  return nil unless config
+
+  File.dirname(config, 2)
+end
+
+def configure_tree?(tree)
+  warn "cruby_clamps: configuring #{tree}"
+  commands = []
+  # The shipped configure script knows the archive's layout; regenerating it
+  # with a newer autoconf can point config.h at headers the runner does not expose.
+  commands << ['sh', 'autogen.sh'] unless File.file?(File.join(tree, 'configure'))
+  commands << ['./configure', '--disable-install-doc']
+  commands.each do |command|
+    _output, error, status = Open3.capture3(*command, chdir: tree)
+    next if status.success?
+
+    warn "cruby_clamps: #{command.join(' ')} failed: #{first_line(error)}"
+    return false
+  end
+  true
+end
+
+def measure(tree, files, config_include)
+  includes = ['--include', File.join(tree, 'include'), '--include', tree, '--include', config_include]
   results = parallel_map(files) { |file| verify_file(file, includes, tree) }
   obligations = []
   parse_errors = []
@@ -329,14 +380,20 @@ def problems_for(baseline, current)
     after = current.dig('counts', key).to_i
     problems << "#{key} changed from #{before} to #{after}" if before != after
   end
-  current_obligations(current).each do |obligation|
-    problems << "refuted obligation #{describe(obligation)}" if obligation['verdict'] == 'refuted'
-    problems << "unexpected cutoff #{describe(obligation)}" if obligation['verdict'] == 'cutoff'
-  end
   before = obligation_keys(baseline_obligations(baseline))
   after = obligation_keys(current_obligations(current))
   (after - before).each { |key| problems << "new obligation #{key}" }
   (before - after).each { |key| problems << "missing obligation #{key}" }
+  # Refuted and cutoff verdicts are expected only when the baseline records
+  # them at the same location; a new or changed one fails above or here.
+  baselined = baseline_obligations(baseline).to_h { |row| [obligation_key(row), row['verdict']] }
+  current_obligations(current).each do |obligation|
+    key = obligation_key(obligation)
+    next if baselined[key] == obligation['verdict']
+
+    problems << "refuted obligation #{describe(obligation)}" if obligation['verdict'] == 'refuted'
+    problems << "unexpected cutoff #{describe(obligation)}" if obligation['verdict'] == 'cutoff'
+  end
   before_errors = parse_error_lines(baseline)
   after_errors = parse_error_lines(current)
   (after_errors - before_errors).each { |line| problems << "new parse error #{line}" }
@@ -363,8 +420,30 @@ def obligation_keys(obligations)
   end.sort
 end
 
+def obligation_key(obligation)
+  "#{obligation['file']}:#{obligation['line']}:#{obligation['function']}:#{obligation['shape']}"
+end
+
 def describe(obligation)
   "#{obligation['file']}:#{obligation['line']} #{obligation['function']} (#{obligation['shape']})"
+end
+
+def choose_clang
+  asked = ENV.fetch('TARTAN_CLANG', nil)
+  return asked if asked && !asked.empty? && clang_works?(asked)
+
+  candidates = ['clang'] + 22.downto(14).map { |v| "clang-#{v}" }
+  candidates.find { |name| clang_works?(name) }
+end
+
+# A clang whose resource headers are missing cannot preprocess <stddef.h>, so
+# every file degrades into error recovery and clamp obligations silently drop.
+def clang_works?(name)
+  path = find_executable(name)
+  return false unless path
+
+  _out, _err, status = Open3.capture3(path, '-E', '-x', 'c', '-', stdin_data: "#include <stddef.h>\n")
+  status.success?
 end
 
 def find_executable(name)

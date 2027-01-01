@@ -241,6 +241,68 @@ jobs:
       - name: Check wall-clock budgets
         run: ./scripts/benchmark.sh --check
 
+      - name: Check premise digests and conformance evidence
+        run: ruby scripts/check_premise_digests.rb --self-test && ruby scripts/check_premise_digests.rb --check
+
+      - name: Exercise the runtime observer and enforcement path
+        run: ./bin/tartan runtime --self-test
+
+      - name: Round-trip the pure IR back to Ruby
+        run: ruby scripts/check_round_trip.rb
+
+      - name: Validate the SARIF audit report
+        run: ruby scripts/check_sarif.rb --self-test && ruby scripts/check_sarif.rb --report corpus/crystal
+
+  self-coverage:
+    name: Self coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Cache libprism
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
+      - name: Set up Lean
+        uses: ./.github/actions/lean-setup
+        with:
+          build: true
+          lint: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Build tartan
+        run: shards build tartan
+
       # Informational: TARTAN's own source exercises the frontend on real code,
       # and the number is interesting even when it is low.
       - name: Report coverage on TARTAN itself
@@ -250,20 +312,61 @@ jobs:
       - name: Keep TARTAN's own coverage above the recorded floor
         run: ruby scripts/check_self_coverage.rb
 
-      - name: Check premise digests and conformance evidence
-        run: ruby scripts/check_premise_digests.rb --self-test && ruby scripts/check_premise_digests.rb --check
+  agreement:
+    name: Emitter agreement
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Exercise the runtime observer and enforcement path
-        run: ./bin/tartan runtime --self-test
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@47f17b5ecff0cc09e96fa95f5220311329bf4bc8 # v1
+        with:
+          crystal: '1.22.3'
+
+      - name: Cache shards
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/shards
+          key: ${{ runner.os }}-shards-${{ hashFiles('shard.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-shards-
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Cache libprism
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .cache/prism
+          key: ${{ runner.os }}-libprism-2.2.0
+
+      - name: Build libprism
+        run: ./scripts/build_prism.sh
+
+      - name: Point Crystal at libprism
+        # Appended to Crystal's own default, which a bare value would replace.
+        run: echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH):${{ github.workspace }}/.cache/prism/2.2.0/lib" >> "$GITHUB_ENV"
+
+      - name: Set up Lean
+        uses: ./.github/actions/lean-setup
+        with:
+          build: true
+          lint: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Build tartan
+        run: shards build tartan
 
       - name: Check emitter agreement on TARTAN and the source fixtures
         run: ruby scripts/check_agrees.rb src spec/fixtures/agrees
 
       - name: Tie agreement fixtures to real runtime results
         run: ruby scripts/check_agrees_source.rb --self-test
-
-      - name: Round-trip the pure IR back to Ruby
-        run: ruby scripts/check_round_trip.rb
 
   jit-diff:
     name: JIT differential (Ruby ${{ matrix.ruby }})
@@ -425,7 +528,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/tartan/cruby/ruby-4.1.0
-          key: ${{ runner.os }}-cruby-v4.1.0
+          key: ${{ runner.os }}-cruby-v4.1.0-configured
 
       - name: Check the CRuby length clamps
         run: ruby scripts/check_cruby_clamps.rb --fetch --check
@@ -641,6 +744,8 @@ jobs:
       - lean
       - corpus
       - coverage
+      - self-coverage
+      - agreement
       - jit-diff
       - zjit
       - cruby-corpus
@@ -656,6 +761,8 @@ jobs:
           test "${{ needs.lean.result }}" = "success"
           test "${{ needs.corpus.result }}" = "success"
           test "${{ needs.coverage.result }}" = "success"
+          test "${{ needs.self-coverage.result }}" = "success"
+          test "${{ needs.agreement.result }}" = "success"
           test "${{ needs.jit-diff.result }}" = "success"
           test "${{ needs.zjit.result }}" = "success"
           test "${{ needs.cruby-corpus.result }}" = "success"

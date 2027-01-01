@@ -158,6 +158,11 @@ module Tartan
         File.exists?(File.join(workspace, "lakefile.lean")) || File.exists?(File.join(workspace, "lakefile.toml"))
       end
 
+      # Whether a batch run can be started in this workspace at all.
+      def project?(workspace : String) : Bool
+        lean_project?(workspace)
+      end
+
       private def missing_project_message(workspace : String) : String
         "no Lean project in #{workspace}: expected lakefile.lean or lakefile.toml"
       end

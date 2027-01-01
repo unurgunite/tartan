@@ -474,11 +474,13 @@ tartan report lib --declarations declarations.json --runtime runtime-report.json
 
 Verifies every method under the given files or directories and writes one audit document instead of one output stream
 per command: the summary counts, proven obligations, refuted obligations with their witness, cutoffs with a reason and
-span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Paths are written relative to
-the working directory and the document carries no timestamp, so two runs over one tree are byte identical; the SARIF
-form uploads to GitHub code scanning. A file the frontend cannot read becomes one file-level cutoff rather than
-stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an execution
-error or a cutoff.
+span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Eligible methods of a file
+are checked in one batched `lake env lean` run before the per-method path is used, and the reports keep the same
+verdicts, witnesses and spans. Paths are written relative to the working directory and the document carries no
+timestamp, so two runs over one tree are byte identical; `ruby scripts/check_sarif.rb --report <path>` validates the
+SARIF 2.1.0 form in CI without uploading anything. A file the frontend cannot read becomes one file-level cutoff rather
+than stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an
+execution error or a cutoff.
 
 ### signature-audit
 
@@ -1133,6 +1135,7 @@ ruby scripts/check_cruby_model.rb --check
 ruby scripts/check_cruby_clamps.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_conformance_fuzz.rb --self-test
+ruby scripts/check_sarif.rb --self-test
 ruby scripts/check_runtime_sweep.rb --check
 ruby scripts/check_snapshot_pins.rb --self-test
 ruby scripts/check_c_sanitizers.rb --self-test
@@ -1375,17 +1378,28 @@ including negated conditions, so `if (RB_TYPE_P(x, T_ARRAY)) ... else ... RSTRIN
 the else path. The audit is deliberately narrow: guards are tracked through function bodies and `if` branches, and
 constructs outside that slice stay visible in the LowIR instead of being claimed as proved.
 
-Guard tracking follows negated conditions, early-return guards and loop conditions:
-`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a non-returning
-`rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its condition.
-Facts stop at a write to the variable and at control flow that joins paths the audit cannot order: a `goto` label
-reached with facts in force, a fallthrough into the next `switch` case, and a loop body that writes a guarded
-variable each record a `cutoff.unsupported_syntax` cutoff with the reason instead of assuming the facts still hold. The recognized guards are `RB_TYPE_P` (including the
-`__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
-`rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
-a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
-records the type it checks, and an access is cleared only by a guard of the matching type, so
-`RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
+Guard tracking is a must-dataflow fixpoint over the function's control flow graph: every `if`, `switch`, loop,
+`goto`, `break`, `continue` and `return` edge carries its facts, and a join keeps only facts that hold on every
+incoming path. `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a
+non-returning `rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its
+condition. Facts stop at a write to the variable. A write through a pointer, array element or struct field, and a
+call that takes a pointer or an address argument (`&x`), conservatively drops the affected facts: `&x` drops `x`,
+while a pointer variable or any other address expression drops all tracked facts. Calls whose arguments are values,
+literals or string literals keep the facts. Compatible facts about one variable coexist (`not array` and `string`
+both hold after `if (RB_TYPE_P(x, T_ARRAY)) ...; if (RB_TYPE_P(x, T_STRING))`), while a positive guard withdraws
+contradictory facts for that variable. Where a join drops a fact that some path carried (a `goto` label reached with
+facts in force, a fallthrough into the next `switch` case, a loop body that writes a guarded variable), the audit
+records a `cutoff.unsupported_syntax` cutoff naming the dropped facts instead of assuming they still hold. The
+recognized guards are `RB_TYPE_P` (including the `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to),
+`Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` comparisons; a bare guard call statement
+protects the rest of its block, a local assigned from a string factory such as `rb_str_new` or `rb_str_buf_new`
+carries a string guard until the next write, and a simple local helper that leaves its first parameter guarded on
+every return or whose return expression is a guard is treated as a guard. A guard the dataflow cannot model (a
+helper that guards only some paths, or a guard inside an unmodelled `||` condition) is reported as a
+`cutoff.unsupported_syntax` cutoff rather than silently trusted. Field paths (`s->field`) and constant array
+subscripts (`a[0]`) are keyed separately from the base variable. Each guard records the type it checks, and an
+access is cleared only by a guard of the matching type, so `RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is
+reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as
@@ -1398,8 +1412,10 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
-checked as Lean obligations: 8 obligations in 3 files, all proven, and the pre-fix slice clamp refuted. The sweep is
-checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps `scripts/cruby_clamps.json`.
+checked as Lean obligations: 15 clamp obligations in 5 files (8 proven, 1 refuted, 6 cutoff) and 219 element-access
+bounds obligations in 39 files (1 proven, 218 refuted at `index = 0, len = 0` because the model has no path
+preconditions). The refuted clamp is `rb_str_slice_bang`, whose witness is excluded by an earlier branch. The sweep is checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps
+`scripts/cruby_clamps.json`.
 [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid
 (`ruby scripts/check_cruby_model.rb --check`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
@@ -1412,8 +1428,18 @@ reads like a clamp is left out. The obligation is that the stored `len` is at mo
 over the width reported by the selected Clang target (`Int64` on 64-bit targets, `Int32` on 32-bit targets, matching
 the `rb_len_t` proved as `Tartan.CRuby.Length.clamp32_bound`); `--platform ilp32` or `--platform lp64` overrides the
 inference.
-A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
-obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
+A condition or stored value written in an equivalent form is reduced to the same shape first: operands in either
+order, the two sides of a comparison swapped, the same constant folded into both sides, and a negative offset written
+as `orig - pos` or `orig + -pos`. A rejected proof is reported as refuted only when Lean accepts the negated bound at
+one concrete input; otherwise the obligation stays a cutoff. A clamp-shaped statement whose condition names the
+variables it stores or reads but is not one of the two shapes is reported as an `unrecognised` cutoff with a reason,
+while a condition naming none of them (such as `if (last)`) stays silent.
+`tartan c-verify` also recognises element accesses through `RARRAY_AREF(ary, i)`, `RARRAY_PTR(ary)[i]` or
+`*(RARRAY_PTR(ary) + i)`, and `RSTRING_PTR(str)[i]` or `*(RSTRING_PTR(str) + i)`. When the function reads
+`len = RARRAY_LEN(ary)` or `len = RSTRING_LEN(str)` and an enclosing check rejects `i < 0 || len <= i` with `return` or
+`raise`, the access is an obligation that Lean proves `0 ≤ i < len`; an access with no such guard is refuted at the witness
+`index = 0, len = 0`. The guarded fixtures are `spec/fixtures/cruby_c/bounds_guarded.c` and `bounds_ptr_guarded.c`, and the
+unguarded ones are `bounds_unguarded.c` and `bounds_ptr_unguarded.c`. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
 Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
 emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For
