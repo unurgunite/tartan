@@ -17,6 +17,7 @@ typedef enum ruby_value_type {
 #define StringValue(v) check_type((VALUE)(v), T_STRING)
 #define RARRAY_LEN(v) rarray_len((VALUE)(v))
 #define RARRAY_PTR(v) rarray_ptr((VALUE)(v))
+#define RARRAY_AREF(v, i) rarray_aref((VALUE)(v), (long)(i))
 #define RSTRING_LEN(v) rstring_len((VALUE)(v))
 #define RSTRING_PTR(v) rstring_ptr((VALUE)(v))
 #define RSTRING_GETMEM(v, p, l) ((p) = rstring_ptr((VALUE)(v)), (l) = rstring_len((VALUE)(v)))
@@ -40,6 +41,7 @@ void check_type(VALUE v, ruby_value_type t);
 void rb_check_type(VALUE v, int t);
 long rarray_len(VALUE v);
 VALUE *rarray_ptr(VALUE v);
+VALUE rarray_aref(VALUE v, long i);
 long rstring_len(VALUE v);
 char *rstring_ptr(VALUE v);
 long rhash_size(VALUE v);

@@ -93,7 +93,6 @@ module Tartan
           raise Unsupported.new("method signature has no return arrow") unless arrow
           params_text = text[0, arrow].strip
           return_text = text[(arrow + 2)..].strip
-          raise Unsupported.new("block types are not supported") if return_text.includes?('{')
           params = read_params(params_text, line)
           if repeated = repeated_parameter(params)
             raise Unsupported.new("parameter #{repeated} is repeated")
@@ -102,7 +101,8 @@ module Tartan
         end
 
         private def read_params(text : String, _line : Int32) : Array(Declarations::Parameter)
-          inner = parentheses_inner(text)
+          inner, rest = parentheses_parts(text)
+          validate_block_clause(rest)
           return [] of Declarations::Parameter if inner.strip.empty?
           params = [] of Declarations::Parameter
           TypeReader.split_top(inner, ',').each_with_index do |token, index|
@@ -112,7 +112,8 @@ module Tartan
           params
         end
 
-        private def parentheses_inner(text : String) : String
+        private def parentheses_parts(text : String) : Tuple(String, String)
+          text = text.strip
           unless text.starts_with?('(')
             raise Unsupported.new("method parameters are not parenthesized")
           end
@@ -121,11 +122,30 @@ module Tartan
             depth += 1 if char == '('
             depth -= 1 if char == ')'
             if depth.zero?
-              raise Unsupported.new("block types are not supported") if index < text.size - 1
-              return text[1, index - 1]
+              inner = text[1, index - 1]
+              rest = index + 1 < text.size ? text[(index + 1)..] : ""
+              return {inner, rest}
             end
           end
           raise Unsupported.new("unbalanced parentheses in parameters")
+        end
+
+        # A method block clause follows the parameter list: `{ (T) -> U }`, or
+        # `?{ ... }` when the block is optional.  Blocks are yielded rather than
+        # passed positionally, so the clause is validated and not added as a
+        # parameter of the declaration.
+        private def validate_block_clause(rest : String) : Nil
+          text = rest.strip
+          return if text.empty?
+          if text.starts_with?('{')
+            TypeReader.read_rbs(text)
+            return
+          end
+          if text.starts_with?("?{")
+            TypeReader.read_rbs(text[1..])
+            return
+          end
+          raise Unsupported.new("block types are not supported")
         end
 
         private def read_param(token : String, index : Int32) : Declarations::Parameter
