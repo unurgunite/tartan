@@ -37,12 +37,21 @@ private def witness_lake : String
   "#!/bin/sh\nfor argument in \"$@\"; do file=\"$argument\"; done\ncase \"$(cat \"$file\")\" in *_witness*) exit 0 ;; esac\nexit 1\n"
 end
 
-private def run_c_verify(names : Array(String), format : String = "text") : {Int32, String, String}
+private def run_c_verify_inferred(names : Array(String), format : String = "text") : {Int32, String, String}
   output = IO::Memory.new
   error = IO::Memory.new
   dir = File.dirname(cruby_clamp_fixture(names.first))
   paths = names.map { |name| cruby_clamp_fixture(name) }
   code = Tartan::CLI.run(["c-verify", "--include", dir, "--format", format] + paths, output, error)
+  {code, output.to_s, error.to_s}
+end
+
+private def run_c_verify(names : Array(String), format : String = "text") : {Int32, String, String}
+  output = IO::Memory.new
+  error = IO::Memory.new
+  dir = File.dirname(cruby_clamp_fixture(names.first))
+  paths = names.map { |name| cruby_clamp_fixture(name) }
+  code = Tartan::CLI.run(["c-verify", "--include", dir, "--platform", "lp64", "--format", format] + paths, output, error)
   {code, output.to_s, error.to_s}
 end
 
@@ -105,6 +114,25 @@ describe Tartan::Backends::Lean4::CrubyEmitter do
     source.should contain("Int64.maxValue")
     source.should contain("  decide")
   end
+
+  it "states the obligation over Int32 on an ilp32 platform" do
+    clamp = cruby_clamp_audit("slice_clamp.c").functions.first.clamps.first
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit(clamp, Tartan::Backends::Lean4::CrubyEmitter::Width::W32)
+
+    source.should contain("def clamp_slice_clamp (orig_len pos len : Int32) : Int32 :=")
+    source.should contain("theorem clamp_slice_clamp_bound (orig_len pos len : Int32) :")
+    source.should contain("rw [Int32.le_iff_toInt_le]")
+  end
+
+  it "states a 32-bit refutation with Int32 literals" do
+    clamp = cruby_clamp_audit("slice_clamp_legacy.c").functions.first.clamps.first
+    witness = Tartan::Backends::Lean4::CrubyEmitter::Witness.new(0_i64, 1_i64, Int32::MAX.to_i64)
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit_witness(
+      clamp, witness, Tartan::Backends::Lean4::CrubyEmitter::Width::W32)
+
+    source.should contain("(0 : Int32)")
+    source.should contain("Int32.maxValue")
+  end
 end
 
 describe Tartan::CLI do
@@ -131,6 +159,54 @@ describe Tartan::CLI do
 
     code.should eq(2)
     error.to_s.should contain("unknown format")
+  end
+
+  it "infers the platform width from the selected Clang target" do
+    clang = Process.find_executable("clang")
+    fail "clang is not on PATH" unless clang
+    dir = File.join(Dir.tempdir, "tartan-c-verify-clang-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir(dir)
+    wrapper = File.join(dir, "clang")
+    File.write(wrapper, <<-SH)
+      #!/bin/sh
+      for argument in "$@"; do
+        if [ "$argument" = "-dM" ]; then
+          echo "#define __SIZEOF_POINTER__ 4"
+          exit 0
+        fi
+      done
+      exec "#{clang}" "$@"
+      SH
+    File.chmod(wrapper, 0o755)
+    original = ENV["TARTAN_CLANG"]?
+    ENV["TARTAN_CLANG"] = wrapper
+    with_c_verify_lake("#!/bin/sh\nfor argument in \"$@\"; do file=\"$argument\"; done\ngrep -q \"(orig_len pos len : Int32)\" \"$file\"\n") do
+      code, output, _error = run_c_verify_inferred(["slice_clamp.c"])
+
+      code.should eq(0)
+      output.should contain("clamp bound proven")
+    end
+  ensure
+    if original
+      ENV["TARTAN_CLANG"] = original
+    else
+      ENV.delete("TARTAN_CLANG")
+    end
+    if wrapper
+      File.delete(wrapper) if File.exists?(wrapper)
+    end
+    if dir
+      Dir.delete(dir) if Dir.exists?(dir)
+    end
+  end
+
+  it "rejects an unknown platform" do
+    error = IO::Memory.new
+    path = cruby_clamp_fixture("slice_clamp.c")
+    code = Tartan::CLI.run(["c-verify", "--platform", "vax", path], IO::Memory.new, error)
+
+    code.should eq(2)
+    error.to_s.should contain("unknown platform")
   end
 
   it "proves every obligation when Lean accepts every module" do
