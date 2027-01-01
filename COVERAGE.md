@@ -171,10 +171,10 @@ be cut off, it may not be refuted.
 
 ## What the numbers look like on real code
 
-As a snapshot taken 2026-12-15 with `./bin/tartan coverage /path/to/docscribe/lib --format text`,
-over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 305 proven, 10 conditional,
-0 refuted, 18 open premises, `proven_ratio` 0.2212 and `effective_proven_ratio` 0.2284. The declaration
-document run (`--declarations DECL3`) reported 370 proven and ratio 0.2683 on the same date. These are
+As a snapshot taken 2026-12-31 with `./bin/tartan coverage /path/to/docscribe/lib --format text`,
+over docscribe's `lib/` (76 files, Ruby) the run reports 1,379 methods: 322 proven, 10 conditional,
+0 refuted, 18 open premises, `proven_ratio` 0.2335 and `effective_proven_ratio` 0.2408. The declaration
+document run (`--declarations DECL3`) reported 401 proven and ratio 0.2908 on the same date. These are
 external snapshots; repository numbers are re-measured by `./scripts/measure.sh` and checked with
 `./scripts/measure.sh --check` against `scripts/measurements.txt`. The rate is low because Ruby writes down almost no
 types: a method whose goal is `Top`
