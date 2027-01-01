@@ -359,6 +359,8 @@ module Tartan
         --include DIR      Add an include directory for Clang (repeatable)
         --declarations PATH
                            Link C functions to RBS-derived declarations
+        --compile-commands PATH
+                           Read -I flags from a compile_commands.json
         --format FORMAT    text or json (default: text)
         -h, --help       Show this help
 
@@ -397,8 +399,15 @@ module Tartan
 
       Options:
         --include DIR      Add an include directory for Clang (repeatable)
+        --compile-commands PATH
+                           Read -I flags from a compile_commands.json
         --format FORMAT    text or json (default: text)
         -h, --help       Show this help
+
+      Without --include, a compile_commands.json beside the file (or above it)
+      supplies include paths, and otherwise the Ruby headers of the Ruby on
+      PATH are used. Proven and refuted verdicts are cached under the proof
+      cache directory; a cached result prints (cached) and does not run Lean.
 
       Exit codes: 0 every obligation was proven, 1 a clamp was refuted, 2 a
       clang, Lean or option error, 3 an obligation stayed a cutoff.
@@ -2365,6 +2374,7 @@ module Tartan
     class CAuditOptions
       getter paths = [] of String
       getter includes = [] of String
+      property compile_commands : String?
       property format = "text"
       property declarations : String?
     end
@@ -2385,9 +2395,17 @@ module Tartan
       end
       loaded = load_c_audit_declarations(options, error)
       return EXIT_ERROR unless loaded[:ok]
-      report = Tartan::Frontends::CrubyC.audit(options.paths, options.includes, loaded[:set])
+      report = Tartan::Frontends::CrubyC.audit(options.paths, c_audit_includes(options), loaded[:set])
       c_audit_output(report, options.format, output)
       report.findings? ? EXIT_REFUTED : EXIT_OK
+    end
+
+    private def self.c_audit_includes(options : CAuditOptions) : Array(String)
+      includes = options.includes.dup
+      if database = options.compile_commands
+        options.paths.each { |path| includes.concat(Frontends::CrubyC::Parser.read_compile_database(database, path)) }
+      end
+      includes
     end
 
     private def self.c_audit_output(
@@ -2434,9 +2452,9 @@ module Tartan
         value = c_audit_value(args, index, arg, error) || return
         options.includes << value
         2
-      when "--declarations"
+      when "--declarations", "--compile-commands"
         value = c_audit_value(args, index, arg, error) || return
-        options.declarations = value
+        arg == "--declarations" ? options.declarations = value : options.compile_commands = value
         2
       else
         0
@@ -2543,6 +2561,7 @@ module Tartan
     class CVerifyOptions
       getter paths = [] of String
       getter includes = [] of String
+      property compile_commands : String?
       property format = "text"
     end
 
@@ -2570,7 +2589,7 @@ module Tartan
         return EXIT_ERROR
       end
       results = begin
-        Diagnostics::CrubyVerifier.check(options.paths, options.includes, lake)
+        Diagnostics::CrubyVerifier.check(options.paths, c_verify_includes(options), lake)
       rescue ex : Frontends::CrubyC::ParseError
         error.puts "tartan c-verify: #{ex.message}"
         return EXIT_ERROR
@@ -2581,6 +2600,14 @@ module Tartan
         c_verify_text(results, output)
       end
       c_verify_exit(results)
+    end
+
+    private def self.c_verify_includes(options : CVerifyOptions) : Array(String)
+      includes = options.includes.dup
+      if database = options.compile_commands
+        options.paths.each { |path| includes.concat(Frontends::CrubyC::Parser.read_compile_database(database, path)) }
+      end
+      includes
     end
 
     private def self.c_verify_exit(results : Array(Diagnostics::CrubyVerifier::Result)) : Int32
@@ -2617,13 +2644,17 @@ module Tartan
     private def self.parse_c_verify_flag(args : Array(String), index : Int32, options : CVerifyOptions, error : IO) : Int32?
       arg = args[index]
       case arg
-      when "--format", "--include"
+      when "--format", "--include", "--compile-commands"
         value = args[index + 1]?
         unless value
           error.puts "tartan c-verify: #{arg} requires a value"
           return
         end
-        arg == "--format" ? options.format = value : options.includes << value
+        case arg
+        when "--format"           then options.format = value
+        when "--include"          then options.includes << value
+        when "--compile-commands" then options.compile_commands = value
+        end
         2
       else
         0
@@ -2634,6 +2665,7 @@ module Tartan
       results.each do |result|
         label = result.shape == "bounds" ? "element bound" : "clamp bound"
         line = "#{result.span}: #{result.function}: #{label} #{result.verdict.to_token}"
+        line += " (cached)" if result.cached?
         if witness = result.witness
           line += " (orig=#{witness.orig}, pos=#{witness.pos}, len=#{witness.len})"
         elsif bounds = result.bounds_witness
@@ -2663,6 +2695,7 @@ module Tartan
         json.field "function", result.function
         json.field "shape", result.shape
         json.field "verdict", result.verdict.to_token
+        json.field "cached", true if result.is_a?(Diagnostics::CrubyVerifier::Result) && result.cached?
         if witness = result.witness
           write_c_verify_witness(json, witness)
         end

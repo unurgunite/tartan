@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "tag": "v4.1.0",
+  "files_total": 114,
+  "files_parsed": 113,
+  "files_with_obligations": 3,
+  "obligations": [
+    {
+      "file": "array.c",
+      "line": 4631,
+      "function": "ary_slice_bang_by_rb_ary_splice",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "array.c",
+      "line": 7537,
+      "function": "binomial_coefficient",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "re.c",
+      "line": 3321,
+      "function": "match_aref",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 3575,
+      "function": "rb_str_subpos",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 6642,
+      "function": "rb_str_update",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 8939,
+      "function": "rb_str_bit_count",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 9079,
+      "function": "rb_str_bit_index",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 9380,
+      "function": "str_byte_substr",
+      "shape": "subtractive",
+      "verdict": "proven"
+    }
+  ],
+  "counts": {
+    "proven": 8,
+    "refuted": 0,
+    "cutoff": 0
+  },
+  "parse_errors": [
+    {
+      "file": "addr2line.c",
+      "message": "tartan c-verify: clang could not parse <tree>/addr2line.c: In file included from <tree>/addr2line.c:20:"
+    }
+  ]
+}
