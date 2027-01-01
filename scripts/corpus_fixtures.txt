@@ -7,4 +7,4 @@ verify	spec/fixtures/cruby_corpus/cutoff_untyped_parameter.rb	Echo#echo	cutoff.m
 audit	spec/fixtures/cruby_c/safe.c	safe_array	clean
 audit	spec/fixtures/cruby_c/unsafe.c	unsafe_array	finding:RARRAY_LEN
 audit	spec/fixtures/cruby_c/goto_guard.c	after_goto	finding:RSTRING_LEN
-audit	spec/fixtures/cruby_c/goto_guard.c	guarded_forward_goto	clean
+audit	spec/fixtures/cruby_c/goto_guard.c	guarded_forward_goto	cutoff.unsupported_syntax

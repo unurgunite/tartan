@@ -90,7 +90,9 @@ fi
 if [[ -f "$root/scripts/check_conformance_fuzz.rb" ]]; then
   require_both "conformance fuzzer" "ruby scripts/check_conformance_fuzz.rb"
 fi
-
+if [[ -f "$root/scripts/check_sarif.rb" ]]; then
+  require_both "SARIF report" "ruby scripts/check_sarif.rb"
+fi
 if [[ -f "$root/scripts/check_runtime_sweep.rb" ]]; then
   require_both "runtime sweep" "ruby scripts/check_runtime_sweep.rb"
 fi
