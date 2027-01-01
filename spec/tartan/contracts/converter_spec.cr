@@ -62,7 +62,9 @@ describe Tartan::Contracts::Converter do
     init = converter_signature(result, "Parser::Engine#initialize")
     init.params.first.kind.should eq(Tartan::Contracts::Declarations::Kind::Optional)
     init.params.first.type.should eq(Tartan::IR::Type::Union.new([
-      Tartan::IR::Type::Nominal.new("Proc"),
+      Tartan::IR::Type::Proc.new([
+        Tartan::IR::Type::Nominal.new("Diagnostic"),
+      ], Tartan::IR::Type::Top.new),
       Tartan::IR::Type::NilTy.new,
     ]).normalize)
 
@@ -79,8 +81,16 @@ describe Tartan::Contracts::Converter do
     diagnostic.params.first.type.should eq(Tartan::IR::Type::StringTy.new)
     diagnostic.return_type.should eq(Tartan::IR::Type::Nominal.new("Parser::Diagnostic"))
     callback = converter_signature(result, "Parser::Engine#callback")
-    callback.params.first.type.should eq(Tartan::IR::Type::Nominal.new("Proc"))
+    callback.params.first.type.should eq(Tartan::IR::Type::Proc.new([
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]).normalize,
+    ], Tartan::IR::Type::BoolTy.new))
     callback.return_type.should eq(Tartan::IR::Type::IntTy.new)
+
+    loaded = Tartan::Contracts::Declarations.from_json(result.document)
+    reloaded = loaded.lookup("Parser::Engine", "callback", false)
+    reloaded.should_not be_nil
+    reloaded.try(&.params.first.type).should eq(callback.params.first.type)
   end
 
   it "still diagnoses a procedure type with an unsupported parameter type" do

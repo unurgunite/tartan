@@ -150,10 +150,9 @@ module Tartan
           raise Unsupported.new("unsupported RBS type #{text.inspect}")
         end
 
-        # A procedure `^(A) -> B` or block `{ (A) -> B }` type is a Ruby
-        # Proc, the nominal class the frontend already uses for blocks.  The
-        # declaration language has no arrow syntax, so the signature is kept
-        # and its parameter and return types are still parsed for diagnostics.
+        # A procedure `^(A) -> B` or block `{ (A) -> B }` type becomes the
+        # structural `IR::Type::Proc` with its parameter and return types, so
+        # the declaration records the shape rather than a bare `Proc` name.
         private def proc_rbs(text : String, depth : Int32) : IR::Type
           body = if text.starts_with?('^')
                    text[1..].strip
@@ -167,30 +166,38 @@ module Tartan
           params_text = body[0, arrow].strip
           return_text = body[(arrow + 2)..].strip
           raise Unsupported.new("procedure type has no return type") if return_text.empty?
-          proc_params(params_text, depth)
-          parse_rbs(return_text, depth + 1)
-          IR::Type::Nominal.new("Proc")
+          params = proc_params(params_text, depth)
+          ret = parse_rbs(return_text, depth + 1)
+          IR::Type::Proc.new(params, ret)
         end
 
-        private def proc_params(text : String, depth : Int32) : Nil
+        private def proc_params(text : String, depth : Int32) : Array(IR::Type)
           unless text.starts_with?('(')
             raise Unsupported.new("procedure parameters are not parenthesized")
           end
           inner, rest = parentheses_parts(text)
+          params = [] of IR::Type
           unless inner.strip.empty?
             split_top(inner, ',').each do |token|
               next if token.strip.empty?
-              proc_param(token, depth + 1)
+              params << proc_param(token, depth + 1)
             end
           end
           rest = rest.strip
-          return if rest.empty?
-          if rest.starts_with?('{') || rest.starts_with?("?{")
+          if !rest.empty? && (rest.starts_with?('{') || rest.starts_with?("?{"))
             block = rest.starts_with?('?') ? rest[1..] : rest
-            proc_rbs(block, depth + 1)
-            return
+            proc_block_param(params, block, depth + 1)
+          elsif !rest.empty?
+            raise Unsupported.new("unsupported procedure type #{text.inspect}")
           end
-          raise Unsupported.new("unsupported procedure type #{text.inspect}")
+          params
+        end
+
+        # A procedure type can carry its own block clause; the block becomes
+        # one more parameter so the type records the block shape.
+        private def proc_block_param(params : Array(IR::Type), block : String, depth : Int32) : Nil
+          block_type = proc_rbs(block, depth)
+          params << block_type
         end
 
         private def parentheses_parts(text : String) : Tuple(String, String)
@@ -206,12 +213,13 @@ module Tartan
           raise Unsupported.new("unbalanced parentheses in procedure type")
         end
 
-        private def proc_param(token : String, depth : Int32) : Nil
+        private def proc_param(token : String, depth : Int32) : IR::Type
           text = token.strip
           raise Unsupported.new("empty procedure parameter") if text.empty?
+          optional = text.starts_with?('?')
           if text.starts_with?("**")
             text = text[2..].strip
-          elsif text.starts_with?('*') || text.starts_with?('?')
+          elsif text.starts_with?('*') || optional
             text = text[1..].strip
           end
           raise Unsupported.new("missing type for procedure parameter") if text.empty?
@@ -219,7 +227,9 @@ module Tartan
             prefix = match[1].strip
             text = prefix unless prefix.ends_with?("|") || prefix.ends_with?("&")
           end
-          parse_rbs(text, depth)
+          type = parse_rbs(text, depth)
+          return type unless optional
+          IR::Type::Union.new([type, IR::Type::NilTy.new]).normalize
         end
 
         private def parse_rbs_union(text : String, depth : Int32) : IR::Type?
