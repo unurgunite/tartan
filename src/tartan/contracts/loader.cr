@@ -102,19 +102,24 @@ module Tartan
         return nilable(text, depth) if text.ends_with?(NILABLE)
         return tuple(text, depth) if text.starts_with?(TUPLE)
         if open = generic_open(text)
-          name = text[0, open]
-          raise Error.new("missing type name in #{text}") unless NAME.matches?(name)
-          inner = text[(open + 1)..-2]
-          raise Error.new("empty type arguments in #{text}") if inner.strip.empty?
-          args = split_list(inner, ',').map do |arg|
-            raise Error.new("empty type argument in #{text}") if arg.empty?
-            parse_text(arg, depth + 1)
-          end
-          return IR::Type::Nominal.new(name, args)
+          return generic(text, open, depth)
         end
         raise Error.new("malformed type #{text}") if text.includes?('(') || text.includes?(')')
         raise Error.new("malformed type #{text}") unless NAME.matches?(text)
         IR::Type::Nominal.new(text)
+      end
+
+      private def generic(text : String, open : Int32, depth : Int32) : IR::Type
+        name = text[0, open]
+        raise Error.new("missing type name in #{text}") unless NAME.matches?(name)
+        inner = text[(open + 1)..-2]
+        raise Error.new("empty type arguments in #{text}") if inner.strip.empty?
+        args = split_list(inner, ',').map do |arg|
+          raise Error.new("empty type argument in #{text}") if arg.empty?
+          parse_text(arg, depth + 1)
+        end
+        return IR::Type::Proc.new(args[0, args.size - 1], args.last) if name == "Proc" && !args.empty?
+        IR::Type::Nominal.new(name, args)
       end
 
       # The first parenthesis must close on the last character; anything else
