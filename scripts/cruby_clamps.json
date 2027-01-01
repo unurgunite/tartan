@@ -2,8 +2,8 @@
   "schema_version": 1,
   "tag": "v4.1.0",
   "files_total": 114,
-  "files_parsed": 113,
-  "files_with_obligations": 38,
+  "files_parsed": 114,
+  "files_with_obligations": 39,
   "obligations": [
     {
       "file": "array.c",
@@ -1378,6 +1378,104 @@
       "verdict": "refuted"
     },
     {
+      "file": "string.c",
+      "line": 3575,
+      "function": "rb_str_subpos",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 3870,
+      "function": "rb_str_set_len",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 5323,
+      "function": "rb_str_rindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
+      "line": 5458,
+      "function": "rb_str_byterindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
+      "line": 6642,
+      "function": "rb_str_update",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 7078,
+      "function": "rb_str_slice_bang",
+      "shape": "additive",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 7284,
+      "function": "rb_str_sub_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 7681,
+      "function": "rb_str_getbyte",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 8939,
+      "function": "rb_str_bit_count",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 9079,
+      "function": "rb_str_bit_index",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 9380,
+      "function": "str_byte_substr",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 13616,
+      "function": "rb_str_enumerate_bytes",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 14156,
+      "function": "rb_str_chop_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 14326,
+      "function": "str_shrink",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
       "file": "struct.c",
       "line": 151,
       "function": "struct_set_members",
@@ -1547,14 +1645,9 @@
     }
   ],
   "counts": {
-    "proven": 4,
-    "refuted": 212,
-    "cutoff": 4
+    "proven": 9,
+    "refuted": 219,
+    "cutoff": 6
   },
-  "parse_errors": [
-    {
-      "file": "string.c",
-      "message": "no JSON output: Unhandled exception: Arithmetic overflow (OverflowError)"
-    }
-  ]
+  "parse_errors": []
 }

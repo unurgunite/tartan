@@ -72,8 +72,9 @@ function's earlier `beg != 0` branch excludes; the obligation model has no preco
 | `string.c` | `rb_str_bit_index` | 9079 | proven |
 | `string.c` | `str_byte_substr` | 9380 | proven |
 
-Counts: 114 top-level `.c` files, 114 parsed by Clang, 109 with no recognised clamp, 5 with obligations (15 in total:
-8 proven, 1 refuted, 6 cutoff).
+Counts: 114 top-level `.c` files, 114 parsed by Clang, 39 with obligations (234 in total: 9 proven, 219 refuted,
+6 cutoff). The clamp obligations are 15 in 5 files (8 proven, 1 refuted, 6 cutoff); the other 219 are element-access
+bounds obligations (1 proven, 218 refuted).
 
 The check command is:
 

@@ -216,7 +216,7 @@ module Tartan
         max = width == Backends::Lean4::CrubyEmitter::Width::W32 ? Int32::MAX.to_i64 : Int64::MAX
         pool = boundary.dup
         boundary.each do |value|
-          [0_i64 &- value, value &- 1_i64, value &+ 1_i64, max &- value].each do |candidate|
+          [wrap_sub(0_i64, value, width), wrap_sub(value, 1_i64, width), wrap_add(value, 1_i64, width), wrap_sub(max, value, width)].each do |candidate|
             pool << candidate unless pool.includes?(candidate)
           end
         end

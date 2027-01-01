@@ -200,6 +200,29 @@ describe Tartan::CLI do
     end
   end
 
+  it "reads the Clang pointer size in bytes as bits" do
+    dir = File.join(Dir.tempdir, "tartan-pointer-bits-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir(dir)
+    wrapper = File.join(dir, "clang")
+    File.write(wrapper, "#!/bin/sh\necho '#define __SIZEOF_POINTER__ 8'\n")
+    File.chmod(wrapper, 0o755)
+    original = ENV["TARTAN_CLANG"]?
+    ENV["TARTAN_CLANG"] = wrapper
+    Tartan::Frontends::CrubyC::Parser.pointer_bits.should eq(64)
+  ensure
+    if original
+      ENV["TARTAN_CLANG"] = original
+    else
+      ENV.delete("TARTAN_CLANG")
+    end
+    if wrapper
+      File.delete(wrapper) if File.exists?(wrapper)
+    end
+    if dir
+      Dir.delete(dir) if Dir.exists?(dir)
+    end
+  end
+
   it "rejects an unknown platform" do
     error = IO::Memory.new
     path = cruby_clamp_fixture("slice_clamp.c")
@@ -395,6 +418,12 @@ describe Tartan::Diagnostics::CrubyVerifier do
     pool = Tartan::Diagnostics::CrubyVerifier.search_pool
     old.each { |value| pool.should contain(value) }
     (pool - old).should_not be_empty
+  end
+
+  it "keeps the 32-bit witness pool within Int32" do
+    width = Tartan::Backends::Lean4::CrubyEmitter::Width::W32
+    pool = Tartan::Diagnostics::CrubyVerifier.search_pool(width)
+    pool.each { |value| (value >= Int32::MIN.to_i64 && value <= Int32::MAX.to_i64).should be_true }
   end
 end
 

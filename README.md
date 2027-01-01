@@ -1409,9 +1409,9 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
-checked as Lean obligations: 8 clamp obligations in 4 files (all proven) and 219 element-access bounds obligations
-(1 proven, 218 refuted at `index = 0, len = 0` because the model has no path preconditions), and the pre-fix slice
-clamp refuted. The sweep is checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps
+checked as Lean obligations: 15 clamp obligations in 5 files (8 proven, 1 refuted, 6 cutoff) and 219 element-access
+bounds obligations in 39 files (1 proven, 218 refuted at `index = 0, len = 0` because the model has no path
+preconditions). The refuted clamp is `rb_str_slice_bang`, whose witness is excluded by an earlier branch. The sweep is checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps
 `scripts/cruby_clamps.json`.
 [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid
 (`ruby scripts/check_cruby_model.rb --check`).

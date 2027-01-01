@@ -89,7 +89,7 @@ module Tartan
           return unless status.success?
           output.to_s.each_line do |line|
             if match = line.match(/\A#define __SIZEOF_POINTER__ (\d+)/)
-              return match[1].to_i32
+              return match[1].to_i32 * 8
             end
           end
           nil
