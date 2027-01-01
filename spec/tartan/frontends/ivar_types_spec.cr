@@ -21,6 +21,22 @@ private def nil_or_string : Tartan::IR::Type
   ]).normalize
 end
 
+private def buffer_with(source_methods : String) : String
+  <<-RUBY
+    class Buffer
+      def initialize
+        @source = nil
+      end
+
+      def reset
+        @source = ""
+      end
+
+      #{source_methods}
+    end
+    RUBY
+end
+
 describe "instance variable types across methods" do
   it "sees a write made in a method defined after the reader" do
     source = <<-RUBY
@@ -110,5 +126,93 @@ describe "instance variable types across methods" do
     outcome = Tartan::Verify.source(source, "counter.rb", declarations, lake: nil)
     entry = outcome.entries.find! { |candidate| candidate.symbol == "Counter#count" }
     entry.report.verdict.should eq(Tartan::Diagnostics::Verdict::Refuted)
+  end
+end
+
+describe "instance variable narrowing" do
+  it "narrows a field after a guard that raises" do
+    source = buffer_with(<<-RUBY)
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
+  it "narrows a field in the truthy arm of a field test" do
+    source = buffer_with(<<-RUBY)
+      def load
+        if @source
+          @source
+        else
+          "x"
+        end
+      end
+      RUBY
+    ivar_method(source, "load").body.static_type.normalize.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
+  it "keeps the narrow through an early return" do
+    source = buffer_with(<<-RUBY)
+      def load
+        return nil if @source.nil?
+        @source
+      end
+      RUBY
+    ivar_method(source, "load").body.static_type.normalize.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
+  it "drops the narrow after a write to the field" do
+    source = buffer_with(<<-RUBY)
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        @source = nil
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "drops the narrow after a self setter write" do
+    source = buffer_with(<<-RUBY)
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        self.source = nil
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "drops the narrow after a call that may mutate the receiver" do
+    source = buffer_with(<<-RUBY)
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
+
+  it "does not keep the narrow when the guard branch can fall through" do
+    source = buffer_with(<<-RUBY)
+      def guard
+        if @source.nil?
+          helper()
+        end
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
   end
 end

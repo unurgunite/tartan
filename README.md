@@ -819,7 +819,9 @@ The supported subset is deliberately small:
 - `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
   its arm.
 - Instance variables: `@name` reads and writes become `IvarRead` and `IvarWrite`, typed by a write earlier in the same
-  method and `Top` otherwise. Class variables stay a cutoff.
+  method and `Top` otherwise. A guard test on `@name` (`nil?`, truthiness, a `Bool` predicate call) narrows the field
+  in the arm it holds, and keeps the narrowing after the branch when the other arm raises or returns. A write, a self
+  setter or a call that may mutate the receiver drops the narrowing. Class variables stay a cutoff.
 - Constants: a constant the file assigns at top level is read as a `ConstantRead` with a `ConstantValue` premise, and a
   path the file does not assign is named by its class path. Writing a constant inside a method is a cutoff.
 - Local `op=` assignments and multiple assignment, including `p, q = 1, 2` and `p, q = [1, 2]`.
@@ -896,6 +898,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
 - Instance variables written and read in the same method, with a call that may mutate the receiver in between dropping
   what was written. A read with nothing written before it is `Top`, because another method may have set it.
+- Instance variable guards. An `is_a?`, `nil?` or truthy test on `@x` narrows the field in each branch like it does a
+  local, and keeps that narrow after the branch when the other arm raises or returns (`if @x.nil?; raise; end; @x`).
+  A write to the field, a self setter or a call that may mutate the receiver drops the narrow, because the value the
+  guard saw is no longer guaranteed.
 - `if`, `unless`, `case`/`when` and `and`/`or` with any condition. An `is_a?` or `nil?` test narrows the tested local
   in each branch; a local used as the condition drops `nil` in the truthy branch and keeps only `nil` and `Bool` in
   the falsy one, and `x ||= v`/`x &&= v` keep the truthy or falsy side of the old value. The same narrowing applies
