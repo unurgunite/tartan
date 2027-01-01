@@ -834,7 +834,8 @@ The supported subset is deliberately small:
   that contradicts the type the translator already bound is a cutoff rather than a guess. A field or class variable
   declaration stays a cutoff.
 - `include` and `extend`, which are ignored: method lookup is not modelled, so neither changes a type the IR records.
-  A type alias such as `alias Count = Int32` is accepted and its name stays nominal. An `enum` is a cutoff that names
+  A type alias such as `alias Count = Int32` is expanded to the type it names, including alias chains, aliases to generic
+  types and aliases reached through a `require`; a recursive alias is a cutoff. An `enum` is a cutoff that names
   its members.
 - Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
   an array accessor, plus methods already declared in the same file.

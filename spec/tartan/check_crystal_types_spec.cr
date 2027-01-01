@@ -27,10 +27,10 @@ describe "scripts/check_crystal_types.rb" do
     baseline = JSON.parse(File.read(CRYSTAL_TYPES_BASELINE))
     baseline["schema_version"].should eq(1)
     baseline["files"].should eq(48)
-    baseline["methods"].should eq(173)
+    baseline["methods"].should eq(177)
     baseline["positions"].should eq(22)
-    baseline["matches"].should eq(14)
-    baseline["frontend_gaps"].should eq(7)
+    baseline["matches"].should eq(15)
+    baseline["frontend_gaps"].should eq(6)
     baseline["compiler_surprises"].should eq(0)
     baseline["limits"].should eq(1)
     cases = baseline["limit_cases"].as_a
