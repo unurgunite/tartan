@@ -1349,14 +1349,24 @@ Guard tracking is a must-dataflow fixpoint over the function's control flow grap
 `goto`, `break`, `continue` and `return` edge carries its facts, and a join keeps only facts that hold on every
 incoming path. `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a
 non-returning `rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its
-condition. Facts stop at a write to the variable. Where a join drops a fact that some path carried (a `goto` label
-reached with facts in force, a fallthrough into the next `switch` case, a loop body that writes a guarded variable),
-the audit records a `cutoff.unsupported_syntax` cutoff naming the dropped facts instead of assuming they still hold. The recognized guards are `RB_TYPE_P` (including the
-`__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
-`rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
-a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
-records the type it checks, and an access is cleared only by a guard of the matching type, so
-`RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
+condition. Facts stop at a write to the variable. A write through a pointer, array element or struct field, and a
+call that takes a pointer or an address argument (`&x`), conservatively drops the affected facts: `&x` drops `x`,
+while a pointer variable or any other address expression drops all tracked facts. Calls whose arguments are values,
+literals or string literals keep the facts. Compatible facts about one variable coexist (`not array` and `string`
+both hold after `if (RB_TYPE_P(x, T_ARRAY)) ...; if (RB_TYPE_P(x, T_STRING))`), while a positive guard withdraws
+contradictory facts for that variable. Where a join drops a fact that some path carried (a `goto` label reached with
+facts in force, a fallthrough into the next `switch` case, a loop body that writes a guarded variable), the audit
+records a `cutoff.unsupported_syntax` cutoff naming the dropped facts instead of assuming they still hold. The
+recognized guards are `RB_TYPE_P` (including the `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to),
+`Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` comparisons; a bare guard call statement
+protects the rest of its block, a local assigned from a string factory such as `rb_str_new` or `rb_str_buf_new`
+carries a string guard until the next write, and a simple local helper that leaves its first parameter guarded on
+every return or whose return expression is a guard is treated as a guard. A guard the dataflow cannot model (a
+helper that guards only some paths, or a guard inside an unmodelled `||` condition) is reported as a
+`cutoff.unsupported_syntax` cutoff rather than silently trusted. Field paths (`s->field`) and constant array
+subscripts (`a[0]`) are keyed separately from the base variable. Each guard records the type it checks, and an
+access is cleared only by a guard of the matching type, so `RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is
+reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as

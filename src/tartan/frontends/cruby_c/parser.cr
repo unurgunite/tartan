@@ -22,6 +22,21 @@ module Tartan
         # A guard says that `variable` holds a value of `type` ("string" or
         # "array"; any other constant keeps its name) when `positive` holds.
         alias Guard = NamedTuple(name: String, variable: String, type: String, positive: Bool)
+        alias SummaryFact = NamedTuple(type: String, positive: Bool)
+
+        # What a helper function guarantees about its first parameter. A
+        # statement helper has exit facts on the parameter; a predicate helper
+        # returns a guard expression. `may_guard` records a guard the helper
+        # contains but the dataflow cannot summarise, so callers can report a
+        # cutoff instead of silently missing it.
+        struct HelperSummary
+          getter statement : Array(SummaryFact)
+          getter predicate : SummaryFact?
+          getter? may_guard : Bool
+
+          def initialize(@statement : Array(SummaryFact), @predicate : SummaryFact?, @may_guard : Bool)
+          end
+        end
 
         CLANG_ENV = "TARTAN_CLANG"
         CLANG     = "clang"
@@ -63,7 +78,8 @@ module Tartan
         private def builder(path : String, ast : JSON::Any) : LowFile
           functions = [] of LowFunction
           cutoffs = [] of IR::CutoffEvent
-          walk(ast, path, functions, cutoffs)
+          helpers = helper_summaries(ast, path)
+          walk(ast, path, functions, cutoffs, helpers)
           cutoffs << file_cutoff(path) if functions.empty?
           LowFile.new(path, functions, cutoffs)
         end
@@ -76,17 +92,17 @@ module Tartan
           )
         end
 
-        private def walk(node : JSON::Any, path : String, functions : Array(LowFunction), cutoffs : Array(IR::CutoffEvent)) : Nil
+        private def walk(node : JSON::Any, path : String, functions : Array(LowFunction), cutoffs : Array(IR::CutoffEvent), helpers : Hash(String, HelperSummary)) : Nil
           return unless object = node.as_h?
           if object["kind"]?.try(&.as_s?) == "FunctionDecl"
-            function = function_for(object, path, cutoffs)
+            function = function_for(object, path, cutoffs, helpers)
             functions << function if function
             return
           end
-          object["inner"]?.try(&.as_a?).try &.each { |child| walk(child, path, functions, cutoffs) }
+          object["inner"]?.try(&.as_a?).try &.each { |child| walk(child, path, functions, cutoffs, helpers) }
         end
 
-        private def function_for(node : Hash(String, JSON::Any), path : String, cutoffs : Array(IR::CutoffEvent)) : LowFunction?
+        private def function_for(node : Hash(String, JSON::Any), path : String, cutoffs : Array(IR::CutoffEvent), helpers : Hash(String, HelperSummary)) : LowFunction?
           body = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }
           return unless body
           file = source_file(node, path)
@@ -96,7 +112,7 @@ module Tartan
 
           # One recognizer per function, so the guard and access readers share
           # the parser's single definition of what a guard is.
-          recognizer = Recognizer.new(path)
+          recognizer = Recognizer.new(path, helpers)
           result = Cfg.analyze(body, recognizer.hooks, name)
 
           calls = result.calls
@@ -106,10 +122,85 @@ module Tartan
           accesses.each do |access|
             record_unguarded(access, name, findings)
           end
+          recognizer.record_guard_cutoffs(body, name)
           cutoffs.concat(result.cutoffs)
           cutoffs.concat(recognizer.cutoffs)
           clamps = ClampScan.in_function(JSON::Any.new(node), name, path)
           LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps)
+        end
+
+        # Summaries of guard helpers defined in the audited file. Only the
+        # first parameter is summarised: that is the shape simple check
+        # helpers and predicates use, and it avoids guessing at argument
+        # positions for helpers that take flags before the value.
+        private def helper_summaries(ast : JSON::Any, path : String) : Hash(String, HelperSummary)
+          summaries = {} of String => HelperSummary
+          collect_helpers(ast, path, summaries)
+          summaries
+        end
+
+        private def collect_helpers(node : JSON::Any, path : String, summaries : Hash(String, HelperSummary)) : Nil
+          object = node.as_h? || return
+          if object["kind"]?.try(&.as_s?) == "FunctionDecl"
+            name = object["name"]?.try(&.as_s?)
+            if name && (summary = helper_summary(object, path))
+              summaries[name] = summary
+            end
+            return
+          end
+          object["inner"]?.try(&.as_a?).try &.each { |child| collect_helpers(child, path, summaries) }
+        end
+
+        private def helper_summary(node : Hash(String, JSON::Any), path : String) : HelperSummary?
+          body = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }
+          return unless body
+          param = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "ParmVarDecl" }
+          return unless param
+          param_name = param["name"]?.try(&.as_s?) || return
+          param_type = param["type"]?.try(&.as_h?).try(&.["qualType"]?.try(&.as_s?)) || ""
+          return if param_type.includes?("*") || param_type.includes?("[")
+
+          may_guard = contains_guard_on?(body, param_name)
+          return unless may_guard
+          base = Recognizer.new(path)
+          return if base.assigned_variables(body).includes?(param_name)
+          name = node["name"]?.try(&.as_s?) || "<helper>"
+          result = Cfg.analyze(body, base.hooks, name)
+          statement = [] of SummaryFact
+          result.exit_facts.each do |fact|
+            next unless fact.variable == param_name
+            statement << {type: fact.type, positive: fact.positive?}
+          end
+          predicate = helper_predicate(body, base, param_name)
+          HelperSummary.new(statement, predicate, may_guard)
+        end
+
+        private def helper_predicate(body : JSON::Any, recognizer : Recognizer, param_name : String) : SummaryFact?
+          statements = body.as_h?.try(&.["inner"]?.try(&.as_a?)) || return
+          return unless statements.size == 1
+          ret = statements.first.as_h? || return
+          return unless ret["kind"]?.try(&.as_s?) == "ReturnStmt"
+          expr = ret["inner"]?.try(&.as_a?).try(&.first?) || return
+          guard = recognizer.guard_for(expr) || return
+          return unless guard[:variable] == param_name
+          {type: guard[:type], positive: guard[:positive]}
+        end
+
+        private def contains_guard_on?(node : JSON::Any, param_name : String) : Bool
+          object = node.as_h? || return false
+          if object["kind"]?.try(&.as_s?) == "CallExpr"
+            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+            name = children.first?.try { |child| referenced_name(child) }
+            arg = children[1]?.try { |child| referenced_name(child) }
+            if name && arg == param_name && (Parser.guard_name?(name) || name == "rb_type")
+              return true
+            end
+          end
+          children_of(object).any? { |child| contains_guard_on?(child, param_name) }
+        end
+
+        private def children_of(object : Hash(String, JSON::Any)) : Array(JSON::Any)
+          object["inner"]?.try(&.as_a?) || [] of JSON::Any
         end
 
         private def record_unguarded(access : LowFieldAccess, function : String, findings : Array(Finding)) : Nil
@@ -160,7 +251,7 @@ module Tartan
           getter cutoffs : Array(IR::CutoffEvent)
           getter path : String
 
-          def initialize(@path : String)
+          def initialize(@path : String, @helpers : Hash(String, HelperSummary) = {} of String => HelperSummary)
             @cutoffs = [] of IR::CutoffEvent
           end
 
@@ -173,6 +264,9 @@ module Tartan
             value.span = ->(node : JSON::Any) { span(node) || fallback_span }
             value.assigned_of = ->(node : JSON::Any) { assigned_variables(node) }
             value.noreturn = ->(node : JSON::Any) { noreturn_call?(node) }
+            value.indirect_write = ->(node : JSON::Any) { indirect_write?(node) }
+            value.guard_negates = ->(node : JSON::Any) { guard_negates?(node) }
+            value.call_mutation = ->(object : Hash(String, JSON::Any), node : JSON::Any) { mutation_for(object, node) }
             value.statement_guard = ->(node : JSON::Any) { statement_guard_for(node) }
             value.case_type = ->(node : JSON::Any) { case_type(node) }
             value.switch_variable = ->(node : JSON::Any?) { node.try { |child| switch_variable(child) } }
@@ -252,7 +346,7 @@ module Tartan
           private def call_shape(object : Hash(String, JSON::Any)) : {String, String?}?
             children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
             name = children.first?.try { |child| Parser.referenced_name(child) } || return
-            variable = children[1]?.try { |child| Parser.referenced_name(child) }
+            variable = children[1]?.try { |child| Parser.expression_variable(child) || Parser.referenced_name(child) }
             {name, variable}
           end
 
@@ -279,6 +373,29 @@ module Tartan
             name || "another type"
           end
 
+          # A guard on the true edge of `a && guard` still holds, but the
+          # false edge only says one of the operands was false, so its
+          # negation is not a fact. A ternary guard can be negated only when
+          # both arms assert the same guard.
+          def guard_negates?(node : JSON::Any) : Bool
+            object = node.as_h? || return true
+            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+            case object["kind"]?.try(&.as_s?)
+            when "ParenExpr", "ImplicitCastExpr", "CStyleCastExpr"
+              child = children.first?
+              child ? guard_negates?(child) : true
+            when "BinaryOperator"
+              object["opcode"]?.try(&.as_s?) != "&&"
+            when "ConditionalOperator"
+              first = children[1]?
+              second = children[2]?
+              return false unless first && second
+              guard_for(first) == guard_for(second)
+            else
+              true
+            end
+          end
+
           # RB_TYPE_P under Clang expands to a __builtin_constant_p ternary; both
           # arms still check the type, so the guard holds either way.
           private def conditional_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
@@ -292,16 +409,21 @@ module Tartan
 
           private def call_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
             name, variable = call_shape(object) || return
-            return unless Parser.guard_name?(name) && variable
-            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
-            type = if name.starts_with?("rb_string_value")
-                     "string"
-                   elsif children.size >= 3
-                     type_from_name(Parser.referenced_name(children[2]))
-                   else
-                     "another type"
-                   end
-            {name: name, variable: variable, type: type, positive: positive}
+            return unless variable
+            if Parser.guard_name?(name)
+              children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+              type = if name.starts_with?("rb_string_value")
+                       "string"
+                     elsif children.size >= 3
+                       type_from_name(Parser.referenced_name(children[2]))
+                     else
+                       "another type"
+                     end
+              return {name: name, variable: variable, type: type, positive: positive}
+            end
+            summary = @helpers[name]?
+            predicate = summary.try(&.predicate) || return
+            {name: name, variable: variable, type: predicate[:type], positive: predicate[:positive] == positive}
           end
 
           # Calls that do not return: an `if (!guard) rb_raise(...)` protects
@@ -332,7 +454,7 @@ module Tartan
             case object["kind"]?.try(&.as_s?)
             when "BinaryOperator"
               return unless object["opcode"]?.try(&.as_s?) == "=" && children.size == 2
-              factory_guard(children[1], Parser.referenced_name(children[0]))
+              factory_guard(children[1], Parser.plain_variable(children[0]))
             when "VarDecl"
               name = object["name"]?.try(&.as_s?) || return
               children.each do |child|
@@ -405,10 +527,16 @@ module Tartan
           # `Check_Type(x, T_ARRAY)` or `StringValue(x)` leave the guard in
           # force for the statements after it.
           def call_guard_for(call : LowCall) : Guard?
-            return unless Parser.guard_name?(call.name)
             variable = call.variable || return
-            type = guard_call_type(call)
-            {name: call.name, variable: variable, type: type, positive: true}
+            if Parser.guard_name?(call.name)
+              type = guard_call_type(call)
+              return {name: call.name, variable: variable, type: type, positive: true}
+            end
+            summary = @helpers[call.name]? || return
+            guards = summary.statement
+            return if guards.empty?
+            fact = guards.find { |guard| guard[:positive] } || guards.first
+            {name: call.name, variable: variable, type: fact[:type], positive: fact[:positive]}
           end
 
           # A statement-level guard call carries its type in the second
@@ -448,13 +576,22 @@ module Tartan
             children = node["inner"]?.try(&.as_a?) || [] of JSON::Any
             callee = children.first? || return
             name = Parser.referenced_name(callee) || return
-            args = children[1..].compact_map { |child| argument_for(child) }
+            args = [] of LowArgument
+            children[1..].each_with_index do |child, index|
+              if arg = argument_for(child, index == 0)
+                args << arg
+              end
+            end
             span = span(JSON::Any.new(node)) || return
             LowCall.new(name, args, span)
           end
 
-          private def argument_for(node : JSON::Any) : LowArgument?
-            name = Parser.referenced_name(node)
+          private def argument_for(node : JSON::Any, first : Bool = false) : LowArgument?
+            name = if first
+                     Parser.expression_variable(node) || Parser.referenced_name(node)
+                   else
+                     Parser.referenced_name(node)
+                   end
             LowArgument.new(name, name || "?") if name
           end
 
@@ -469,15 +606,166 @@ module Tartan
             names
           end
 
-          # The variable an assignment-like node writes, if any.
+          # The variable an assignment-like node writes, if any. A write
+          # through a pointer, array element or struct field has no plain
+          # variable target; `indirect_write?` handles it by invalidating all
+          # tracked facts.
           private def assigned_target(kind : String?, object : Hash(String, JSON::Any), children : Array(JSON::Any)) : String?
             opcode = object["opcode"]?.try(&.as_s?)
             writes = (kind == "BinaryOperator" && opcode == "=") ||
                      kind == "CompoundAssignOperator" ||
                      (kind == "UnaryOperator" && opcode.in?({"++", "--"}))
-            return children[0]?.try { |child| Parser.referenced_name(child) } if writes
+            return Parser.plain_variable(children[0]?) if writes
             return object["name"]?.try(&.as_s?) if kind == "VarDecl"
             nil
+          end
+
+          # True when the node contains a write whose target is not a plain
+          # local or parameter: `*p = 0`, `arr[i] = 0`, `s->field = 0` and
+          # `RSTRING_PTR(v)[0] = 'x'` may change a value tracked through
+          # another name.
+          def indirect_write?(node : JSON::Any) : Bool
+            object = node.as_h? || return false
+            kind = object["kind"]?.try(&.as_s?)
+            opcode = object["opcode"]?.try(&.as_s?)
+            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+            writes = (kind == "BinaryOperator" && opcode == "=") ||
+                     kind == "CompoundAssignOperator" ||
+                     (kind == "UnaryOperator" && opcode.in?({"++", "--"}))
+            if writes
+              target = children[0]?
+              return true unless target && Parser.plain_variable(target)
+            end
+            children.any? { |child| indirect_write?(child) }
+          end
+
+          # Facts a call may change through its arguments. Passing the address
+          # of a plain local (`&v`, including a cast around it) can only write
+          # that local, so only its facts are dropped; a pointer or array
+          # argument may alias any tracked local, so all facts are dropped.
+          # Literal pointer arguments (`"abc"`, `NULL`) do not alias locals.
+          def mutation_for(object : Hash(String, JSON::Any), node : JSON::Any) : Cfg::Mutation?
+            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+            args = children.size > 1 ? children[1..] : [] of JSON::Any
+            killed = [] of String
+            all = false
+            args.each do |arg|
+              if address_of?(arg)
+                if variable = address_of_plain_variable(arg)
+                  killed << variable
+                else
+                  all = true
+                end
+              elsif pointer_argument?(arg)
+                all = true
+              end
+            end
+            return if !all && killed.empty?
+            {all: all, variables: killed.uniq}
+          end
+
+          private def address_of?(node : JSON::Any) : Bool
+            object = node.as_h? || return false
+            if object["kind"]?.try(&.as_s?) == "UnaryOperator" && object["opcode"]?.try(&.as_s?) == "&"
+              return true
+            end
+            (object["inner"]?.try(&.as_a?) || [] of JSON::Any).any? { |child| address_of?(child) }
+          end
+
+          private def address_of_plain_variable(node : JSON::Any) : String?
+            object = node.as_h? || return
+            kind = object["kind"]?.try(&.as_s?)
+            if kind == "UnaryOperator"
+              return unless object["opcode"]?.try(&.as_s?) == "&"
+              return Parser.plain_variable(object["inner"]?.try(&.as_a?).try(&.first?))
+            end
+            if kind.in?({"ImplicitCastExpr", "ParenExpr", "CStyleCastExpr"})
+              (object["inner"]?.try(&.as_a?) || [] of JSON::Any).each do |child|
+                found = address_of_plain_variable(child)
+                return found if found
+              end
+            end
+            nil
+          end
+
+          private def pointer_argument?(node : JSON::Any) : Bool
+            return false if literal_argument?(node)
+            object = node.as_h? || return false
+            type = object["type"]?.try(&.as_h?)
+            qual = type.try(&.["qualType"]?.try(&.as_s?)) || ""
+            qual.includes?("*") || qual.includes?("[")
+          end
+
+          private def literal_argument?(node : JSON::Any) : Bool
+            object = node.as_h? || return false
+            case object["kind"]?.try(&.as_s?)
+            when "StringLiteral", "IntegerLiteral", "CharacterLiteral", "FloatingLiteral", "GNUNullExpr", "PredefinedExpr", "CXXNullPtrLiteralExpr"
+              true
+            when "ImplicitCastExpr", "ParenExpr", "CStyleCastExpr"
+              children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+              !children.empty? && children.all? { |child| literal_argument?(child) }
+            else
+              false
+            end
+          end
+
+          # Report guard shapes the dataflow cannot model: a call to a helper
+          # that may guard its parameter but has no summary, and a condition
+          # containing a guard call in an unmodelled combination (for example
+          # `RB_TYPE_P(x, T_STRING) || mode`).
+          def record_guard_cutoffs(body : JSON::Any, function_name : String) : Nil
+            scan_guard_cutoffs(body, function_name)
+          end
+
+          private def scan_guard_cutoffs(node : JSON::Any, function_name : String) : Nil
+            object = node.as_h? || return
+            kind = object["kind"]?.try(&.as_s?)
+            if kind == "CallExpr"
+              shape = call_shape(object)
+              name = shape.try(&.[0])
+              if name && (summary = @helpers[name]?) && summary.may_guard? && summary.statement.empty? && summary.predicate.nil?
+                add_cutoff(function_name, "call to helper #{name} may establish a type guard the dataflow does not model", node)
+              end
+            end
+            if condition = guard_condition(object, kind)
+              if guard_for(condition).nil? && contains_guard_call?(condition)
+                add_cutoff(function_name, "condition contains a guard form the dataflow does not model", condition)
+              end
+            end
+            (object["inner"]?.try(&.as_a?) || [] of JSON::Any).each do |child|
+              scan_guard_cutoffs(child, function_name)
+            end
+          end
+
+          private def guard_condition(object : Hash(String, JSON::Any), kind : String?) : JSON::Any?
+            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+            case kind
+            when "IfStmt", "WhileStmt" then children[0]?
+            when "ForStmt"             then children[2]?
+            when "DoStmt"              then children[1]?
+            end
+          end
+
+          private def contains_guard_call?(node : JSON::Any) : Bool
+            object = node.as_h? || return false
+            if object["kind"]?.try(&.as_s?) == "CallExpr"
+              shape = call_shape(object)
+              name = shape.try(&.[0])
+              return true if name && (Parser.guard_name?(name) || name == "rb_type")
+              if name && (summary = @helpers[name]?) && !summary.predicate.nil?
+                return true
+              end
+            end
+            (object["inner"]?.try(&.as_a?) || [] of JSON::Any).any? { |child| contains_guard_call?(child) }
+          end
+
+          private def add_cutoff(function_name : String, message : String, node : JSON::Any) : Nil
+            @cutoffs << IR::CutoffEvent.new(
+              IR::CutoffReason::UnsupportedSyntax,
+              function_name,
+              message,
+              span(node) || fallback_span,
+            )
           end
 
           # --- spans ----------------------------------------------------------
@@ -562,6 +850,85 @@ module Tartan
             return found if found
           end
           nil
+        end
+
+        # A path naming a value expression: a local/parameter, a struct
+        # field (`s->field`, `s.field`), a constant array subscript (`arr[0]`)
+        # or a dereference (`*p`). Keeping the field or index in the name
+        # stops one guarded field from standing in for another.
+        protected def expression_variable(node : JSON::Any?) : String?
+          value = node || return
+          object = value.as_h? || return
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          case object["kind"]?.try(&.as_s?)
+          when "ParenExpr", "ImplicitCastExpr", "CStyleCastExpr"
+            expression_variable(children.first?)
+          when "DeclRefExpr"
+            variable_reference(object["referencedDecl"]?.try(&.as_h?))
+          when "MemberExpr"
+            member_path(object, children)
+          when "ArraySubscriptExpr"
+            subscript_path(children)
+          when "UnaryOperator"
+            dereference_path(object, children)
+          end
+        end
+
+        private def variable_reference(reference : Hash(String, JSON::Any)?) : String?
+          return unless reference
+          kind = reference["kind"]?.try(&.as_s?)
+          return unless kind && kind.in?({"VarDecl", "ParmVarDecl"})
+          reference["name"]?.try(&.as_s?)
+        end
+
+        private def member_path(object : Hash(String, JSON::Any), children : Array(JSON::Any)) : String?
+          name = object["name"]?.try(&.as_s?) || return
+          base = expression_variable(children.first?) || return
+          arrow = object["isArrow"]?.try(&.as_bool?) ? "->" : "."
+          "#{base}#{arrow}#{name}"
+        end
+
+        private def subscript_path(children : Array(JSON::Any)) : String?
+          base = expression_variable(children[0]?) || return
+          index = constant_index(children[1]?) || return
+          "#{base}[#{index}]"
+        end
+
+        private def dereference_path(object : Hash(String, JSON::Any), children : Array(JSON::Any)) : String?
+          return unless object["opcode"]?.try(&.as_s?) == "*"
+          operand = expression_variable(children.first?) || return
+          "*#{operand}"
+        end
+
+        private def constant_index(node : JSON::Any?) : String?
+          value = node || return
+          object = value.as_h? || return
+          children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+          case object["kind"]?.try(&.as_s?)
+          when "ParenExpr", "ImplicitCastExpr", "CStyleCastExpr"
+            constant_index(children.first?)
+          when "IntegerLiteral", "CharacterLiteral"
+            object["value"]?.try(&.as_s?)
+          end
+        end
+
+        # A plain local or parameter reference, unwrapping parentheses. Any
+        # other lvalue (dereference, subscript, member access) is an indirect
+        # write rather than a direct variable assignment.
+        protected def plain_variable(node : JSON::Any?) : String?
+          value = node || return
+          object = value.as_h? || return
+          case object["kind"]?.try(&.as_s?)
+          when "ParenExpr"
+            children = object["inner"]?.try(&.as_a?)
+            plain_variable(children.try(&.first?))
+          when "DeclRefExpr"
+            reference = object["referencedDecl"]?.try(&.as_h?)
+            return unless reference
+            kind = reference["kind"]?.try(&.as_s?)
+            return unless kind && kind.in?({"VarDecl", "ParmVarDecl"})
+            reference["name"]?.try(&.as_s?)
+          end
         end
 
         private def source_file(node : Hash(String, JSON::Any), fallback : String) : String

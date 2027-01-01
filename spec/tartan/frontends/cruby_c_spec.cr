@@ -189,6 +189,57 @@ describe Tartan::Frontends::CrubyC do
     cutoff.message.should contain("v is string")
   end
 
+  it "drops facts on pointer, array, field and pointer-argument writes" do
+    report = cruby_audit("path_writes.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"pointer_write", "RSTRING_LEN", "v"},
+      {"array_element_write", "RSTRING_LEN", "v"},
+      {"field_write", "RSTRING_LEN", "payload->value"},
+      {"field_mismatch", "RSTRING_LEN", "payload->other"},
+      {"address_call_write", "RSTRING_LEN", "v"},
+      {"pointer_call_write", "RSTRING_LEN", "v"},
+    ])
+    report.files.first.cutoffs.should be_empty
+    functions = report.files.first.functions
+    functions.find!(&.name.==("literal_call_keeps_guard")).findings.should be_empty
+  end
+
+  it "keeps compatible facts for one variable across guards and joins" do
+    report = cruby_audit("multi_facts.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"keeps_negative_fact_across_join", "RSTRING_LEN", "v"},
+      {"conjunction_false_edge", "RSTRING_LEN", "v"},
+    ])
+    functions = report.files.first.functions
+    coexisting = functions.find!(&.name.==("coexisting_facts")).accesses.first.facts
+    coexisting.map { |fact| {fact.variable, fact.type, fact.positive?} }.should eq([
+      {"v", "array", false},
+      {"v", "string", true},
+    ])
+    joined = functions.find!(&.name.==("keeps_negative_fact_across_join")).accesses
+    joined.last.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }.should eq([
+      {"v", "array", false},
+    ])
+  end
+
+  it "recognises simple helper guards and reports cutoffs for unmodelled guards" do
+    report = cruby_audit("helper_guards.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"helper_unrecognized_guard", "RSTRING_LEN", "v"},
+      {"unmodelled_or_guard", "RSTRING_LEN", "v"},
+    ])
+    functions = report.files.first.functions
+    functions.find!(&.name.==("helper_statement_guard")).findings.should be_empty
+    functions.find!(&.name.==("helper_predicate_guard")).findings.should be_empty
+    cutoffs = report.files.first.cutoffs
+    cutoffs.map(&.symbol).should eq(["helper_unrecognized_guard", "unmodelled_or_guard"])
+    cutoffs[0].message.should contain("call to helper maybe_string")
+    cutoffs[1].message.should contain("condition contains a guard form")
+  end
+
   it "carries positive and negative path facts and cuts off a goto join" do
     report = cruby_audit("branch_guard.c")
     report.findings.map { |finding| {finding.function, finding.operation} }.should eq([

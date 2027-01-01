@@ -51,28 +51,29 @@ module Tartan
             result
           end
 
-          # A positive guard asserts the type and withdraws every other fact
-          # about the variable (a value has a single type); a negative guard
-          # withdraws only the type it excludes.
+          # A positive guard asserts the type and withdraws the positive
+          # facts for other types (a value has a single type) and the negative
+          # fact for this type; negative facts for other types stay, so
+          # `not array` and `string` can coexist. A negative guard withdraws
+          # only the positive fact for the type it excludes.
           def apply(variable : String, type : String, positive : Bool) : Nil
+            key = key_for(variable, type)
             if positive
-              drop_variable(variable)
-              @facts[key_for(variable, type)] = Fact.new(variable, type, true)
+              @facts.reject! do |_, fact|
+                fact.variable == variable && (fact.positive? || fact.type == type)
+              end
+              @facts[key] = Fact.new(variable, type, true)
             else
-              key = key_for(variable, type)
               @facts.delete(key)
               @facts[key] = Fact.new(variable, type, false)
             end
           end
 
           # An assignment replaces the variable's value: facts about the old
-          # value no longer hold.
+          # value, including facts on paths through it (`s->field`, `*p`,
+          # `arr[0]`), no longer hold.
           def assign(variable : String) : Nil
-            drop_variable(variable)
-          end
-
-          def drop_variable(variable : String) : Nil
-            @facts.reject! { |_, fact| fact.variable == variable }
+            @facts.reject! { |_, fact| depends_on?(fact.variable, variable) }
           end
 
           # Meet two states: keep only facts present in both with the same
@@ -96,6 +97,17 @@ module Tartan
           private def key_for(variable : String, type : String) : String
             "#{variable}\u0000#{type}"
           end
+
+          private def depends_on?(path : String, variable : String) : Bool
+            stripped = path
+            while stripped.starts_with?("*")
+              stripped = stripped.lchop("*")
+            end
+            stripped == variable ||
+              stripped.starts_with?("#{variable}->") ||
+              stripped.starts_with?("#{variable}.") ||
+              stripped.starts_with?("#{variable}[")
+          end
         end
 
         # One edge: where it goes and how the source node's guard applies to
@@ -110,8 +122,7 @@ module Tartan
         end
 
         # A program point. `guard` is the condition guard an `if`/`while`
-        # asserts when its edge polarity is 1. `kind` special-cases the
-        # analysis: "reset" clears facts (an unresolved label join).
+        # asserts when its edge polarity is 1.
         class Node
           getter id : Int32
           getter kind : String
@@ -119,15 +130,24 @@ module Tartan
           # `guard` applies on the node's edges by polarity (branches and
           # loops); `post_guard` applies to every path that leaves the node
           # after its statement ran (guard calls, factory assignments).
+          # `kill_all` and `killed` are writes the CFG cannot name exactly.
           property guard : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
           property post_guard : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
           property access : LowFieldAccess?
           property check : LowCheck?
+          property? kill_all : Bool
+          property killed : Array(String)
+          # A guard from a conjunction holds on the true edge, but its negation
+          # does not hold on the false edge (the other operand may be false).
+          property? negate_guard : Bool
           getter successors : Array(Edge)
 
           def initialize(@id : Int32, @kind : String, @ast : JSON::Any? = nil,
                          @guard : NamedTuple(name: String, variable: String, type: String, positive: Bool)? = nil)
             @successors = [] of Edge
+            @kill_all = false
+            @killed = [] of String
+            @negate_guard = true
           end
         end
 
@@ -137,11 +157,15 @@ module Tartan
           getter checks : Array(LowCheck)
           getter cutoffs : Array(IR::CutoffEvent)
           getter calls : Array(LowCall)
+          getter exit_facts : Array(PathFact)
 
           def initialize(@accesses : Array(LowFieldAccess), @checks : Array(LowCheck),
-                         @cutoffs : Array(IR::CutoffEvent), @calls : Array(LowCall) = [] of LowCall)
+                         @cutoffs : Array(IR::CutoffEvent), @calls : Array(LowCall) = [] of LowCall,
+                         @exit_facts : Array(PathFact) = [] of PathFact)
           end
         end
+
+        alias Mutation = NamedTuple(all: Bool, variables: Array(String))
 
         # Support the parser passes in. Keeping the AST readers there means
         # guard recognition has one definition in the codebase.
@@ -191,6 +215,13 @@ module Tartan
           property assigned_of : Proc(JSON::Any, Array(String))?
           # True when the statement is a call that does not return.
           property noreturn : Proc(JSON::Any, Bool)?
+          # True when the AST node writes through a pointer, array element or
+          # struct field, which may alias any tracked local.
+          property indirect_write : Proc(JSON::Any, Bool)?
+          # True when a condition guard can be negated on its false edge.
+          property guard_negates : Proc(JSON::Any, Bool)?
+          # Variables or all facts invalidated by a call's pointer arguments.
+          property call_mutation : Proc(Hash(String, JSON::Any), JSON::Any, Mutation?)?
           # A guard a plain statement establishes after it runs: a string
           # factory assignment or a guard call statement.
           property statement_guard : Proc(JSON::Any, NamedTuple(name: String, variable: String, type: String, positive: Bool)?)?
@@ -205,6 +236,19 @@ module Tartan
 
           def noreturn?(node : JSON::Any) : Bool
             @noreturn.try(&.call(node)) || false
+          end
+
+          def indirect_write?(node : JSON::Any) : Bool
+            @indirect_write.try(&.call(node)) || false
+          end
+
+          def guard_negates?(node : JSON::Any) : Bool
+            hook = @guard_negates
+            hook ? hook.call(node) : true
+          end
+
+          def call_mutation(object : Hash(String, JSON::Any), node : JSON::Any) : Mutation?
+            @call_mutation.try(&.call(object, node))
           end
 
           def statement_guard(node : JSON::Any) : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
@@ -245,6 +289,7 @@ module Tartan
           @continues : Array(Node)
           @assigned : Hash(Int32, Array(String))
           @entry : Node?
+          @exit : Node?
           @hooks : Hooks
           @function_name : String = "<function>"
 
@@ -263,6 +308,7 @@ module Tartan
             @continues = [] of Node
             @assigned = {} of Int32 => Array(String)
             @entry = nil
+            @exit = nil
           end
 
           # --- building -----------------------------------------------------
@@ -271,8 +317,9 @@ module Tartan
             @function_name = function_name
             entry = anchor(nil)
             @entry = entry
-            exits = chain([entry], [body])
             exit_node = anchor(nil)
+            @exit = exit_node
+            exits = chain([entry], [body])
             exits.each { |node| node.successors << Edge.new(exit_node, 0) }
             resolve_gotos
             solve
@@ -309,11 +356,13 @@ module Tartan
             point = anchor(node)
             current.each { |prev| prev.successors << Edge.new(point, 0) }
             @assigned[point.id] = @hooks.assigned(node)
-            if object["kind"]?.try(&.as_s?) == "CallExpr"
-              classify_call(point, node, object)
-            else
-              record_expression_calls(point, node)
-            end
+            point.kill_all = true if @hooks.indirect_write?(node)
+            frontier = if object["kind"]?.try(&.as_s?) == "CallExpr"
+                         classify_call(point, node, object)
+                         point
+                       else
+                         record_expression_calls(point, node)
+                       end
             if guard = @hooks.statement_guard(node)
               point.post_guard = guard
             end
@@ -321,17 +370,16 @@ module Tartan
             # statements after it are reachable only through another branch
             # that does return.
             return [] of Node if @hooks.noreturn?(node)
-            [point]
+            [frontier]
           end
 
           # Classify every call inside an expression, in source order, as a
-          # check or an access at the point the expression is evaluated. A
-          # statement node holds one check/access slot, so callers only use
-          # this for statements whose expression has a single access; for a
-          # chain of calls each call becomes its own point on the edge out.
-          private def record_expression_calls(point : Node, node : JSON::Any) : Nil
+          # check or an access at the point the expression is evaluated. Each
+          # call becomes its own point on the edge out and the last point is
+          # returned so the next statement follows it.
+          private def record_expression_calls(point : Node, node : JSON::Any) : Node
             calls = [] of JSON::Any
-            object = node.as_h? || return
+            object = node.as_h? || return point
             children_of(object).each { |child| each_call_of(child, calls) }
             calls.each do |call|
               object = call.as_h? || next
@@ -341,6 +389,7 @@ module Tartan
               classify_call(sub, call, object)
               point = sub
             end
+            point
           end
 
           private def each_call_of(node : JSON::Any, calls : Array(JSON::Any)) : Nil
@@ -355,6 +404,7 @@ module Tartan
             call = @hooks.call_for(object, node)
             return unless call
             @calls << call
+            apply_call_mutation(point, object, node)
             if operation = @hooks.access_operation(call.name)
               access = LowFieldAccess.new(operation, call.variable, call.span, [] of PathFact)
               point.access = access
@@ -366,7 +416,16 @@ module Tartan
             check = LowCheck.new(call.name, call.variable, call.span, [] of PathFact)
             point.check = check
             @checks << check
-            point.post_guard = guard if guard[:positive]
+            point.post_guard = guard
+          end
+
+          private def apply_call_mutation(point : Node, object : Hash(String, JSON::Any), node : JSON::Any) : Nil
+            mutation = @hooks.call_mutation(object, node) || return
+            if mutation[:all]
+              point.kill_all = true
+            else
+              point.killed.concat(mutation[:variables])
+            end
           end
 
           private def anchor(node : JSON::Any?) : Node
@@ -382,7 +441,11 @@ module Tartan
             branch = anchor(condition)
             current.each { |prev| prev.successors << Edge.new(branch, 0) }
             branch.guard = condition.try { |cond| @hooks.guard_for(cond) }
-            condition.try { |cond| condition_calls(branch, cond) }
+            if condition
+              branch.negate_guard = @hooks.guard_negates?(condition)
+              condition_calls(branch, condition)
+              apply_condition_effects(branch, condition)
+            end
             then_head = anchor(nil)
             else_head = anchor(nil)
             branch.successors << Edge.new(then_head, 1)
@@ -417,7 +480,6 @@ module Tartan
             check = LowCheck.new(first[:name], first[:variable], @hooks.span(condition), [] of PathFact)
             branch.check = check
             @checks << check
-            branch.guard ||= first if first[:positive]
           end
 
           private def each_call(node : JSON::Any, &block : JSON::Any -> Nil) : Nil
@@ -431,6 +493,7 @@ module Tartan
             condition = children[0]?
             branch = anchor(condition)
             current.each { |prev| prev.successors << Edge.new(branch, 0) }
+            condition.try { |cond| apply_condition_effects(branch, cond) }
             variable = @hooks.switch_variable(condition)
             join = anchor(nil)
             body = children[1]?.try(&.as_h?)
@@ -472,24 +535,30 @@ module Tartan
 
           private def chain_loop(current : Array(Node), object : Hash(String, JSON::Any)) : Array(Node)
             kind = object["kind"]?.try(&.as_s?) || ""
-            children = children_of(object)
-            condition, body = loop_parts(kind, children)
+            condition, body = loop_parts(kind, children_of(object))
             head = anchor(condition)
             current.each { |prev| prev.successors << Edge.new(head, 0) }
             join = anchor(nil)
             body_head = anchor(nil)
             if kind == "DoStmt"
               head.successors << Edge.new(body_head, 0)
+              set_loop_guard(head, condition)
               loop_body(head, body_head, body, join)
-              head.guard = condition.try { |cond| @hooks.guard_for(cond) }
               head.successors << Edge.new(join, 2)
             else
-              head.guard = condition.try { |cond| @hooks.guard_for(cond) }
+              set_loop_guard(head, condition)
               head.successors << Edge.new(body_head, 1)
               head.successors << Edge.new(join, 2)
               loop_body(head, body_head, body, join)
             end
             [join]
+          end
+
+          private def set_loop_guard(head : Node, condition : JSON::Any?) : Nil
+            return unless condition
+            head.guard = @hooks.guard_for(condition)
+            head.negate_guard = @hooks.guard_negates?(condition)
+            apply_condition_effects(head, condition)
           end
 
           # Chain the loop body and route its exits back to the loop head;
@@ -528,7 +597,10 @@ module Tartan
           private def chain_return(current : Array(Node), object : Hash(String, JSON::Any)) : Array(Node)
             halt = anchor(nil)
             current.each { |prev| prev.successors << Edge.new(halt, 0) }
-            record_expression_calls(halt, JSON::Any.new(object))
+            frontier = record_expression_calls(halt, JSON::Any.new(object))
+            if target = @exit
+              frontier.successors << Edge.new(target, 0)
+            end
             [] of Node
           end
 
@@ -678,13 +750,40 @@ module Tartan
               facts.each { |fact| check.facts << fact }
             end
             (@assigned[node.id]? || [] of String).each { |variable| after.assign(variable) }
+            if node.kill_all?
+              after = State.new
+            else
+              node.killed.each { |variable| after.assign(variable) }
+            end
             # A guard the statement establishes is about the value after the
-            # assignment, so it applies once the old facts about the variable
-            # are gone.
+            # assignment and mutation, so it applies last.
             if guard = node.post_guard
               after.apply(guard[:variable], guard[:type], guard[:positive])
             end
             after
+          end
+
+          # Calls and indirect writes inside a condition run on the branch
+          # point. A condition that can write through a pointer invalidates
+          # facts before the branch guard is applied, so the guard is dropped
+          # too: its evaluation order relative to the write is not modelled.
+          private def apply_condition_effects(point : Node, condition : JSON::Any) : Nil
+            assigned = @hooks.assigned(condition)
+            @assigned[point.id] = assigned unless assigned.empty?
+            invalidated = @hooks.indirect_write?(condition)
+            point.kill_all = true if invalidated
+            each_call(condition) do |call|
+              object = call.as_h? || next
+              mutation = @hooks.call_mutation(object, call) || next
+              if mutation[:all]
+                point.kill_all = true
+                invalidated = true
+              else
+                point.killed.concat(mutation[:variables])
+                invalidated = true unless mutation[:variables].empty?
+              end
+            end
+            point.guard = nil if invalidated
           end
 
           private def apply_polarity(state : State, node : Node, polarity : Int32) : State
@@ -692,6 +791,7 @@ module Tartan
             return result if polarity == 0
             guard = node.guard
             return result unless guard
+            return result if polarity == 2 && !node.negate_guard?
             positive = polarity == 1 ? guard[:positive] : !guard[:positive]
             result.apply(guard[:variable], guard[:type], positive)
             result
@@ -706,7 +806,8 @@ module Tartan
           end
 
           def result : Result
-            Result.new(@accesses, @checks, @cutoffs, @calls)
+            exit_facts = @exit.try { |exit| @states[exit.id]?.try(&.list) } || [] of PathFact
+            Result.new(@accesses, @checks, @cutoffs, @calls, exit_facts)
           end
         end
       end
