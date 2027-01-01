@@ -210,6 +210,36 @@
         11,
         71
       ]
+    },
+    "check_runtime_sweep.rb": {
+      "lines": [
+        95,
+        246
+      ],
+      "branches": [
+        23,
+        109
+      ]
+    },
+    "check_snapshot_pins.rb": {
+      "lines": [
+        76,
+        98
+      ],
+      "branches": [
+        19,
+        43
+      ]
+    },
+    "check_c_sanitizers.rb": {
+      "lines": [
+        62,
+        173
+      ],
+      "branches": [
+        12,
+        75
+      ]
     }
   }
 }
