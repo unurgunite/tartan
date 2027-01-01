@@ -54,11 +54,13 @@ module Tartan
         end
       end
 
-      # Inputs the witness search evaluates.  The additive clamp wraps only near
-      # the ends of the range, so both extremes and their neighbours are enough
-      # for this family; the witness is confirmed by Lean before it is reported.
-      SAMPLES   = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int64::MAX, Int64::MIN, Int64::MAX - 1]
-      SAMPLES32 = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int32::MAX.to_i64, Int32::MIN.to_i64, Int32::MAX.to_i64 - 1]
+      # Boundary pool the witness search draws from.  A wrapping sum only fails
+      # near the ends of the range, so the extremes, their neighbours and the
+      # constants a clamp commonly compares against cover the family; the
+      # search extends the pool with the complement of each value for the
+      # selected width.
+      BOUNDARY   = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, -3_i64, Int64::MAX, Int64::MAX - 1, Int64::MIN, Int64::MIN + 1]
+      BOUNDARY32 = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, -3_i64, Int32::MAX.to_i64, Int32::MAX.to_i64 - 1, Int32::MIN.to_i64, Int32::MIN.to_i64 + 1]
 
       # Emits and checks every clamp in the given C files.  A parse error is
       # raised to the caller so the CLI can report it as a toolchain error.
@@ -69,18 +71,24 @@ module Tartan
         workspace : String = Verifier.project_dir,
         width : Backends::Lean4::CrubyEmitter::Width = Backends::Lean4::CrubyEmitter::Width::W64,
       ) : Array(Result)
-        results = [] of Result
-        paths.each do |path|
-          file = Frontends::CrubyC::Parser.parse(path, includes)
-          file.functions.each do |function|
-            function.clamps.each do |clamp|
-              results << check_clamp(clamp, lake, workspace, width)
-            end
-            function.bounds.each do |access|
-              results << check_bounds(access, lake, workspace)
-            end
+        paths.flat_map do |path|
+          Frontends::CrubyC::Parser.parse(path, includes).functions.flat_map do |function|
+            check_function(function, lake, workspace, width)
           end
         end
+      end
+
+      private def check_function(
+        function : Frontends::CrubyC::LowFunction,
+        lake : String?,
+        workspace : String,
+        width : Backends::Lean4::CrubyEmitter::Width,
+      ) : Array(Result)
+        results = function.clamps.map { |clamp| check_clamp(clamp, lake, workspace, width) }
+        results.concat(function.unrecognised_clamps.map do |clamp|
+          Result.new(clamp.span.file, clamp.function, "unrecognised", Verdict::Cutoff, clamp.span, reason: clamp.reason)
+        end)
+        results.concat(function.bounds.map { |access| check_bounds(access, lake, workspace) })
         results
       end
 
@@ -183,20 +191,36 @@ module Tartan
       end
 
       # Looks for an input the clamp bound fails at, evaluating the two shapes
-      # with wrapping arithmetic at the platform width.  Values come from the
-      # width's sample pool only; a verdict of refuted still needs Lean to
-      # accept the witness module.
-      private def witness_for(clamp : Frontends::CrubyC::Clamp, width : Backends::Lean4::CrubyEmitter::Width) : Backends::Lean4::CrubyEmitter::Witness?
-        samples = width == Backends::Lean4::CrubyEmitter::Width::W32 ? SAMPLES32 : SAMPLES
-        samples.each do |orig|
-          samples.each do |pos|
-            samples.each do |len|
+      # with wrapping arithmetic at the platform width.  The search tries the
+      # boundary pool, then values built by inverting a pool member (`-x`,
+      # `x - 1`, `x + 1`, `max - x`) so a failure at an internal point is still
+      # found; a verdict of refuted still needs Lean to accept the witness
+      # module.
+      def witness_for(clamp : Frontends::CrubyC::Clamp, width : Backends::Lean4::CrubyEmitter::Width = Backends::Lean4::CrubyEmitter::Width::W64) : Backends::Lean4::CrubyEmitter::Witness?
+        pool = search_pool(width)
+        pool.each do |orig|
+          pool.each do |pos|
+            pool.each do |len|
               next unless clamp_value(clamp, orig, pos, len, width) > wrap_sub(orig, pos, width)
               return Backends::Lean4::CrubyEmitter::Witness.new(orig, pos, len)
             end
           end
         end
         nil
+      end
+
+      # The boundary pool for the width plus its complements, deduplicated in
+      # a stable order.
+      def search_pool(width : Backends::Lean4::CrubyEmitter::Width = Backends::Lean4::CrubyEmitter::Width::W64) : Array(Int64)
+        boundary = width == Backends::Lean4::CrubyEmitter::Width::W32 ? BOUNDARY32 : BOUNDARY
+        max = width == Backends::Lean4::CrubyEmitter::Width::W32 ? Int32::MAX.to_i64 : Int64::MAX
+        pool = boundary.dup
+        boundary.each do |value|
+          [wrap_sub(0_i64, value, width), wrap_sub(value, 1_i64, width), wrap_add(value, 1_i64, width), wrap_sub(max, value, width)].each do |candidate|
+            pool << candidate unless pool.includes?(candidate)
+          end
+        end
+        pool
       end
 
       private def clamp_value(clamp : Frontends::CrubyC::Clamp, orig : Int64, pos : Int64, len : Int64, width : Backends::Lean4::CrubyEmitter::Width) : Int64

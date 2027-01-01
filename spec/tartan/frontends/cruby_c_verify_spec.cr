@@ -200,6 +200,29 @@ describe Tartan::CLI do
     end
   end
 
+  it "reads the Clang pointer size in bytes as bits" do
+    dir = File.join(Dir.tempdir, "tartan-pointer-bits-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir(dir)
+    wrapper = File.join(dir, "clang")
+    File.write(wrapper, "#!/bin/sh\necho '#define __SIZEOF_POINTER__ 8'\n")
+    File.chmod(wrapper, 0o755)
+    original = ENV["TARTAN_CLANG"]?
+    ENV["TARTAN_CLANG"] = wrapper
+    Tartan::Frontends::CrubyC::Parser.pointer_bits.should eq(64)
+  ensure
+    if original
+      ENV["TARTAN_CLANG"] = original
+    else
+      ENV.delete("TARTAN_CLANG")
+    end
+    if wrapper
+      File.delete(wrapper) if File.exists?(wrapper)
+    end
+    if dir
+      Dir.delete(dir) if Dir.exists?(dir)
+    end
+  end
+
   it "rejects an unknown platform" do
     error = IO::Memory.new
     path = cruby_clamp_fixture("slice_clamp.c")
@@ -265,6 +288,48 @@ describe Tartan::CLI do
   end
 end
 
+describe Tartan::Frontends::CrubyC::ClampScan do
+  it "recognises equivalent forms of the subtractive clamp" do
+    names = cruby_clamp_audit("clamp_forms.c").functions.map(&.name)
+    clamps = cruby_clamp_audit("clamp_forms.c").functions.map(&.clamps)
+    names.size.should eq(4)
+    clamps.flatten.each do |clamp|
+      clamp.shape.should eq(Tartan::Frontends::CrubyC::Clamp::Shape::Subtractive)
+      clamp.orig.should eq("orig_len")
+      clamp.pos.should eq("pos")
+      clamp.len.should eq("len")
+    end
+  end
+
+  it "records a clamp-shaped statement it cannot recognise with a reason" do
+    function = cruby_clamp_audit("clamp_unrecognised.c").functions.first
+    function.clamps.should be_empty
+    unrecognised = function.unrecognised_clamps
+    unrecognised.size.should eq(1)
+    unrecognised.first.reason.should contain("does not bound len")
+    unrecognised.first.span.start_line.should eq(10)
+  end
+end
+
+describe Tartan::Diagnostics::CrubyVerifier do
+  it "draws witnesses from a boundary pool larger than the old fixed list" do
+    pool = Tartan::Diagnostics::CrubyVerifier.search_pool
+    pool.should contain(Int64::MAX)
+    pool.should contain(Int64::MIN)
+    pool.should contain(-3_i64)
+    pool.should contain(Int64::MIN + 1)
+    pool.size.should be > 9
+    pool.size.should eq(pool.uniq.size)
+  end
+
+  it "finds a witness for the legacy clamp" do
+    clamp = cruby_clamp_audit("slice_clamp_legacy.c").functions.first.clamps.first
+    witness = Tartan::Diagnostics::CrubyVerifier.witness_for(clamp)
+    witness.should_not be_nil
+    witness.try(&.len).should eq(Int64::MAX)
+  end
+end
+
 describe Tartan::Frontends::CrubyC::BoundsScan do
   it "recognises a guarded RARRAY_AREF and ties it to the length local" do
     bounds = cruby_clamp_audit("bounds_guarded.c").functions.first.bounds
@@ -326,6 +391,53 @@ describe Tartan::Backends::Lean4::CrubyEmitter do
 end
 
 describe Tartan::CLI do
+  it "proves the equivalent clamp forms" do
+    with_c_verify_lake("#!/bin/sh\nexit 0\n") do
+      code, output, error = run_c_verify(["clamp_forms.c"])
+
+      code.should eq(0)
+      error.should be_empty
+      output.lines.count(&.includes?("clamp bound proven")).should eq(4)
+    end
+  end
+
+  it "reports an unrecognised clamp as a cutoff with a reason" do
+    with_c_verify_lake("#!/bin/sh\nexit 0\n") do
+      code, output, _error = run_c_verify(["clamp_unrecognised.c"])
+
+      code.should eq(3)
+      output.should contain("cutoff")
+      output.should contain("does not bound len")
+    end
+  end
+end
+
+describe Tartan::Diagnostics::CrubyVerifier do
+  it "searches a pool that strictly extends the old nine-value list" do
+    old = [0_i64, 1_i64, -1_i64, 2_i64, -2_i64, 3_i64, Int64::MAX, Int64::MIN, Int64::MAX - 1]
+    pool = Tartan::Diagnostics::CrubyVerifier.search_pool
+    old.each { |value| pool.should contain(value) }
+    (pool - old).should_not be_empty
+  end
+
+  it "keeps the 32-bit witness pool within Int32" do
+    width = Tartan::Backends::Lean4::CrubyEmitter::Width::W32
+    pool = Tartan::Diagnostics::CrubyVerifier.search_pool(width)
+    pool.each { |value| (value >= Int32::MIN.to_i64 && value <= Int32::MAX.to_i64).should be_true }
+  end
+end
+
+describe Tartan::CLI do
+  it "refutes the additive clamp written with a swapped comparison" do
+    script = witness_lake
+    with_c_verify_lake(script) do
+      code, output, _error = run_c_verify(["clamp_additive_reordered.c"])
+
+      code.should eq(1)
+      output.should contain("clamp bound refuted")
+    end
+  end
+
   it "proves a guarded element access and refutes an unguarded one" do
     script = "#!/bin/sh\nfor a in \"$@\"; do f=\"$a\"; done\ncase \"$(cat \"$f\")\" in *witness*) exit 0 ;; esac\nexit 0\n"
     with_c_verify_lake(script) do

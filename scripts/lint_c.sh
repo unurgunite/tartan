@@ -15,6 +15,9 @@ clang_bin="${TARTAN_CLANG:-clang}"
   "$fixtures/slice_clamp.c" \
   "$fixtures/slice_clamp_legacy.c" \
   "$fixtures/slice_clamp_pointer.c" \
+  "$fixtures/clamp_forms.c" \
+  "$fixtures/clamp_additive_reordered.c" \
+  "$fixtures/clamp_unrecognised.c" \
   "$fixtures/bounds_guarded.c" \
   "$fixtures/bounds_unguarded.c" \
   "$fixtures/bounds_ptr_guarded.c" \

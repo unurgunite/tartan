@@ -93,6 +93,7 @@ module Tartan
         getter accesses : Array(LowFieldAccess)
         getter findings : Array(Finding)
         getter clamps : Array(Clamp)
+        getter unrecognised_clamps : Array(UnrecognisedClamp)
         getter bounds : Array(BoundsAccess)
         getter span : IR::SourceSpan?
         # The RBS-derived declaration matched to this C symbol, if any.
@@ -107,6 +108,7 @@ module Tartan
           @findings : Array(Finding),
           @span : IR::SourceSpan?,
           @clamps : Array(Clamp) = [] of Clamp,
+          @unrecognised_clamps : Array(UnrecognisedClamp) = [] of UnrecognisedClamp,
           @contract : Contracts::Declarations::Signature? = nil,
           @bounds : Array(BoundsAccess) = [] of BoundsAccess,
         )

@@ -89,7 +89,7 @@ module Tartan
           return unless status.success?
           output.to_s.each_line do |line|
             if match = line.match(/\A#define __SIZEOF_POINTER__ (\d+)/)
-              return match[1].to_i32
+              return match[1].to_i32 * 8
             end
           end
           nil
@@ -243,8 +243,7 @@ module Tartan
         private def function_for(node : Hash(String, JSON::Any), path : String, cutoffs : Array(IR::CutoffEvent), helpers : Hash(String, HelperSummary)) : LowFunction?
           body = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }
           return unless body
-          file = source_file(node, path)
-          return unless same_file?(file, path)
+          return unless same_file?(source_file(node, path), path)
           name = node["name"]?.try(&.as_s?) || "<anonymous>"
           params = parameters(node)
 
@@ -263,13 +262,9 @@ module Tartan
           recognizer.record_guard_cutoffs(body, name)
           cutoffs.concat(result.cutoffs)
           cutoffs.concat(recognizer.cutoffs)
-          clamps, bounds = scans(node, name, path)
-          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps, bounds: bounds)
-        end
-
-        private def scans(node : Hash(String, JSON::Any), name : String, path : String)
           ast = JSON::Any.new(node)
-          {ClampScan.in_function(ast, name, path), BoundsScan.in_function(ast, name, path)}
+          scan = ClampScan.scan_all(ast, name, path)
+          LowFunction.new(name, params, calls, checks, accesses, findings, span(ast, path), scan[:clamps], scan[:unrecognised], bounds: BoundsScan.in_function(ast, name, path))
         end
 
         # Summaries of guard helpers defined in the audited file. Only the

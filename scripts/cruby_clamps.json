@@ -14,6 +14,13 @@
     },
     {
       "file": "array.c",
+      "line": 1762,
+      "function": "ary_subseq_len",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "array.c",
       "line": 2119,
       "function": "rb_ary_fetch",
       "shape": "bounds",
@@ -46,6 +53,13 @@
       "function": "rb_ary_rindex",
       "shape": "bounds",
       "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2404,
+      "function": "ary_splice",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
     },
     {
       "file": "array.c",
@@ -462,6 +476,13 @@
     },
     {
       "file": "compile.c",
+      "line": 1138,
+      "function": "calc_padding",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "compile.c",
       "line": 2157,
       "function": "iseq_set_arguments_keywords",
       "shape": "bounds",
@@ -774,6 +795,13 @@
       "function": "rb_gc_impl_define_finalizer",
       "shape": "bounds",
       "verdict": "refuted"
+    },
+    {
+      "file": "gc.c",
+      "line": 12812,
+      "function": "gc_profile_record_get",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
     },
     {
       "file": "hash.c",
@@ -1365,10 +1393,31 @@
     },
     {
       "file": "string.c",
+      "line": 5323,
+      "function": "rb_str_rindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
+      "line": 5458,
+      "function": "rb_str_byterindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
       "line": 6642,
       "function": "rb_str_update",
       "shape": "subtractive",
       "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 7078,
+      "function": "rb_str_slice_bang",
+      "shape": "additive",
+      "verdict": "refuted"
     },
     {
       "file": "string.c",
@@ -1597,8 +1646,8 @@
   ],
   "counts": {
     "proven": 9,
-    "refuted": 218,
-    "cutoff": 0
+    "refuted": 219,
+    "cutoff": 6
   },
   "parse_errors": []
 }
