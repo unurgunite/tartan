@@ -1,0 +1,13 @@
+class Parser
+  class Diagnostic
+  end
+
+  class Engine
+    def initialize: (?(^(Diagnostic) -> void)? consumer) -> void
+    def each: () { (Integer) -> void } -> void
+    def maybe: () ?{ (String) -> void } -> void
+    def column_range: () -> ::Range[Integer]
+    def diagnostic: (::String text) -> ::Parser::Diagnostic
+    def callback: (^(Integer, ?String name) -> bool handler) -> Integer
+  end
+end
