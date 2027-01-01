@@ -24,15 +24,29 @@ module Tartan
           "Symbol" => IR::Type::SymbolTy.new,
         }
 
-        # Type aliases visible to the file being translated, keyed by the last
-        # name segment.  An alias is normally declared in the file its users
-        # require, so the table follows relative requires as well.
-        @@aliases = {} of String => ::Crystal::ASTNode
+        # An alias declaration with the namespace it was written in, so its
+        # value resolves relative to that namespace when expanded.
+        private struct AliasDefinition
+          getter value : ::Crystal::ASTNode
+          getter namespace : Array(String)
+
+          def initialize(@value : ::Crystal::ASTNode, @namespace : Array(String))
+          end
+        end
+
+        # Type aliases visible to the file being translated, keyed by their
+        # full namespace path.  An alias is normally declared in the file its
+        # users require, so the table follows requires as well.
+        @@aliases = {} of String => AliasDefinition
         @@ambiguous_aliases = Set(String).new
+        @@declared_types = Set(String).new
+        @@namespace = [] of String
 
         def parse(source : String, file : String) : Node
           tree = ::Crystal::Parser.parse(source)
           @@ambiguous_aliases = Set(String).new
+          @@declared_types = Set(String).new
+          @@namespace = [] of String
           @@aliases = collect_aliases(tree, file)
           convert(tree, file)
         rescue ex : ::Crystal::SyntaxException
@@ -42,9 +56,10 @@ module Tartan
         # Collects `alias` declarations from the file and from local files it
         # requires.  The table is assigned before `convert` runs, and convert
         # does no IO, so a translation never sees another translation's table.
-        private def collect_aliases(tree : ::Crystal::ASTNode, file : String) : Hash(String, ::Crystal::ASTNode)
-          table = {} of String => ::Crystal::ASTNode
+        private def collect_aliases(tree : ::Crystal::ASTNode, file : String) : Hash(String, AliasDefinition)
+          table = {} of String => AliasDefinition
           visited = Set(String).new
+          visited.add(File.expand_path(file))
           collect_aliases_from(tree, file, table, visited)
           table
         end
@@ -52,17 +67,18 @@ module Tartan
         private def collect_aliases_from(
           tree : ::Crystal::ASTNode,
           file : String,
-          table : Hash(String, ::Crystal::ASTNode),
+          table : Hash(String, AliasDefinition),
           visited : Set(String),
         ) : Nil
           collector = DeclarationsCollector.new
           tree.accept(collector)
-          collector.aliases.each do |name, value|
+          collector.types.each { |name| @@declared_types.add(name) }
+          collector.aliases.each do |name, namespace, value|
             if @@ambiguous_aliases.includes?(name) || table.has_key?(name)
               @@ambiguous_aliases.add(name)
               table.delete(name)
             else
-              table[name] = value
+              table[name] = AliasDefinition.new(value, namespace)
             end
           end
           dir = File.dirname(File.expand_path(file))
@@ -74,16 +90,65 @@ module Tartan
         private def collect_required_aliases(
           required : String,
           dir : String,
-          table : Hash(String, ::Crystal::ASTNode),
+          table : Hash(String, AliasDefinition),
           visited : Set(String),
         ) : Nil
-          return unless required.starts_with?("./") || required.starts_with?("../")
-          path = File.expand_path(required, dir)
-          path = "#{path}.cr" unless path.ends_with?(".cr")
-          return if visited.includes?(path) || !File.file?(path)
+          path = resolve_required_path(required, dir)
+          return unless path
+          return if visited.includes?(path)
           visited.add(path)
           tree = parse_required(path)
           collect_aliases_from(tree, path, table, visited) if tree
+        end
+
+        # Relative requires resolve against the requiring file.  A non-relative
+        # require is searched from that directory outward and through the `lib`
+        # and `src` directories of each ancestor; an absolute path is used as
+        # spelled.
+        private def resolve_required_path(required : String, dir : String) : String?
+          if required.starts_with?("./") || required.starts_with?("../")
+            return existing_required(File.expand_path(required, dir))
+          end
+          return existing_required(required) if Path[required].absolute?
+
+          root = dir
+          loop do
+            [root, File.join(root, "lib"), File.join(root, "src")].each do |base|
+              require_candidates(base, required).each do |candidate|
+                path = existing_required(candidate)
+                return path if path
+              end
+            end
+            parent = File.dirname(root)
+            break if parent == root
+            root = parent
+          end
+          nil
+        end
+
+        # Crystal's lookup conventions for a search root: the path itself, a
+        # same-named nested file, and the `shard/src` layouts.
+        private def require_candidates(base : String, required : String) : Array(String)
+          normalized = required.ends_with?(".cr") ? required[0...-3] : required
+          path = File.join(base, normalized)
+          candidates = [path]
+          if slash = normalized.index('/')
+            shard = normalized[0, slash]
+            rest = normalized[slash + 1, normalized.size]
+            shard_src = File.join(base, shard, "src")
+            candidates << File.join(shard_src, rest)
+            candidates << File.join(shard_src, shard, rest)
+          else
+            candidates << File.join(path, normalized)
+            candidates << File.join(path, "src", normalized)
+          end
+          candidates
+        end
+
+        private def existing_required(path : String) : String?
+          path = "#{path}.cr" unless path.ends_with?(".cr")
+          expanded = File.expand_path(path)
+          expanded if File.file?(expanded)
         end
 
         private def parse_required(path : String) : ::Crystal::ASTNode?
@@ -92,23 +157,63 @@ module Tartan
           nil
         end
 
-        # Walks the parsed tree collecting alias values and relative requires.
+        # Walks the parsed tree collecting alias values with their namespace
+        # and the requires it sees.
         private class DeclarationsCollector < ::Crystal::Visitor
-          getter aliases = [] of {String, ::Crystal::ASTNode}
+          getter aliases = [] of {String, Array(String), ::Crystal::ASTNode}
           getter requires = [] of String
+          getter types = [] of String
+          @namespace = [] of String
+          @scopes = [] of Array(String)
 
           def visit(node : ::Crystal::ASTNode) : Bool
             true
           end
 
+          def visit(node : ::Crystal::ModuleDef) : Bool
+            @types << qualified(node.name)
+            enter(node.name)
+            true
+          end
+
+          def end_visit(node : ::Crystal::ModuleDef) : Nil
+            @namespace = @scopes.pop
+          end
+
+          def visit(node : ::Crystal::ClassDef) : Bool
+            @types << qualified(node.name)
+            enter(node.name)
+            true
+          end
+
+          def visit(node : ::Crystal::EnumDef) : Bool
+            @types << qualified(node.name)
+            true
+          end
+
+          def end_visit(node : ::Crystal::ClassDef) : Nil
+            @namespace = @scopes.pop
+          end
+
           def visit(node : ::Crystal::Alias) : Bool
-            @aliases << {node.name.names.last, node.value}
+            @aliases << {qualified(node.name), @namespace.dup, node.value}
             false
           end
 
           def visit(node : ::Crystal::Require) : Bool
             @requires << node.string
             false
+          end
+
+          private def enter(path : ::Crystal::Path) : Nil
+            @scopes << @namespace.dup
+            @namespace.clear if path.global?
+            @namespace.concat(path.names)
+          end
+
+          private def qualified(path : ::Crystal::Path) : String
+            names = path.global? ? path.names : @namespace + path.names
+            names.join("::")
           end
         end
 
@@ -351,9 +456,16 @@ module Tartan
           file : String,
           span : IR::SourceSpan?,
         ) : Node
-          body = optional(node.body, file)
-          return ModuleNode.new(node.name.to_s, body, span) if node.is_a?(::Crystal::ModuleDef)
-          ClassNode.new(node.name.to_s, body, span)
+          saved = @@namespace.dup
+          @@namespace.clear if node.name.global?
+          @@namespace.concat(node.name.names)
+          begin
+            body = optional(node.body, file)
+            return ModuleNode.new(node.name.to_s, body, span) if node.is_a?(::Crystal::ModuleDef)
+            ClassNode.new(node.name.to_s, body, span)
+          ensure
+            @@namespace = saved
+          end
         end
 
         private def convert_leaf(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node
@@ -707,14 +819,15 @@ module Tartan
           node : ::Crystal::ASTNode,
           span : IR::SourceSpan?,
           seen : Set(String) = Set(String).new,
+          namespace : Array(String) = @@namespace,
         ) : IR::Type
           case node
           when ::Crystal::Path
-            path_type(node, span, seen)
+            path_type(node, span, seen, namespace)
           when ::Crystal::Union
-            IR::Type::Union.new(node.types.map { |member| type_of(member, span, seen) })
+            IR::Type::Union.new(node.types.map { |member| type_of(member, span, seen, namespace) })
           when ::Crystal::Generic
-            generic_type(node, span, seen)
+            generic_type(node, span, seen, namespace)
           else
             raise Unsupported.new(
               IR::CutoffReason::UnsupportedSyntax,
@@ -728,12 +841,14 @@ module Tartan
           node : ::Crystal::Generic,
           span : IR::SourceSpan?,
           seen : Set(String),
+          namespace : Array(String),
         ) : IR::Type
-          name = node.name.to_s
-          if value = @@aliases[name]?
-            return expand_alias(name, value, span, seen)
+          if (path = node.name).is_a?(::Crystal::Path) && (resolved = resolve_alias(path, namespace))
+            name, entry = resolved
+            return expand_alias(name, entry, span, seen)
           end
-          args = node.type_vars.map { |arg| type_of(arg, span, seen) }
+          name = node.name.to_s
+          args = node.type_vars.map { |arg| type_of(arg, span, seen, namespace) }
           IR::Type::Nominal.new(name, args)
         end
 
@@ -741,7 +856,7 @@ module Tartan
         # than a stack overflow.
         private def expand_alias(
           name : String,
-          value : ::Crystal::ASTNode,
+          entry : AliasDefinition,
           span : IR::SourceSpan?,
           seen : Set(String),
         ) : IR::Type
@@ -754,7 +869,34 @@ module Tartan
           end
           nested = seen.dup
           nested.add(name)
-          type_of(value, span, nested)
+          type_of(entry.value, span, nested, entry.namespace)
+        end
+
+        private def resolve_alias(
+          path : ::Crystal::Path,
+          namespace : Array(String),
+        ) : {String, AliasDefinition}?
+          alias_candidates(path, namespace).each do |candidate|
+            return if @@ambiguous_aliases.includes?(candidate)
+            if entry = @@aliases[candidate]?
+              return {candidate, entry}
+            end
+            return if @@declared_types.includes?(candidate)
+          end
+          nil
+        end
+
+        # A path resolves from the innermost namespace outward; `::` pins it to
+        # the top level.
+        private def alias_candidates(path : ::Crystal::Path, namespace : Array(String)) : Array(String)
+          return [path.names.join("::")] if path.global?
+          candidates = [] of String
+          depth = namespace.size
+          while depth >= 0
+            candidates << (namespace[0, depth] + path.names).join("::")
+            depth -= 1
+          end
+          candidates
         end
 
         private def unsupported_node(ex : Unsupported, span : IR::SourceSpan?) : UnsupportedNode
@@ -765,15 +907,17 @@ module Tartan
           node : ::Crystal::Path,
           span : IR::SourceSpan?,
           seen : Set(String),
+          namespace : Array(String),
         ) : IR::Type
+          if resolved = resolve_alias(node, namespace)
+            full_name, entry = resolved
+            return expand_alias(full_name, entry, span, seen)
+          end
           name = node.names.last
           return IR::Type::IntTy.new if INTEGER_TYPES.includes?(name)
           return IR::Type::FloatTy.new if FLOAT_TYPES.includes?(name)
           if primitive = PRIMITIVES[name]?
             return primitive
-          end
-          if value = @@aliases[name]?
-            return expand_alias(name, value, span, seen)
           end
           IR::Type::Nominal.new(name)
         end
