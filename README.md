@@ -1408,7 +1408,9 @@ arithmetic, and the subtractive `len > orig - pos`. A condition or stored value 
 reduced to the same shape first: operands in either order, the two sides of a comparison swapped, the same constant
 folded into both sides, and a negative offset written as `orig - pos` or `orig + -pos`. The locals must have an
 integer type, so pointer arithmetic that reads like a clamp is left out. The obligation is that the stored `len` is at
-most `orig - pos`.
+most `orig - pos`, and it is emitted over the width reported by the selected Clang target (`Int64` on 64-bit targets,
+`Int32` on 32-bit targets, matching the `rb_len_t` proved as `Tartan.CRuby.Length.clamp32_bound`); `--platform ilp32`
+or `--platform lp64` overrides the inference.
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
 obligation stays a cutoff. A clamp-shaped statement whose condition names the variables it stores or reads but is not
 one of the two shapes is reported as an `unrecognised` cutoff with a reason, while a condition naming none of them
