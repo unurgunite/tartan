@@ -713,7 +713,8 @@ module Tartan
           @locals = saved.dup
           narrow(condition, negated: true)
           else_branch = translate_else(node)
-          @locals = merge_locals(saved, [then_locals, @locals.dup])
+          else_locals = @locals.dup
+          @locals = continuation_locals(saved, [then_locals, else_locals], [then_branch, else_branch])
           IR::Branch.new(
             predicate(condition),
             subject,
@@ -735,13 +736,47 @@ module Tartan
           @locals = saved.dup
           narrow_truthy(condition, holds: false)
           else_branch = translate_else(node)
-          @locals = merge_locals(saved, [then_locals, @locals.dup])
+          else_locals = @locals.dup
+          @locals = continuation_locals(saved, [then_locals, else_locals], [then_branch, else_branch])
           IR::Branch.new(
             IR::Predicate::Truthy,
             subject,
             then_branch,
             else_branch,
           ).with_span(node.span)
+        end
+
+        # Locals visible after an if.  When one branch leaves the method through
+        # `return` or `raise`, only the other branch reaches the code after it,
+        # so its narrowed locals carry over instead of being merged with the
+        # dead branch (a merge would put nil back into a guarded local).
+        private def continuation_locals(
+          saved : Hash(String, IR::Type),
+          branches : Array(Hash(String, IR::Type)),
+          bodies : Array(IR::Expr),
+        ) : Hash(String, IR::Type)
+          then_ends = terminates?(bodies[0])
+          else_ends = terminates?(bodies[1])
+          return branches[1] if then_ends && !else_ends
+          return branches[0] if else_ends && !then_ends
+          merge_locals(saved, branches)
+        end
+
+        # Whether evaluating the expression always ends the method instead of
+        # producing a value.  `raise` surfaces as a call typed Bot.
+        private def terminates?(expr : IR::Expr) : Bool
+          case expr
+          when IR::Return, IR::Raise
+            true
+          when IR::Call
+            RAISES.includes?(expr.callee) || expr.return_type.normalize.is_a?(IR::Type::Bot)
+          when IR::Seq
+            expr.exprs.any? { |item| terminates?(item) }
+          when IR::Branch
+            terminates?(expr.then_branch) && terminates?(expr.else_branch)
+          else
+            false
+          end
         end
 
         # A local assigned in a branch exists after it regardless: Ruby binds the
