@@ -1,4 +1,5 @@
 require "../frontends/cruby_c/clamp"
+require "../frontends/cruby_c/bounds"
 require "../frontends/cruby_c/parser"
 require "../backends/lean4/cruby_emitter"
 require "./lean_runner"
@@ -22,6 +23,9 @@ module Tartan
         getter verdict : Verdict
         getter span : IR::SourceSpan
         getter witness : Backends::Lean4::CrubyEmitter::Witness?
+        # A bounds refutation's witness: the index and the buffer length it
+        # violates.
+        getter bounds_witness : NamedTuple(index: Int64, length: Int64)?
         getter reason : String?
         # True when the verdict came from the proof cache instead of Lean.
         getter? cached : Bool
@@ -34,6 +38,7 @@ module Tartan
           @span : IR::SourceSpan,
           @witness : Backends::Lean4::CrubyEmitter::Witness? = nil,
           @reason : String? = nil,
+          @bounds_witness : NamedTuple(index: Int64, length: Int64)? = nil,
           @cached : Bool = false,
         )
         end
@@ -42,9 +47,10 @@ module Tartan
           verdict : Verdict,
           witness : Backends::Lean4::CrubyEmitter::Witness? = nil,
           reason : String? = nil,
+          bounds_witness : NamedTuple(index: Int64, length: Int64)? = nil,
           cached : Bool = false,
         ) : Result
-          Result.new(@file, @function, @shape, verdict, @span, witness, reason, cached)
+          Result.new(@file, @function, @shape, verdict, @span, witness, reason, bounds_witness, cached)
         end
       end
 
@@ -69,6 +75,9 @@ module Tartan
           file.functions.each do |function|
             function.clamps.each do |clamp|
               results << check_clamp(clamp, lake, workspace, width)
+            end
+            function.bounds.each do |access|
+              results << check_bounds(access, lake, workspace)
             end
           end
         end
@@ -129,6 +138,35 @@ module Tartan
       ) : String
         normal = "#{clamp.function}|#{clamp.shape}|#{clamp.orig}|#{clamp.pos}|#{clamp.len}|#{width}"
         Cache.obligation_key(normal, workspace, lake)
+      end
+
+      private def check_bounds(
+        access : Frontends::CrubyC::BoundsAccess,
+        lake : String?,
+        workspace : String,
+      ) : Result
+        result = Result.new(access.span.file, access.function, "bounds", Verdict::Cutoff, access.span)
+        unless lake
+          return result.with(Verdict::Cutoff, reason: "lake is not on PATH")
+        end
+        if access.guarded?
+          return result.with(Verdict::Proven) if compiles?(Backends::Lean4::CrubyEmitter.emit_bounds(access), lake, workspace)
+          return result.with(Verdict::Cutoff, reason: "the bound did not close")
+        end
+        # Unguarded: the index may be negative or at the length, so a witness
+        # index that violates `0 <= i < len` is checked by Lean before it is
+        # reported.  Index 0 with length 0 is the smallest such witness.
+        witness = bounds_witness(access)
+        if compiles?(Backends::Lean4::CrubyEmitter.emit_bounds_witness(access, witness[:index], witness[:length]), lake, workspace)
+          return Result.new(access.span.file, access.function, "bounds", Verdict::Refuted, access.span, bounds_witness: witness)
+        end
+        result.with(Verdict::Cutoff, reason: "no counterexample was verified")
+      end
+
+      # The smallest index violating the bound: with length 0, index 0 is not
+      # below the length.
+      private def bounds_witness(access : Frontends::CrubyC::BoundsAccess) : NamedTuple(index: Int64, length: Int64)
+        {index: 0_i64, length: 0_i64}
       end
 
       private def result_for(clamp : Frontends::CrubyC::Clamp) : Result

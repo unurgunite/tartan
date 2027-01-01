@@ -15,7 +15,7 @@ module Tartan
           when IR::Type::Union        then render_members(type.members, " | ", depth)
           when IR::Type::Intersection then render_members(type.members, " & ", depth)
           when IR::Type::Tuple        then render_tuple(type, depth)
-          when IR::Type::Proc         then raise Unsupported.new("procedure types are not supported")
+          when IR::Type::Proc         then render_proc(type, depth)
           else                             primitive(type)
           end
         end
@@ -48,6 +48,15 @@ module Tartan
         private def render_tuple(type : IR::Type::Tuple, depth : Int32) : String
           elems = type.elems.map { |elem| render(elem, depth + 1) }.join(", ")
           "Tuple(#{elems})"
+        end
+
+        # `Proc(Param1, Param2, Ret)` keeps the parameter list and the return
+        # type; the declaration parser turns the last argument back into the
+        # return type.
+        private def render_proc(type : IR::Type::Proc, depth : Int32) : String
+          parts = type.params.map { |param| render(param, depth + 1) }
+          parts << render(type.ret, depth + 1)
+          "Proc(#{parts.join(", ")})"
         end
 
         private def check_depth(depth : Int32) : Nil

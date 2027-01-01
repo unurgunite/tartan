@@ -251,6 +251,7 @@ module Tartan
 
         private def resolve_nominal(type : IR::Type::Nominal, owner : String?, expanding : Set(String)) : IR::Type
           name = type.name
+          absolute = name.starts_with?("::")
           return IR::Type::Top.new if type_parameter?(name, owner)
           if found = alias_for(name, owner)
             alias_name, body = found
@@ -265,7 +266,8 @@ module Tartan
           return IR::Type::Top.new if alias_like?(name)
           qualified = candidates(name, owner).find { |candidate| @owners.includes?(candidate) }
           args = type.args.map { |argument| resolve(argument, owner, expanding) }
-          IR::Type::Nominal.new(qualified || name, args)
+          resolved = qualified || (absolute ? name.lstrip(':') : name)
+          IR::Type::Nominal.new(resolved, args)
         end
 
         private def expand_alias(alias_name : String, body : String, expanding : Set(String)) : IR::Type

@@ -264,7 +264,8 @@ module Tartan
           cutoffs.concat(result.cutoffs)
           cutoffs.concat(recognizer.cutoffs)
           clamps = ClampScan.in_function(JSON::Any.new(node), name, path)
-          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps)
+          bounds = BoundsScan.in_function(JSON::Any.new(node), name, path)
+          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps, bounds: bounds)
         end
 
         # Summaries of guard helpers defined in the audited file. Only the
