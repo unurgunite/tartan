@@ -44,7 +44,7 @@ agreement with it is tested by examples rather than proved.
   a loop is typed with `nil` included (it may run zero times) and may diverge, and a recursive call is not followed. A
   path that raises ends in `Bot`: the verdict covers the returning path, and the report names the raise path as a
   `raise_path` assumption instead of hiding it behind bottom.
-- Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof.
+- Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof. When one arm of an `if`/`unless`/`&&`/`||`/ternary terminates through `return` or `raise`, only the surviving arm reaches the code after it, so its narrowed locals are kept instead of being merged with the dead arm.
 - Parameter types at the public boundary are assumed. In-file calls and literal or constructor shapes are inferred, but
   an external caller is not checked.
 - Calls without a contract or a declaration become hypotheses rather than proved facts.
