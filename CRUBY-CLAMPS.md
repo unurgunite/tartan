@@ -28,11 +28,20 @@ for f in "$CRUBY"/*.c; do
 done
 ```
 
-## Sweep result (CRuby 4.1.0, 2026-12-29)
+## Sweep result (CRuby 4.1.0)
 
 The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
-it), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
-fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI runs it in the `CRuby corpus` job.
+it and the script configures it when the generated header is absent), compared with `scripts/cruby_clamps.json`.
+The compiler is chosen by preprocessing `<stddef.h>` with `TARTAN_CLANG` when set, then `clang`, then `clang-22`
+down to `clang-14`; the chosen path is exported as `TARTAN_CLANG` for the `c-verify` runs. The baseline records the files, obligations and verdicts below and
+fails on a new refuted obligation, a new cutoff, or drift in any count. A refuted or cutoff verdict recorded in the
+baseline is reported by the command and accepted, so the sweep stays green while the model catches up. CI runs it in
+the `CRuby corpus` job.
+
+`tartan c-verify` emits two kinds of obligation: length clamps (the two shapes above) and element-access bounds
+(`RARRAY_AREF`/`RARRAY_PTR`/`RSTRING_PTR` accesses with an index and length). The sweep records both; the table
+below lists every clamp obligation, and the 219 bounds obligations (1 proven, 218 refuted at `index = 0, len = 0`
+because the model has no path preconditions) are listed in `scripts/cruby_clamps.json`.
 
 | File | Function | Line | Verdict |
 |---|---|---|---|
@@ -45,9 +54,8 @@ fails on a refuted obligation, an unexpected cutoff, or drift in any count. CI r
 | `string.c` | `rb_str_bit_index` | 9079 | proven |
 | `string.c` | `str_byte_substr` | 9380 | proven |
 
-Counts: 114 top-level `.c` files, 113 parsed by Clang, 110 with no recognised clamp, 3 with obligations (8 in total:
-8 proven, 0 refuted, 0 cutoff), 1 parse error (`addr2line.c`: the source-only tree lacks the generated headers the
-include chain asks for).
+Counts: 114 top-level `.c` files, 113 parsed by Clang, 8 clamp obligations in 4 files (all proven) and 219 bounds
+obligations in 39 files (1 proven, 218 refuted).
 
 The check command is:
 

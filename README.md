@@ -1395,8 +1395,10 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
-checked as Lean obligations: 8 obligations in 3 files, all proven, and the pre-fix slice clamp refuted. The sweep is
-checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps `scripts/cruby_clamps.json`.
+checked as Lean obligations: 8 clamp obligations in 4 files (all proven) and 219 element-access bounds obligations
+(1 proven, 218 refuted at `index = 0, len = 0` because the model has no path preconditions), and the pre-fix slice
+clamp refuted. The sweep is checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps
+`scripts/cruby_clamps.json`.
 [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid
 (`ruby scripts/check_cruby_model.rb --check`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
@@ -1410,7 +1412,13 @@ over the width reported by the selected Clang target (`Int64` on 64-bit targets,
 the `rb_len_t` proved as `Tartan.CRuby.Length.clamp32_bound`); `--platform ilp32` or `--platform lp64` overrides the
 inference.
 A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
-obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
+obligation stays a cutoff.
+`tartan c-verify` also recognises element accesses through `RARRAY_AREF(ary, i)`, `RARRAY_PTR(ary)[i]` or
+`*(RARRAY_PTR(ary) + i)`, and `RSTRING_PTR(str)[i]` or `*(RSTRING_PTR(str) + i)`. When the function reads
+`len = RARRAY_LEN(ary)` or `len = RSTRING_LEN(str)` and an enclosing check rejects `i < 0 || len <= i` with `return` or
+`raise`, the access is an obligation that Lean proves `0 ≤ i < len`; an access with no such guard is refuted at the witness
+`index = 0, len = 0`. The guarded fixtures are `spec/fixtures/cruby_c/bounds_guarded.c` and `bounds_ptr_guarded.c`, and the
+unguarded ones are `bounds_unguarded.c` and `bounds_ptr_unguarded.c`. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
 Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
 emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For

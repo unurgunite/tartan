@@ -295,7 +295,8 @@ module Tartan
           findings = [] of Finding
           visit(body, name, path, calls, checks, accesses, findings, cutoffs, PathFacts.new)
           clamps = ClampScan.in_function(JSON::Any.new(node), name, path)
-          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps)
+          bounds = BoundsScan.in_function(JSON::Any.new(node), name, path)
+          LowFunction.new(name, params, calls, checks, accesses, findings, span(JSON::Any.new(node), path), clamps, bounds: bounds)
         end
 
         private def parameters(node : Hash(String, JSON::Any)) : Array(String)
