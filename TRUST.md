@@ -53,7 +53,9 @@ agreement with it is tested by examples rather than proved.
   lock invariant; it is not connected to the IR or to any method body, and no CLI command checks it.
 - A `tartan law` verdict proves the law as stated over `Tartan.Ty`. A `proven` verdict rests on the `proof` script in the
   law file and the Lean kernel, not on proof search; a `refuted` verdict rests on Lean accepting the negated ensures
-  clause at one assignment found by bounded sampling of a fixed type pool, so a cutoff never means the law holds.
+  clause at one assignment found by bounded sampling of a fixed type pool, so a cutoff never means the law holds. The
+  witness module folds `normalize` in Crystal before emission so `decide` can reduce the closed terms, which relies on
+  the evaluator's `normalize` matching `Tartan.Ty.normalize`.
 - Declarations and contracts are validated for shape, size and consistency, not for whether they describe the program
   correctly. A wrong declaration can make a proof meaningless while still being accepted.
 - A certificate bundle is a content-addressed record for reproducibility. It is not a signature and does not establish
