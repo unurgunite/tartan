@@ -48,6 +48,13 @@ module Tartan
         end
 
         # Negates the ensures clause at one concrete assignment.
+        #
+        # `Tartan.Ty.normalize` sorts through a well-founded merge sort, so
+        # `decide` cannot reduce it on a closed term.  Each side is therefore
+        # folded by the evaluator first: the emitted statement compares the
+        # closed type values the assignment produces, which reduces
+        # structurally.  The unfurled statement stays in the comment for
+        # traceability.
         def emit_witness(law : Laws::Law, witness : Hash(String, IR::Type)) : String
           lhs, rhs = law.ensures
           String.build do |io|
@@ -55,12 +62,15 @@ module Tartan
             witness.each do |param, value|
               io << "  " << param << " = " << value.to_lean << "\n"
             end
-            io << "-/\n\n"
+            io << "  ensures: " << lhs.to_lean(witness) << " = " << rhs.to_lean(witness) << "\n"
+            io << "-/" << '\n' << '\n'
             io << "import Tartan\n\n"
             io << "namespace Tartan.Laws\n\n"
             io << DECIDABLE_EQ << "\n\n"
-            io << "theorem law_" << ident(law.name) << "_witness : ¬ (" << lhs.to_lean(witness)
-            io << " = " << rhs.to_lean(witness) << ") := by decide\n\n"
+            io << "theorem law_" << ident(law.name) << "_witness : ¬ ("
+            io << lhs.evaluate(witness).to_lean
+            io << " = " << rhs.evaluate(witness).to_lean
+            io << ") := by decide\n\n"
             io << "end Tartan.Laws\n"
           end
         end
