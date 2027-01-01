@@ -14,12 +14,12 @@ negated bound at one concrete input; otherwise the obligation stays a cutoff.
 ## Recipe
 
 The sweep below ran over the CRuby 4.1.0 source tree (commit `149c31e`) kept in the same cache the drift checker uses.
-The source archive has no generated `ruby/config.h`, so the sweep configures the tree and passes its generated header
+The source archive has no generated `ruby/config.h`, so the sweep configures the tree and passes its generated header (`autogen.sh` runs only when `configure` is missing)
 directory to Clang; without it, Clang 23.1.1 drops function bodies after the missing-header error and loses obligations:
 
 ```bash
 CRUBY=~/.cache/tartan/cruby/ruby-4.1.0
-(cd "$CRUBY" && sh autogen.sh && ./configure --disable-install-doc)
+(cd "$CRUBY" && ./configure --disable-install-doc)
 ARCH_INCLUDE=$(dirname "$(dirname "$(find "$CRUBY/.ext/include" -name config.h | head -1)")")
 ./bin/tartan c-verify --include "$CRUBY/include" --include "$CRUBY" --include "$ARCH_INCLUDE" "$CRUBY/array.c"
 ```

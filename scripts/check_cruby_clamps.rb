@@ -236,6 +236,8 @@ end
 def configure_tree?(tree)
   warn "cruby_clamps: configuring #{tree}"
   commands = []
+  # The shipped configure script knows the archive's layout; regenerating it
+  # with a newer autoconf can point config.h at headers the runner does not expose.
   commands << ['sh', 'autogen.sh'] unless File.file?(File.join(tree, 'configure'))
   commands << ['./configure', '--disable-install-doc']
   commands.each do |command|
