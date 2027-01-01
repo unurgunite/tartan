@@ -349,7 +349,8 @@ module Tartan
           if node.name == "ModuleNode"
             Syntax::ModuleNode.new(name, body, span)
           else
-            Syntax::ClassNode.new(name, body, span)
+            superclass = node.node?("superclass").try { |parent| path_name(parent) }
+            Syntax::ClassNode.new(name, body, span, superclass)
           end
         end
 

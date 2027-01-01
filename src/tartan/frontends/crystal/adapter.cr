@@ -293,7 +293,9 @@ module Tartan
         ) : Node
           body = optional(node.body, file)
           return ModuleNode.new(node.name.to_s, body, span) if node.is_a?(::Crystal::ModuleDef)
-          ClassNode.new(node.name.to_s, body, span)
+          parent = node.superclass
+          superclass = parent.is_a?(::Crystal::Path) ? parent.names.join("::") : nil
+          ClassNode.new(node.name.to_s, body, span, superclass)
         end
 
         private def convert_leaf(node : ::Crystal::ASTNode, file : String, span : IR::SourceSpan?) : Node

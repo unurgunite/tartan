@@ -72,6 +72,8 @@ module Tartan
         property class_names : Set(String) = Set(String).new
 
         property assumptions : Array(IR::Assumption) = [] of IR::Assumption
+        # Exception superclasses declared in the source file, by name.
+        property exception_parents : Hash(String, String) = {} of String => String
 
         # Instance variables written by this method, by the write itself or by a
         # `self.x = v` setter.  A read this method makes after the write sees it;
@@ -239,14 +241,18 @@ module Tartan
           @provider == "ruby" ? "StandardError" : "Exception"
         end
 
+        private def parent_of(name : String) : String?
+          @exception_parents[name]? || EXCEPTION_PARENTS[name]?
+        end
+
         private def exception_descendant?(name : String, parent : String) : Bool
           return true if name == parent
           return true if parent == "Exception"
 
-          current = EXCEPTION_PARENTS[name]?
+          current = parent_of(name)
           while current
             return true if current == parent
-            current = EXCEPTION_PARENTS[current]?
+            current = parent_of(current)
           end
           false
         end

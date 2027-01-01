@@ -1533,6 +1533,38 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.assumptions.map(&.source).should_not contain("raise_path")
   end
 
+  it "catches a user-defined exception through its declared superclass" do
+    method = single_method(<<-RUBY)
+      class CustomError < TypeError
+      end
+
+      def safe
+        begin
+          raise CustomError, "boom"
+        rescue TypeError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "does not catch a user-defined exception outside the rescued class" do
+    method = single_method(<<-RUBY)
+      class CustomError < TypeError
+      end
+
+      def unsafe
+        begin
+          raise CustomError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
   it "does not catch a raise outside StandardError with a bare rescue" do
     method = single_method(<<-RUBY)
       def exits

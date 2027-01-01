@@ -29,8 +29,9 @@ module Tartan
       class ClassNode < Node
         getter name : String
         getter body : Node?
+        getter superclass : String?
 
-        def initialize(@name : String, @body : Node?, span : IR::SourceSpan? = nil)
+        def initialize(@name : String, @body : Node?, span : IR::SourceSpan? = nil, @superclass : String? = nil)
           super(span)
         end
       end
