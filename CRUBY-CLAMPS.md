@@ -14,8 +14,10 @@ negated bound at one concrete input; otherwise the obligation stays a cutoff.
 ## Recipe
 
 The sweep below ran over the CRuby 4.1.0 source tree (commit `149c31e`) kept in the same cache the drift checker uses.
-The source archive has no generated `ruby/config.h`, so the sweep configures the tree and passes its generated header (`autogen.sh` runs only when `configure` is missing)
-directory to Clang; without it, Clang 23.1.1 drops function bodies after the missing-header error and loses obligations:
+The source archive has no generated `ruby/config.h`, so the sweep configures the tree (`autogen.sh` runs only when
+`configure` is missing) and passes the generated header directory to Clang. The sweep also picks the first `clang`
+that can preprocess `<stddef.h>` (an explicit `TARTAN_CLANG` wins): a Clang whose resource headers are missing turns
+every file into error recovery and silently loses obligations:
 
 ```bash
 CRUBY=~/.cache/tartan/cruby/ruby-4.1.0
@@ -35,7 +37,9 @@ done
 ## Sweep result (CRuby 4.1.0)
 
 The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
-it and the script configures it when the generated header is absent), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
+it and the script configures it when the generated header is absent), compared with `scripts/cruby_clamps.json`.
+The compiler is chosen by preprocessing `<stddef.h>` with `TARTAN_CLANG` when set, then `clang`, then `clang-22`
+down to `clang-14`; the chosen path is exported as `TARTAN_CLANG` for the `c-verify` runs. The baseline records the files, obligations and verdicts below and
 fails on a new refuted obligation, a new cutoff, or drift in any count. A refuted or cutoff verdict recorded in the
 baseline is reported by the command and accepted, so the sweep stays green while the model catches up. CI runs it in
 the `CRuby corpus` job.
