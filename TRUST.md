@@ -84,7 +84,8 @@ agreement with it is tested by examples rather than proved.
 - A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the
   declared return type and the inferred body type, but the body type is inferred by the frontend, so a lost narrowing
   or an unmodelled construct can make a declaration look false when it holds at runtime. A candidate the static filter
-  does not select, or one Lean accepts, says nothing either way.
+  does not select, or one Lean accepts, says nothing either way. A method whose body reaches nil only through a call
+  result is reported as a skipped cutoff with a reason, not as a finding.
 - A cutoff is not counted as a proof in coverage or agreement numbers.
 - The proved primitive contracts in `Tartan.CRuby.Primitives` (`Int#+`, `Int#<`, `String#size`) are theorems about the
   modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains

@@ -498,8 +498,11 @@ directory converted on the fly, or `-` for stdin; `--gem NAME --gem-version VERS
 Exit `2` is an option or toolchain error.
 
 A finding is a witness, not proof of a bug: it says the declared type and the inferred body type cannot both hold
-under the Lean model, and the inferred type can itself be an approximation. The nil-union candidate is only picked
-when a nil literal is what the body returns on some path, so an unmodelled `||` does not produce one.
+under the Lean model, and the inferred type can itself be an approximation. The nil-union candidate is picked when a
+nil literal or a value whose type carries nil is what the body returns on some path, so an unmodelled `||` does not
+produce one. When nil enters only through a call result — a callee whose declared return type carries nil, or a call
+whose return type is unknown next to an explicit nil — the method is printed as skipped with the reason and the nil
+witness instead of as a finding.
 
 ### corpus
 
