@@ -146,10 +146,12 @@ def run(options)
     warn "cruby_clamps: tartan binary not found at #{TARTAN_BIN}"
     return 2
   end
-  unless find_executable(ENV.fetch('TARTAN_CLANG', 'clang'))
-    warn 'cruby_clamps: clang is not on PATH'
+  clang = choose_clang
+  unless clang
+    warn 'cruby_clamps: no working clang on PATH (set TARTAN_CLANG)'
     return 2
   end
+  ENV['TARTAN_CLANG'] = clang
   tree = options[:tree] ? File.expand_path(options[:tree]) : locate_tree(options[:fetch])
   unless tree
     warn "cruby_clamps: no CRuby #{TAG} tree in #{CACHE_DIR}; pass --fetch or --tree"
@@ -424,6 +426,24 @@ end
 
 def describe(obligation)
   "#{obligation['file']}:#{obligation['line']} #{obligation['function']} (#{obligation['shape']})"
+end
+
+def choose_clang
+  asked = ENV.fetch('TARTAN_CLANG', nil)
+  return asked if asked && !asked.empty? && clang_works?(asked)
+
+  candidates = ['clang'] + 22.downto(14).map { |v| "clang-#{v}" }
+  candidates.find { |name| clang_works?(name) }
+end
+
+# A clang whose resource headers are missing cannot preprocess <stddef.h>, so
+# every file degrades into error recovery and clamp obligations silently drop.
+def clang_works?(name)
+  path = find_executable(name)
+  return false unless path
+
+  _out, _err, status = Open3.capture3(path, '-E', '-x', 'c', '-', stdin_data: "#include <stddef.h>\n")
+  status.success?
 end
 
 def find_executable(name)
