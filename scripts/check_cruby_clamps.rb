@@ -124,6 +124,15 @@ def self_test
 
   raise 'invalid JSON should not parse' unless parse_results('not json').nil?
 
+  Dir.mktmpdir('tartan-cruby-clamps-config') do |tree|
+    configure = File.join(tree, 'configure')
+    File.write(configure, "#!/bin/sh\nmkdir -p .ext/include/test/ruby\n: > .ext/include/test/ruby/config.h\n")
+    File.chmod(0o755, configure)
+    include_dir = ensure_config(tree)
+    expected = File.join(tree, '.ext', 'include', 'test')
+    raise "configured include dir wrong: #{include_dir.inspect}" unless include_dir == expected
+  end
+
   puts 'cruby_clamps self-test: comparison, drift and parser cases passed'
   0
 end
@@ -146,12 +155,17 @@ def run(options)
     warn "cruby_clamps: no CRuby #{TAG} tree in #{CACHE_DIR}; pass --fetch or --tree"
     return 2
   end
+  config_include = ensure_config(tree)
+  unless config_include
+    warn "cruby_clamps: cannot configure the CRuby tree at #{tree}"
+    return 2
+  end
   files = Dir.glob(File.join(tree, '*.c'))
   if files.empty?
     warn "cruby_clamps: no .c files under #{tree}"
     return 2
   end
-  measured = measure(tree, files)
+  measured = measure(tree, files, config_include)
   if options[:json]
     puts JSON.pretty_generate(measured)
   else
@@ -204,8 +218,38 @@ rescue StandardError => error
   nil
 end
 
-def measure(tree, files)
-  includes = ['--include', File.join(tree, 'include'), '--include', tree]
+def ensure_config(tree)
+  existing = config_include_dir(tree)
+  return existing if existing
+  return nil unless configure_tree?(tree)
+
+  config_include_dir(tree)
+end
+
+def config_include_dir(tree)
+  config = Dir.glob(File.join(tree, '.ext', 'include', '*', 'ruby', 'config.h')).first
+  return nil unless config
+
+  File.dirname(config, 2)
+end
+
+def configure_tree?(tree)
+  warn "cruby_clamps: configuring #{tree}"
+  commands = []
+  commands << ['sh', 'autogen.sh'] unless File.file?(File.join(tree, 'configure'))
+  commands << ['./configure', '--disable-install-doc']
+  commands.each do |command|
+    _output, error, status = Open3.capture3(*command, chdir: tree)
+    next if status.success?
+
+    warn "cruby_clamps: #{command.join(' ')} failed: #{first_line(error)}"
+    return false
+  end
+  true
+end
+
+def measure(tree, files, config_include)
+  includes = ['--include', File.join(tree, 'include'), '--include', tree, '--include', config_include]
   results = parallel_map(files) { |file| verify_file(file, includes, tree) }
   obligations = []
   parse_errors = []

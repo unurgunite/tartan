@@ -13,25 +13,29 @@ negated bound at one concrete input; otherwise the obligation stays a cutoff.
 
 ## Recipe
 
-The sweep below ran over the CRuby 4.1.0 source tree (commit `149c31e`) kept in the same cache the drift checker uses:
+The sweep below ran over the CRuby 4.1.0 source tree (commit `149c31e`) kept in the same cache the drift checker uses.
+The source archive has no generated `ruby/config.h`, so the sweep configures the tree and passes its generated header
+directory to Clang; without it, Clang 23.1.1 drops function bodies after the missing-header error and loses obligations:
 
 ```bash
-CRUBY=~/.cache/tartan/cruby/v4.1.0
-./bin/tartan c-verify --include "$CRUBY/include" --include "$CRUBY" "$CRUBY/array.c"
+CRUBY=~/.cache/tartan/cruby/ruby-4.1.0
+(cd "$CRUBY" && sh autogen.sh && ./configure --disable-install-doc)
+ARCH_INCLUDE=$(dirname "$(dirname "$(find "$CRUBY/.ext/include" -name config.h | head -1)")")
+./bin/tartan c-verify --include "$CRUBY/include" --include "$CRUBY" --include "$ARCH_INCLUDE" "$CRUBY/array.c"
 ```
 
 Over every top-level `.c` file of the tree:
 
 ```bash
 for f in "$CRUBY"/*.c; do
-  ./bin/tartan c-verify --include "$CRUBY/include" --include "$CRUBY" "$f"
+  ./bin/tartan c-verify --include "$CRUBY/include" --include "$CRUBY" --include "$ARCH_INCLUDE" "$f"
 done
 ```
 
 ## Sweep result (CRuby 4.1.0)
 
 The sweep is re-run by `ruby scripts/check_cruby_clamps.rb --check` against the pinned tree (`--fetch` downloads
-it), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
+it and the script configures it when the generated header is absent), compared with `scripts/cruby_clamps.json`. The baseline records the files, obligations and verdicts below and
 fails on a new refuted obligation, a new cutoff, or drift in any count. A refuted or cutoff verdict recorded in the
 baseline is reported by the command and accepted, so the sweep stays green while the model catches up. CI runs it in
 the `CRuby corpus` job.
@@ -54,9 +58,8 @@ the `CRuby corpus` job.
 | `string.c` | `rb_str_bit_index` | 9079 | proven |
 | `string.c` | `str_byte_substr` | 9380 | proven |
 
-Counts: 114 top-level `.c` files, 113 parsed by Clang, 109 with no recognised clamp, 5 with obligations (15 in total:
-8 proven, 1 refuted, 6 cutoff), 1 parse error (`addr2line.c`: the source-only tree lacks the generated headers the
-include chain asks for).
+Counts: 114 top-level `.c` files, 114 parsed by Clang, 109 with no recognised clamp, 5 with obligations (15 in total:
+8 proven, 1 refuted, 6 cutoff).
 
 The refuted obligation is `string.c:7078 rb_str_slice_bang` (`if (beg + len > slen) len = slen - beg;`), an additive
 clamp written with the comparison sides swapped. Its witness uses unconstrained inputs (`orig = 0`), which the
@@ -93,4 +96,5 @@ locals to have an integer type, and `spec/fixtures/cruby_c/slice_clamp_pointer.c
 - The obligation covers the clamp's own bound. It does not state the function's preconditions on `pos` and `len`, so a
   proven verdict says nothing about the surrounding checks.
 - The witness search samples a fixed set of 64-bit values; the verdict stays a cutoff until Lean accepts a witness.
-- Files that need generated headers or build configuration are parse errors, not proofs.
+- The sweep configures the pinned tree so CRuby's generated `ruby/config.h` exists; hand-running `c-verify` on an
+  unconfigured source archive reports files that need generated headers as parse errors, not proofs.

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "tag": "v4.1.0",
   "files_total": 114,
-  "files_parsed": 113,
+  "files_parsed": 114,
   "files_with_obligations": 5,
   "obligations": [
     {
@@ -116,10 +116,5 @@
     "refuted": 1,
     "cutoff": 6
   },
-  "parse_errors": [
-    {
-      "file": "addr2line.c",
-      "message": "tartan c-verify: clang could not parse <tree>/addr2line.c: In file included from <tree>/addr2line.c:20:"
-    }
-  ]
+  "parse_errors": []
 }
