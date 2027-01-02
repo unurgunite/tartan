@@ -637,6 +637,274 @@ describe Tartan::Frontends::Ruby::Frontend do
     result.call_sites.find! { |site| site.name == "check" }.args.first.to_lean.should eq(%(Tartan.Ty.stringTy))
   end
 
+  it "destructures nested tuple and array members by position" do
+    source = <<-RUBY
+      class Calc
+        def run(rows)
+          rows.each { |labels, pair| check_labels(labels); check_pair(pair) }
+        end
+
+        def check_labels(labels)
+          nil
+        end
+
+        def check_pair(pair)
+          nil
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Array(String), Tuple(Integer, Symbol)))", "kind": "required"}],
+       "return_type": "Object"},
+      {"owner": "Calc", "method": "check_labels", "class_method": false,
+       "params": [{"name": "labels", "type": "Array(String)", "kind": "required"}],
+       "return_type": "Nil"},
+      {"owner": "Calc", "method": "check_pair", "class_method": false,
+       "params": [{"name": "pair", "type": "Tuple(Integer, Symbol)", "kind": "required"}],
+       "return_type": "Nil"}
+      JSON
+    result = translate_declared(source, entries)
+    labels = result.call_sites.find! { |site| site.name == "check_labels" }.args.first.to_lean
+    pair = result.call_sites.find! { |site| site.name == "check_pair" }.args.first.to_lean
+    labels.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+    pair.should eq(%(Tartan.Ty.tuple [Tartan.Ty.intTy, Tartan.Ty.symbolTy]))
+  end
+
+  it "destructures a nested array shape by its element type" do
+    source = "class Calc\n  def run(rows)\n    rows.map { |row, extra| row }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Array(Tuple(String, Integer)))", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    pair = Tartan::IR::Type::Tuple.new([string_type, int_type] of Tartan::IR::Type)
+    expected = Tartan::IR::Type::Nominal.new(
+      "Array",
+      [Tartan::IR::Type::Union.new([pair, Tartan::IR::Type::NilTy.new]).normalize] of Tartan::IR::Type,
+    )
+    method.body.static_type.normalize.should eq(expected)
+  end
+
+  it "destructures a nominal through a same-file to_ary" do
+    source = <<-RUBY
+      class Row
+        def to_ary
+          ["a", "b"]
+        end
+      end
+
+      class Calc
+        def run(rows)
+          rows.map { |name, extra| name }
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Row)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.find!(&.name.==("run"))
+    expected = Tartan::IR::Type::Nominal.new(
+      "Array",
+      [Tartan::IR::Type::Union.new([string_type, Tartan::IR::Type::NilTy.new]).normalize] of Tartan::IR::Type,
+    )
+    method.body.static_type.normalize.should eq(expected)
+  end
+
+  it "destructures a nominal through a declared tuple to_ary" do
+    source = <<-RUBY
+      class Row
+        def to_ary
+          ["a", 1]
+        end
+      end
+
+      class Calc
+        def run(rows)
+          rows.map { |name, count| count }
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Row", "method": "to_ary", "class_method": false, "params": [], "return_type": "Tuple(String, Integer)"},
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Row)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.find!(&.name.==("run"))
+    method.body.static_type.normalize.should eq(
+      Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type)
+    )
+  end
+
+  it "keeps a to_ary that returns a non-array shape unknown" do
+    source = <<-RUBY
+      class Row
+        def to_ary
+          "not an array"
+        end
+      end
+
+      class Calc
+        def run(rows)
+          rows.map { |name, extra| extra }
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Row)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.find!(&.name.==("run"))
+    method.body.static_type.normalize.should eq(Tartan::IR::Type::Nominal.new("Array"))
+  end
+
+  it "keeps a to_ary with an unparameterised array unknown" do
+    source = <<-RUBY
+      class Row
+        def to_ary
+          []
+        end
+      end
+
+      class Calc
+        def run(rows)
+          rows.map { |name, extra| extra }
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Row)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.find!(&.name.==("run"))
+    method.body.static_type.normalize.should eq(Tartan::IR::Type::Nominal.new("Array"))
+  end
+
+  it "binds a hash pair to a single block parameter" do
+    source = "class Calc\n  def run\n    {a: 1}.map { |pair| pair }\n  end\nend"
+    method = single_method(source)
+    pair = Tartan::IR::Type::Tuple.new([Tartan::IR::Type::SymbolTy.new, int_type] of Tartan::IR::Type)
+    method.body.static_type.normalize.should eq(
+      Tartan::IR::Type::Nominal.new("Array", [pair] of Tartan::IR::Type)
+    )
+  end
+
+  it "binds nil past a hash pair" do
+    source = "class Calc\n  def run\n    {a: 1}.map { |key, value, extra| extra }\n  end\nend"
+    method = single_method(source)
+    method.body.static_type.normalize.should eq(
+      Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::NilTy.new] of Tartan::IR::Type)
+    )
+  end
+
+  it "binds hash pairs for methods beyond each and map" do
+    source = <<-RUBY
+      class Calc
+        def run(table)
+          table.filter_map { |key, value| check(key); check(value); value }
+        end
+
+        def check(item)
+          nil
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "table", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    result = translate_declared(source, entries)
+    sites = result.call_sites.select { |site| site.name == "check" }
+    sites.map(&.args.first.to_lean).should eq([
+      %(Tartan.Ty.symbolTy),
+      %(Tartan.Ty.intTy),
+    ])
+  end
+
+  it "binds the pair and index of a hash each_with_index" do
+    source = <<-RUBY
+      class Calc
+        def run(table)
+          table.each_with_index { |pair, index| check(pair); check(index) }
+        end
+
+        def check(item)
+          nil
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "table", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    result = translate_declared(source, entries)
+    sites = result.call_sites.select { |site| site.name == "check" }
+    sites.map(&.args.first.to_lean).should eq([
+      %(Tartan.Ty.tuple [Tartan.Ty.symbolTy, Tartan.Ty.intTy]),
+      %(Tartan.Ty.intTy),
+    ])
+  end
+
+  it "binds hash keys and values for transform methods" do
+    source = <<-RUBY
+      class Calc
+        def run(table)
+          table.transform_keys { |key| check(key) }
+          table.transform_values { |value| check(value) }
+        end
+
+        def check(item)
+          nil
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "table", "type": "Hash(Symbol, Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    result = translate_declared(source, entries)
+    sites = result.call_sites.select { |site| site.name == "check" }
+    sites.map(&.args.first.to_lean).should eq([
+      %(Tartan.Ty.symbolTy),
+      %(Tartan.Ty.intTy),
+    ])
+  end
+
+  it "types hash methods that return a pair" do
+    source = <<-RUBY
+      class Calc
+        def first_entry
+          {a: 1}.first
+        end
+
+        def found
+          {a: 1}.find { |key, value| true }
+        end
+
+        def sorted
+          {a: 1}.sort_by { |key, value| key }
+        end
+      end
+      RUBY
+    result = translate_source(source)
+    pair = Tartan::IR::Type::Tuple.new([Tartan::IR::Type::SymbolTy.new, int_type] of Tartan::IR::Type)
+    optional_pair = Tartan::IR::Type::Union.new([pair, Tartan::IR::Type::NilTy.new]).normalize
+    result.methods.find!(&.name.==("first_entry")).body.static_type.normalize.should eq(optional_pair)
+    result.methods.find!(&.name.==("found")).body.static_type.normalize.should eq(optional_pair)
+    result.methods.find!(&.name.==("sorted")).body.static_type.normalize.should eq(
+      Tartan::IR::Type::Nominal.new("Array", [pair] of Tartan::IR::Type)
+    )
+  end
+
   it "takes the result of each and select from the receiver" do
     source = <<-RUBY
       class Calc

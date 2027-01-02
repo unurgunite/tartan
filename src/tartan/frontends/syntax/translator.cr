@@ -60,7 +60,15 @@ module Tartan
         WRITES = %w[[]= store << push unshift append prepend concat]
 
         # Calls a hash answers by yielding each entry's key and value.
-        PAIRS = %w[each each_pair map collect select reject filter sort_by]
+        PAIRS = %w[
+          each each_pair map collect flat_map select filter select! reject filter! reject!
+          filter_map find detect find_all any? all? none? count delete_if keep_if
+          sort_by min_by max_by group_by partition sum
+        ]
+
+        # Calls a hash answers by yielding only the key or only the value.
+        KEY_ONLY   = %w[each_key transform_keys]
+        VALUE_ONLY = %w[each_value transform_values]
 
         # `X.new` on one of these builds a class instead of an instance of `X`.
         CLASS_FACTORIES = %w[Struct Class Module]
@@ -1375,9 +1383,10 @@ module Tartan
 
         # A block with several parameters destructures an element that is an
         # array.  A tuple has fixed members: each parameter takes the member at
-        # its position and anything past the end is nil.  An inner `Array(T)`
-        # can be shorter than the parameter list, so every position is `T` or
-        # nil.  A union destructures each member.  Anything else stays unknown.
+        # its position and anything past the end is nil, including when a member
+        # is itself a tuple or array.  An inner `Array(T)` can be shorter than
+        # the parameter list, so every position is `T` or nil.  A union
+        # destructures each member.  Anything else stays unknown.
         private def destructured_element_types(element : IR::Type, count : Int32) : Array(IR::Type)?
           case element
           when IR::Type::Tuple
@@ -1392,13 +1401,17 @@ module Tartan
         end
 
         private def tuple_types(element : IR::Type::Tuple, count : Int32) : Array(IR::Type)
+          positional_types(element.elems, count)
+        end
+
+        private def positional_types(elems : Array(IR::Type), count : Int32) : Array(IR::Type)
           Array(IR::Type).new(count) do |index|
-            index < element.elems.size ? element.elems[index] : IR::Type::NilTy.new
+            index < elems.size ? elems[index] : IR::Type::NilTy.new
           end
         end
 
         private def union_types_at(element : IR::Type::Union, count : Int32) : Array(IR::Type)?
-          parts = Array(Array(IR::Type)).new(element.members.size)
+          parts = [] of Array(IR::Type)
           element.members.each do |member|
             part = destructured_element_types(member, count)
             return unless part
@@ -1408,29 +1421,80 @@ module Tartan
         end
 
         # A hash is yielded as a key/value pair, never destructured from
-        # `to_ary`; any other nominal may implement `to_ary`, so it stays unknown.
+        # `to_ary`.  An array destructures its elements.  A tuple keeps its
+        # members by position even when a frontend spells it as a nominal.
+        # Any other nominal destructures only through a known `to_ary`.
         private def nominal_types_at(element : IR::Type::Nominal, count : Int32) : Array(IR::Type)?
-          if element.name == "Array"
+          case element.name
+          when "Array"
             return unless element.args.size == 1
             inner = union_types([element.args.first, IR::Type::NilTy.new])
             Array(IR::Type).new(count) { inner }
-          elsif element.name == "Hash"
+          when "Hash"
             Array(IR::Type).new(count) { |index| index.zero? ? element : IR::Type::NilTy.new }
+          when "Tuple"
+            positional_types(element.args, count)
+          else
+            to_ary_types(element.name, count)
           end
+        end
+
+        # A nominal that is not an array, hash or tuple destructures through
+        # `to_ary` only when a same-file or declared method has a known return
+        # type that is itself an Array or Tuple.  A union, an unparameterised
+        # Array or any other return type stays unknown: a `to_ary` returning
+        # `nil` leaves the receiver as the yielded value.
+        private def to_ary_types(owner : String, count : Int32) : Array(IR::Type)?
+          return_type = to_ary_return(owner)
+          return unless return_type
+          case return_type
+          when IR::Type::Tuple
+            tuple_types(return_type, count)
+          when IR::Type::Nominal
+            if return_type.name == "Tuple"
+              positional_types(return_type.args, count)
+            elsif return_type.name == "Array" && return_type.args.size == 1
+              nominal_types_at(return_type, count)
+            end
+          end
+        end
+
+        private def to_ary_return(owner : String) : IR::Type?
+          if declaration = @declarations.try(&.lookup(owner, "to_ary", false))
+            if declaration.params.empty? && declaration.bindable?
+              record_declaration_use(declaration)
+              return declaration.return_type.normalize
+            end
+          end
+          if declared = @callee_types.try(&.declared_return(owner, "to_ary", 0, false))
+            return declared.normalize
+          end
+          @callee_types.try(&.lookup(owner, "to_ary", 0, false)).try(&.normalize)
         end
 
         # A hash yields a pair to the blocks that walk it: `h.each { |k, v| }`
         # binds the key and then the value, `h.each_key { |k| }` only the key.
-        # One parameter named for a pair is the two of them in a list, which is
-        # what Ruby passes it.
+        # One parameter named for a pair receives the pair itself, and any
+        # parameter past the method's yield is nil.
         private def hash_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)?
           return unless type.is_a?(IR::Type::Nominal) && type.name == "Hash"
-          return [hash_key(type)] if name == "each_key"
-          return unless PAIRS.includes?(name)
-          if count == 1
-            return [IR::Type::Nominal.new("Array", [hash_key(type), hash_value(type)])] of IR::Type
+          return padded_hash_types([hash_key(type)], count) if KEY_ONLY.includes?(name)
+          return padded_hash_types([hash_value(type)], count) if VALUE_ONLY.includes?(name)
+          if name == "each_with_index"
+            return padded_hash_types([pair_type(type), IR::Type::IntTy.new], count)
           end
-          [hash_key(type), hash_value(type)]
+          if name == "each_with_object"
+            return padded_hash_types([pair_type(type), IR::Type::Top.new], count)
+          end
+          return unless PAIRS.includes?(name)
+          return [pair_type(type)] of IR::Type if count == 1
+          padded_hash_types([hash_key(type), hash_value(type)], count)
+        end
+
+        private def padded_hash_types(types : Array(IR::Type), count : Int32) : Array(IR::Type)
+          Array(IR::Type).new(count) do |index|
+            index < types.size ? types[index] : IR::Type::NilTy.new
+          end
         end
 
         private def element_block_params(name : String, type : IR::Type?, count : Int32) : Array(IR::Type)
@@ -1449,9 +1513,10 @@ module Tartan
         private def block_param_type(name : String, type : IR::Type?) : IR::Type
           case type
           when IR::Type::Nominal
-            # A hash carries the type of its values, so `each_key` binds
-            # nothing it could support while `each_value` binds the value type.
-            return IR::Type::Top.new if type.name == "Hash" && name == "each_key"
+            # A hash's known block shapes are answered by `hash_block_params`;
+            # any other method on it yields something its element type does not
+            # describe.
+            return IR::Type::Top.new if type.name == "Hash"
             collection_element(type)
           when IR::Type::IntTy
             %w[times upto downto step].includes?(name) ? IR::Type::IntTy.new : IR::Type::Top.new
@@ -1501,7 +1566,9 @@ module Tartan
         end
 
         private def hash_block_type(type : IR::Type::Nominal, name : String, body : IR::Expr) : IR::Type?
-          return type if %w[each each_pair each_key each_value select reject filter sort_by].includes?(name)
+          if %w[each each_pair each_key each_value each_with_index select select! reject reject! filter filter! delete_if keep_if].includes?(name)
+            return type
+          end
           collect_array(name, body)
         end
 
@@ -1706,6 +1773,10 @@ module Tartan
         private def hash_key_or_nil(type : IR::Type::Nominal) : IR::Type?
           return unless type.args.size > 1
           type.args.first?
+        end
+
+        private def pair_type(type : IR::Type::Nominal) : IR::Type
+          IR::Type::Tuple.new([hash_key(type), hash_value(type)])
         end
 
         # A collection with a parameter, or the same collection without one when
@@ -1999,9 +2070,12 @@ module Tartan
         # nothing, `keys` an array of keys, `values` an array of values.
         private def hash_return(type : IR::Type::Nominal, name : String) : IR::Type?
           case name
-          when "[]", "fetch", "dig"                      then optional(hash_value(type))
+          when "[]", "fetch", "dig" then optional(hash_value(type))
+          when "first", "min", "max", "min_by", "max_by", "find", "detect"
+            optional(pair_type(type))
           when "values"                                  then parameterised("Array", hash_value(type))
           when "keys"                                    then parameterised("Array", hash_key(type))
+          when "to_a", "entries", "sort", "sort_by"      then parameterised("Array", pair_type(type))
           when "key?", "has_key?", "include?", "member?" then IR::Type::BoolTy.new
           end || sized(name)
         end
