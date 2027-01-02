@@ -399,6 +399,7 @@ module Tartan
 
       Options:
         --include DIR      Add an include directory for Clang (repeatable)
+        --include-dir DIR  Pin a Ruby header directory instead of asking ruby on PATH (repeatable)
         --compile-commands PATH
                            Read -I flags from a compile_commands.json
         --platform WIDTH   rb_len_t width: lp64/llp64 (Int64) or ilp32 (Int32); inferred from Clang otherwise
@@ -407,8 +408,11 @@ module Tartan
 
       Without --include, a compile_commands.json beside the file (or above it)
       supplies include paths, and otherwise the Ruby headers of the Ruby on
-      PATH are used. Proven and refuted verdicts are cached under the proof
-      cache directory; a cached result prints (cached) and does not run Lean.
+      PATH are used. --include-dir or TARTAN_RUBY_HEADERS pins the header
+      directories instead of asking the Ruby on PATH. Proven and refuted
+      verdicts are cached under the proof cache directory keyed by the
+      obligation, toolchain, core, emitter, headers and Ruby version; a cached
+      result prints (cached) and does not run Lean.
 
       Exit codes: 0 every obligation was proven, 1 a clamp was refuted, 2 a
       clang, Lean or option error, 3 an obligation stayed a cutoff.
@@ -2562,6 +2566,7 @@ module Tartan
     class CVerifyOptions
       getter paths = [] of String
       getter includes = [] of String
+      getter header_includes = [] of String
       property compile_commands : String?
       property format = "text"
       property platform : String? = nil
@@ -2599,7 +2604,7 @@ module Tartan
         return EXIT_ERROR
       end
       results = begin
-        Diagnostics::CrubyVerifier.check(options.paths, c_verify_includes(options), lake, width: options.width)
+        Diagnostics::CrubyVerifier.check(options.paths, c_verify_includes(options), lake, width: options.width, headers: options.header_includes)
       rescue ex : Frontends::CrubyC::ParseError
         error.puts "tartan c-verify: #{ex.message}"
         return EXIT_ERROR
@@ -2653,7 +2658,7 @@ module Tartan
 
     private def self.parse_c_verify_flag(args : Array(String), index : Int32, options : CVerifyOptions, error : IO) : Int32?
       arg = args[index]
-      return 0 unless arg.in?("--format", "--include", "--platform", "--compile-commands")
+      return 0 unless arg.in?("--format", "--include", "--include-dir", "--platform", "--compile-commands")
 
       value = args[index + 1]?
       unless value
@@ -2677,6 +2682,8 @@ module Tartan
         options.format = value
       when "--compile-commands"
         options.compile_commands = value
+      when "--include-dir"
+        options.header_includes << value
       else
         options.includes << value
       end
@@ -2720,6 +2727,9 @@ module Tartan
         json.field "shape", result.shape
         json.field "verdict", result.verdict.to_token
         json.field "cached", true if result.cached?
+        if headers = result.headers
+          json.field "headers", headers
+        end
         write_c_verify_witness(json, result)
         json.field "reason", result.reason if result.reason
       end

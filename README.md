@@ -1451,11 +1451,15 @@ while a condition naming none of them (such as `if (last)`) stays silent.
 `index = 0, len = 0`. The guarded fixtures are `spec/fixtures/cruby_c/bounds_guarded.c` and `bounds_ptr_guarded.c`, and the
 unguarded ones are `bounds_unguarded.c` and `bounds_ptr_unguarded.c`. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
-Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
-emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For
-C sources, `--include` is optional: a `compile_commands.json` in the file's directory (or a parent) supplies `-I` flags
-(also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify` ask the Ruby on `PATH` for
-`rubyhdrdir` and `rubyarchhdrdir`.
+Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest,
+emitter digest and the identity of the headers Clang read (directories, Ruby version when they come from the Ruby on
+`PATH`, and a digest of the header contents); a cached run prints `(cached)` in text output and `"cached": true` in
+JSON without starting Lean. For C sources, `--include` is optional: a `compile_commands.json` in the file's directory
+(or a parent) supplies `-I` flags (also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify`
+ask the Ruby on `PATH` for `rubyhdrdir` and `rubyarchhdrdir`. `c-verify --include-dir DIR` (repeatable) or
+`TARTAN_RUBY_HEADERS` pins the Ruby header directories explicitly instead of querying `ruby` on `PATH`; results are not
+cached when the headers or the toolchain are missing. The JSON output records the header identity in each result's
+`headers` field.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off

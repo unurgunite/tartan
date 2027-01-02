@@ -29,6 +29,8 @@ module Tartan
         getter reason : String?
         # True when the verdict came from the proof cache instead of Lean.
         getter? cached : Bool
+        # Identity of the headers Clang read for this file, when known.
+        getter headers : String?
 
         def initialize(
           @file : String,
@@ -40,6 +42,7 @@ module Tartan
           @reason : String? = nil,
           @bounds_witness : NamedTuple(index: Int64, length: Int64)? = nil,
           @cached : Bool = false,
+          @headers : String? = nil,
         )
         end
 
@@ -50,7 +53,7 @@ module Tartan
           bounds_witness : NamedTuple(index: Int64, length: Int64)? = nil,
           cached : Bool = false,
         ) : Result
-          Result.new(@file, @function, @shape, verdict, @span, witness, reason, bounds_witness, cached)
+          Result.new(@file, @function, @shape, verdict, @span, witness, reason, bounds_witness, cached, @headers)
         end
       end
 
@@ -70,10 +73,12 @@ module Tartan
         lake : String? = nil,
         workspace : String = Verifier.project_dir,
         width : Backends::Lean4::CrubyEmitter::Width = Backends::Lean4::CrubyEmitter::Width::W64,
+        headers : Array(String) = [] of String,
       ) : Array(Result)
         paths.flat_map do |path|
-          Frontends::CrubyC::Parser.parse(path, includes).functions.flat_map do |function|
-            check_function(function, lake, workspace, width)
+          identity = Frontends::CrubyC::Parser.header_identity(path, includes, headers)
+          Frontends::CrubyC::Parser.parse(path, includes, headers).functions.flat_map do |function|
+            check_function(function, lake, workspace, width, identity[:identity], identity[:present])
           end
         end
       end
@@ -83,8 +88,10 @@ module Tartan
         lake : String?,
         workspace : String,
         width : Backends::Lean4::CrubyEmitter::Width,
+        header : String,
+        cacheable : Bool,
       ) : Array(Result)
-        results = function.clamps.map { |clamp| check_clamp(clamp, lake, workspace, width) }
+        results = function.clamps.map { |clamp| check_clamp(clamp, lake, workspace, width, header, cacheable) }
         results.concat(function.unrecognised_clamps.map do |clamp|
           Result.new(clamp.span.file, clamp.function, "unrecognised", Verdict::Cutoff, clamp.span, reason: clamp.reason)
         end)
@@ -97,13 +104,17 @@ module Tartan
         lake : String?,
         workspace : String,
         width : Backends::Lean4::CrubyEmitter::Width,
+        header : String,
+        cacheable : Bool,
       ) : Result
-        result = result_for(clamp)
+        result = result_for(clamp, header)
         unless lake
           return result.with(Verdict::Cutoff, reason: "lake is not on PATH")
         end
-        key = obligation_key(clamp, workspace, lake, width)
-        if record = Cache.fetch_obligation(key)
+        # Missing headers make the Clang AST environment-dependent, so the
+        # answer is neither read from nor written to the cache.
+        key = cacheable ? obligation_key(clamp, workspace, lake, width, header) : nil
+        if key && (record = Cache.fetch_obligation(key))
           return result_from(result, record, cached: true)
         end
         resolve(clamp, result, key, lake, workspace, width)
@@ -112,7 +123,7 @@ module Tartan
       private def resolve(
         clamp : Frontends::CrubyC::Clamp,
         result : Result,
-        key : String,
+        key : String?,
         lake : String,
         workspace : String,
         width : Backends::Lean4::CrubyEmitter::Width,
@@ -126,8 +137,8 @@ module Tartan
         store(key, result.with(Verdict::Cutoff, reason: "the bound did not close and no counterexample was verified"), workspace)
       end
 
-      private def store(key : String, result : Result, workspace : String) : Result
-        return result unless Cache.enabled?
+      private def store(key : String?, result : Result, workspace : String) : Result
+        return result unless key && Cache.enabled?
         record = Cache::ObligationRecord.new(result.verdict.to_token, result.witness.try { |item| {orig: item.orig, pos: item.pos, len: item.len} }, result.reason)
         Cache.store_obligation(key, record, workspace)
         result
@@ -143,9 +154,10 @@ module Tartan
         workspace : String,
         lake : String,
         width : Backends::Lean4::CrubyEmitter::Width,
+        header : String,
       ) : String
         normal = "#{clamp.function}|#{clamp.shape}|#{clamp.orig}|#{clamp.pos}|#{clamp.len}|#{width}"
-        Cache.obligation_key(normal, workspace, lake)
+        Cache.obligation_key(normal, workspace, lake, header)
       end
 
       private def check_bounds(
@@ -177,8 +189,8 @@ module Tartan
         {index: 0_i64, length: 0_i64}
       end
 
-      private def result_for(clamp : Frontends::CrubyC::Clamp) : Result
-        Result.new(clamp.span.file, clamp.function, clamp.shape.to_s.downcase, Verdict::Cutoff, clamp.span)
+      private def result_for(clamp : Frontends::CrubyC::Clamp, header : String) : Result
+        Result.new(clamp.span.file, clamp.function, clamp.shape.to_s.downcase, Verdict::Cutoff, clamp.span, headers: header)
       end
 
       private def compiles?(source : String, lake : String, workspace : String) : Bool
