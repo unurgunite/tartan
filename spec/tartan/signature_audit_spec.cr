@@ -95,13 +95,13 @@ describe Tartan::SignatureAudit do
 
     # A nilable call result is a cutoff with a reason, not a finding.
     from_call = by_name["from_call"]
-    Tartan::SignatureAudit.candidate_kind(from_call).should be_nil
-    if skip = Tartan::SignatureAudit.nil_call_skip(from_call)
+    helpers = Tartan::SignatureAudit.helper_index(methods)
+    Tartan::SignatureAudit.candidate_kind(from_call, helpers).should eq(Tartan::SignatureAudit::Kind::NilUnion)
+    if skip = Tartan::SignatureAudit.nil_call_skip(from_call, helpers)
       skip.kind.should eq(Tartan::SignatureAudit::Kind::NilUnion)
-      skip.reason.should contain("a call that may return nil (maybe_value)")
-      skip.reason.should contain("witness nil : Tartan.Ty.nilTy is not a Tartan.Ty.stringTy")
+      skip.reason.should contain("a same-file helper that may return nil (maybe_value)")
     else
-      fail("expected a cutoff for a nilable call result")
+      fail("expected the helper cutoff to name the nil helper")
     end
 
     # An unknown call next to an explicit nil is reported as a cutoff that
@@ -124,14 +124,48 @@ describe Tartan::SignatureAudit do
     # literal is a finding, a nilable call is a cutoff naming the call.
     Tartan::SignatureAudit.candidate_kind(by_name["from_local_literal"]).should_not be_nil
     chain = by_name["from_local_chain"]
-    Tartan::SignatureAudit.candidate_kind(chain).should be_nil
-    if skip = Tartan::SignatureAudit.nil_call_skip(chain)
-      skip.reason.should contain("a call that may return nil (maybe_value)")
+    Tartan::SignatureAudit.candidate_kind(chain, helpers).should eq(Tartan::SignatureAudit::Kind::NilUnion)
+    if skip = Tartan::SignatureAudit.nil_call_skip(chain, helpers)
+      skip.reason.should contain("a same-file helper that may return nil (maybe_value)")
     else
-      fail("expected a cutoff for a nil carried through locals")
+      fail("expected the helper cutoff to name the nil helper")
     end
     Tartan::SignatureAudit.candidate_kind(by_name["reassigned_clean"]).should be_nil
     Tartan::SignatureAudit.nil_call_skip(by_name["reassigned_clean"]).should be_nil
+  end
+
+  it "follows nil returns through same-file helpers and keeps other call results as cutoffs" do
+    methods = Tartan::Frontends.translate_file(
+      signature_audit_fixture("nil_helpers.rb"),
+      signature_audit_declarations("nil_helpers.json"),
+    ).methods
+    helpers = Tartan::SignatureAudit.helper_index(methods)
+    by_name = methods.to_h { |method| {method.name, method} }
+
+    # A helper whose own return position returns nil on some path makes its
+    # caller a candidate with a finding, and the chain keeps that origin.
+    Tartan::SignatureAudit.candidate_kind(by_name["through_helper"], helpers).should eq(Tartan::SignatureAudit::Kind::NilUnion)
+    Tartan::SignatureAudit.nil_call_skip(by_name["through_helper"], helpers).should_not be_nil
+    # The chain's inferred type is the declared String, so the body type
+    # matches the declaration; the helper index still records the chain.
+    helpers.has_key?("chain").should be_true
+    helpers["chain"].should_not be_empty
+
+    # A helper that never returns nil leaves its caller clean.
+    Tartan::SignatureAudit.candidate_kind(by_name["clean_helper"], helpers).should be_nil
+    Tartan::SignatureAudit.candidate_kind(by_name["from_clean"], helpers).should be_nil
+    Tartan::SignatureAudit.nil_call_skip(by_name["from_clean"], helpers).should be_nil
+
+    # The structural cases: a loop, a rescue and a ternary all reduce to nil
+    # sources the walk can see.
+    %w[loop_maybe rescue_maybe branch_maybe].each do |name|
+      Tartan::SignatureAudit.candidate_kind(by_name[name], helpers).should eq(Tartan::SignatureAudit::Kind::NilUnion)
+    end
+
+    # An unknown external call with a nilable-looking body stays a cutoff when
+    # the body type is knowable only through the call.
+    unknown = by_name["unknown_call"]
+    Tartan::SignatureAudit.candidate_kind(unknown, helpers).should be_nil
   end
 
   it "reports findings only when Lean rejects the obligation" do
@@ -166,7 +200,11 @@ describe Tartan::SignatureAudit do
       error.should be_empty
       output.should contain("NilCall#from_var: declared Tartan.Ty.stringTy, body Tartan.Ty.union")
       output.should contain("NilCall#explicit: declared Tartan.Ty.stringTy, body Tartan.Ty.nilTy")
-      output.should contain("NilCall#from_call: skipped (nil_union) the body returns a call that may return nil (maybe_value)")
+      # maybe_value is a same-file helper whose own body returns nil, so the
+      # caller through it (from_call) and through locals (from_local_chain)
+      # are reported as findings; unknown_source stays a cutoff.
+      output.should contain("NilCall#from_call: declared Tartan.Ty.stringTy")
+      output.should contain("NilCall#from_local_chain: declared Tartan.Ty.stringTy")
       output.should contain("NilCall#from_unknown: skipped (nil_union) the body returns nil on one path")
       output.should_not contain("NilCall#from_or:")
     end

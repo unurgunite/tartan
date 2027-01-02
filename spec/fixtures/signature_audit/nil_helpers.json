@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan 0.5.2",
+  "methods": [
+    {
+      "owner": "NilHelpers",
+      "method": "maybe_value",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String?"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "through_helper",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "chain",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "clean_helper",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "from_clean",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "loop_maybe",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "rescue_maybe",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "branch_maybe",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilHelpers",
+      "method": "unknown_call",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    }
+  ]
+}

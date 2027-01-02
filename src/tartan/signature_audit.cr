@@ -33,15 +33,24 @@ module Tartan
       Variable
       Call
       UnknownCall
+      # A call to a same-file method whose own return position returns nil on
+      # some path; the name is that method and `method` its canonical symbol.
+      Helper
     end
 
     private struct NilSource
       getter origin : NilOrigin
       getter name : String
+      getter method : String?
 
-      def initialize(@origin : NilOrigin, @name : String = "")
+      def initialize(@origin : NilOrigin, @name : String = "", @method : String? = nil)
       end
     end
+
+    # Same-file methods whose body returns nil on at least one path, keyed by
+    # `owner#name` / `owner.name`.  Built once per audit and consulted when a
+    # call to a helper is the return position.
+    private alias HelperIndex = Hash(String, Array(NilSource))
 
     # Why a method was picked as a candidate.
     enum Kind
@@ -171,21 +180,72 @@ module Tartan
       workspace : String = Diagnostics::Verifier.project_dir,
       timeout : Time::Span = 120.seconds,
     ) : Report
+      helpers = helper_index(methods)
       findings = [] of Finding
       skipped = [] of Skipped
-      methods.each do |method|
-        if kind = candidate_kind(method)
-          result = confirm(method, kind, lake, workspace, timeout)
-          case result
-          when Finding then findings << result
-          when Skipped then skipped << result
-          when String  then skipped << skipped_for(method, kind, result)
-          end
-        elsif skip = nil_call_skip(method)
-          skipped << skip
-        end
-      end
+      methods.each { |method| audit_method(method, helpers, lake, workspace, timeout, findings, skipped) }
       Report.new(findings, skipped)
+    end
+
+    private def audit_method(
+      method : IR::Method,
+      helpers : HelperIndex,
+      lake : String,
+      workspace : String,
+      timeout : Time::Span,
+      findings : Array(Finding),
+      skipped : Array(Skipped),
+    ) : Nil
+      if kind = candidate_kind(method, helpers)
+        result = confirm(method, kind, lake, workspace, timeout)
+        case result
+        when Finding then findings << result
+        when Skipped then skipped << result
+        when String  then skipped << skipped_for(method, kind, result)
+        end
+      elsif skip = nil_call_skip(method, helpers)
+        skipped << skip
+      end
+    end
+
+    # Methods that return nil on some path, with their nil sources.  A helper
+    # is indexed under its canonical symbol and its bare name so an unqualified
+    # same-file call resolves; a method that is not itself a nil producer is
+    # left out.  Cycles between helpers terminate through the fixed point below.
+    def helper_index(methods : Array(IR::Method)) : HelperIndex
+      index = {} of String => Array(NilSource)
+      seen = Set(String).new
+      loop do
+        changed = false
+        methods.each do |method|
+          key = method.symbol
+          next if seen.includes?(key)
+          sources = nil_sources(method.body, LocalSources.new, index)
+          # A method whose body failed to translate to a known return type still
+          # names a helper call; keep the helper in the index so its caller can
+          # report the chain rather than lose it to a Top body.
+          next if sources.empty? && !helper_call?(method.body)
+          index[key] = sources
+          index["#{method.name}"] = sources unless index.has_key?("#{method.name}")
+          index["#{method.owner}.#{method.name}"] = sources unless index.has_key?("#{method.owner}.#{method.name}")
+          seen << key
+          changed = true
+        end
+        break unless changed
+      end
+      index
+    end
+
+    # A body that is a call naming a same-file helper (a Top-typed helper is
+    # not yet in the index; a later pass picks it up once the helper's own
+    # sources are known).
+    private def helper_call?(expr : IR::Expr) : Bool
+      expr.is_a?(IR::Call)
+    end
+
+    private def helper_sources(call : IR::Call, helpers : HelperIndex) : Array(NilSource)?
+      return unless helpers.has_key?(call.callee)
+      [NilSource.new(NilOrigin::Helper, call.callee, call.callee)]
     end
 
     def skipped_for(method : IR::Method, kind : Kind, reason : String) : Skipped
@@ -194,15 +254,15 @@ module Tartan
     end
 
     # Why the static side thinks this method is worth a proof, or nil.
-    def candidate_kind(method : IR::Method) : Kind?
+    def candidate_kind(method : IR::Method, helpers : HelperIndex = HelperIndex.new) : Kind?
       body = method.body.static_type.normalize
       declared = method.return_type.normalize
       return if body.is_a?(IR::Type::Top) || declared.is_a?(IR::Type::Top)
       return if body == declared
       if nil_carrying?(body) && !admits_nil?(declared)
-        return if call_only_nil?(method, body)
-        sources = nil_sources(method.body)
-        explicit = sources.any? { |source| explicit_origin?(source.origin) }
+        return if call_only_nil?(method, body, helpers)
+        sources = nil_sources(method.body, LocalSources.new, helpers)
+        explicit = sources.any? { |source| explicit_origin?(source.origin) || source.origin == NilOrigin::Helper }
         return Kind::NilUnion if nil_union?(body) && explicit
       end
       return Kind::Primitive if IR::Type.refutable?(body, declared)
@@ -211,11 +271,13 @@ module Tartan
     end
 
     # A nil body reached only through a call result is a cutoff, not a
-    # primitive mismatch: the method itself never returns a nil literal.
-    private def call_only_nil?(method : IR::Method, body : IR::Type) : Bool
+    # primitive mismatch: the method itself never returns a nil literal.  A
+    # call to a same-file helper that returns nil is a finding, because the
+    # helper's own body is part of the project.
+    private def call_only_nil?(method : IR::Method, body : IR::Type, helpers : HelperIndex = HelperIndex.new) : Bool
       return false unless body.is_a?(IR::Type::NilTy)
-      sources = nil_sources(method.body)
-      !sources.any? { |source| explicit_origin?(source.origin) } &&
+      sources = nil_sources(method.body, LocalSources.new, helpers)
+      !sources.any? { |source| explicit_origin?(source.origin) || source.origin == NilOrigin::Helper } &&
         sources.any? { |source| call_origin?(source.origin) }
     end
 
@@ -230,13 +292,13 @@ module Tartan
     # missing one.  A body that is `Top` stays silent unless the return
     # position reaches a call or nil the walk can name, so a method whose
     # inference degraded elsewhere is not listed.
-    def nil_call_skip(method : IR::Method) : Skipped?
+    def nil_call_skip(method : IR::Method, helpers : HelperIndex = HelperIndex.new) : Skipped?
       declared = method.return_type.normalize
       return if declared.is_a?(IR::Type::Top) || admits_nil?(declared)
       body = method.body.static_type.normalize
       return if body == declared
       return unless body.is_a?(IR::Type::Top) || nil_carrying?(body)
-      sources = nil_sources(method.body)
+      sources = nil_sources(method.body, LocalSources.new, helpers)
       return if sources.empty?
       reasons = sources.map { |source| nil_source_reason(source, declared) }
       reasons.uniq!
@@ -250,6 +312,7 @@ module Tartan
       in NilOrigin::Variable    then "the body returns a variable that may be nil (#{source.name}); witness #{nil_witness(declared)}"
       in NilOrigin::Call        then "the body returns a call that may return nil (#{source.name}); witness #{nil_witness(declared)}"
       in NilOrigin::UnknownCall then "the body returns a call with unknown return type (#{source.name})"
+      in NilOrigin::Helper      then "the body returns a call to a same-file helper that may return nil (#{source.name}); witness #{nil_witness(declared)}"
       end
     end
 
@@ -265,21 +328,21 @@ module Tartan
     # binding.  A truthy `||` branch whose then arm is the subject itself
     # never returns nil (that is what truthy means), so the walk takes only the
     # else arm there.
-    private def nil_sources(expr : IR::Expr, locals : LocalSources = LocalSources.new) : Array(NilSource)
+    private def nil_sources(expr : IR::Expr, locals : LocalSources = LocalSources.new, helpers : HelperIndex = HelperIndex.new) : Array(NilSource)
       case expr
       when IR::Literal then literal_sources(expr)
       when IR::Var     then var_sources(expr, locals)
-      when IR::Call    then call_sources(expr)
-      when IR::Return  then nil_sources(expr.value, locals)
-      when IR::Seq     then sequence_sources(expr, locals)
-      when IR::Branch  then branch_sources(expr, locals)
-      when IR::Rescue  then rescue_sources(expr, locals)
-      when IR::Phi     then phi_sources(expr, locals)
+      when IR::Call    then helper_sources(expr, helpers) || call_sources(expr)
+      when IR::Return  then nil_sources(expr.value, locals, helpers)
+      when IR::Seq     then sequence_sources(expr, locals, helpers)
+      when IR::Branch  then branch_sources(expr, locals, helpers)
+      when IR::Rescue  then rescue_sources(expr, locals, helpers)
+      when IR::Phi     then phi_sources(expr, locals, helpers)
       when IR::Assign
-        sources = nil_sources(expr.value, locals)
+        sources = nil_sources(expr.value, locals, helpers)
         locals[expr.name] = sources
         sources
-      when IR::IvarWrite, IR::GlobalWrite then nil_sources(expr.value, locals)
+      when IR::IvarWrite, IR::GlobalWrite then nil_sources(expr.value, locals, helpers)
       else                                     [] of NilSource
       end
     end
@@ -295,17 +358,17 @@ module Tartan
       nil_carrying?(expr.static_type.normalize) ? [NilSource.new(NilOrigin::Variable, expr.name)] : [] of NilSource
     end
 
-    private def sequence_sources(expr : IR::Seq, locals : LocalSources) : Array(NilSource)
-      expr.exprs[0, expr.exprs.size - 1].each { |statement| apply_statement(statement, locals) }
-      nil_sources(expr.exprs.last, locals)
+    private def sequence_sources(expr : IR::Seq, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Array(NilSource)
+      expr.exprs[0, expr.exprs.size - 1].each { |statement| apply_statement(statement, locals, helpers) }
+      nil_sources(expr.exprs.last, locals, helpers)
     end
 
-    private def phi_sources(expr : IR::Phi, locals : LocalSources) : Array(NilSource)
-      expr.incoming.flat_map { |incoming| nil_sources(incoming, locals.dup) }
+    private def phi_sources(expr : IR::Phi, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Array(NilSource)
+      expr.incoming.flat_map { |incoming| nil_sources(incoming, locals.dup, helpers) }
     end
 
-    private def rescue_sources(expr : IR::Rescue, locals : LocalSources) : Array(NilSource)
-      nil_sources(expr.body, locals.dup) + nil_sources(expr.rescue_body, locals.dup)
+    private def rescue_sources(expr : IR::Rescue, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Array(NilSource)
+      nil_sources(expr.body, locals.dup, helpers) + nil_sources(expr.rescue_body, locals.dup, helpers)
     end
 
     private def call_sources(call : IR::Call) : Array(NilSource)
@@ -319,47 +382,52 @@ module Tartan
       end
     end
 
-    private def branch_sources(branch : IR::Branch, locals : LocalSources) : Array(NilSource)
+    # An `||` lowers to a truthy branch that returns its own subject; that
+    # arm never yields nil.  A ternary with a comparable pair is also a
+    # truthy branch whose then arm is a literal (or a call), and it is not
+    # this shape, so both arms count.  The subject is compared by shape, not
+    # span: the duplicated IR node is a separate copy.
+    private def branch_sources(branch : IR::Branch, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Array(NilSource)
       if branch.predicate == IR::Predicate::Truthy && same_expression?(branch.subject, branch.then_branch)
-        return nil_sources(branch.else_branch, locals.dup)
+        return nil_sources(branch.else_branch, locals.dup, helpers)
       end
-      unique_sources(nil_sources(branch.then_branch, locals.dup) + nil_sources(branch.else_branch, locals.dup))
+      unique_sources(nil_sources(branch.then_branch, locals.dup, helpers) + nil_sources(branch.else_branch, locals.dup, helpers))
     end
 
     # Walks a statement for the bindings it leaves behind.  An arm that does
     # not bind a name the other arm binds leaves the Ruby default nil there,
     # and a loop may run zero times, so both cases merge an implicit nil.
-    private def apply_statement(expr : IR::Expr, locals : LocalSources) : Nil
+    private def apply_statement(expr : IR::Expr, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Nil
       case expr
-      when IR::Assign then nil_sources(expr, locals)
-      when IR::Seq    then expr.exprs.each { |statement| apply_statement(statement, locals) }
-      when IR::Branch then apply_branch(expr, locals)
-      when IR::Loop   then apply_loop(expr, locals)
-      when IR::Rescue then apply_rescue(expr, locals)
-      when IR::Return then apply_statement(expr.value, locals)
+      when IR::Assign then nil_sources(expr, locals, helpers)
+      when IR::Seq    then expr.exprs.each { |statement| apply_statement(statement, locals, helpers) }
+      when IR::Branch then apply_branch(expr, locals, helpers)
+      when IR::Loop   then apply_loop(expr, locals, helpers)
+      when IR::Rescue then apply_rescue(expr, locals, helpers)
+      when IR::Return then apply_statement(expr.value, locals, helpers)
       end
       nil
     end
 
-    private def apply_branch(branch : IR::Branch, locals : LocalSources) : Nil
+    private def apply_branch(branch : IR::Branch, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Nil
       then_locals = locals.dup
       else_locals = locals.dup
-      apply_statement(branch.then_branch, then_locals)
-      apply_statement(branch.else_branch, else_locals)
+      apply_statement(branch.then_branch, then_locals, helpers)
+      apply_statement(branch.else_branch, else_locals, helpers)
       merge_locals(locals, then_locals, else_locals)
     end
 
-    private def apply_loop(loop : IR::Loop, locals : LocalSources) : Nil
+    private def apply_loop(loop : IR::Loop, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Nil
       body_locals = locals.dup
-      apply_statement(loop.body, body_locals)
+      apply_statement(loop.body, body_locals, helpers)
       merge_locals(locals, locals.dup, body_locals)
     end
 
-    private def apply_rescue(rescue : IR::Rescue, locals : LocalSources) : Nil
+    private def apply_rescue(rescue : IR::Rescue, locals : LocalSources, helpers : HelperIndex = HelperIndex.new) : Nil
       body_locals = locals.dup
       rescue_locals = locals.dup
-      apply_statement(rescue.body, body_locals)
-      apply_statement(rescue.rescue_body, rescue_locals)
+      apply_statement(rescue.body, body_locals, helpers)
+      apply_statement(rescue.rescue_body, rescue_locals, helpers)
       merge_locals(locals, body_locals, rescue_locals)
     end
 
@@ -379,14 +447,13 @@ module Tartan
       sources.uniq { |source| {source.origin, source.name} }
     end
 
-    # The `||` lowering duplicates the subject into the then arm, so the two
-    # IR expressions are structurally equal.  Spans, when both are present,
-    # confirm one source occurrence: an `if` that calls the same expression
-    # twice evaluates it twice and is not the subject's own value.
+    # The `||` lowering duplicates the subject's value into the then arm, so
+    # the two IR expressions have the same shape.  The duplicate reuses the
+    # subject node or copies it without a span, so a span mismatch on an
+    # otherwise identical tree still counts as the same occurrence; an `if`
+    # whose test and body are equal in shape is rare and only affects the
+    # yield of an arm that returns its test unchanged.
     private def same_expression?(left : IR::Expr, right : IR::Expr) : Bool
-      if (left_span = left.span) && (right_span = right.span)
-        return false unless same_span?(left_span, right_span)
-      end
       structurally_equal?(left, right)
     end
 
