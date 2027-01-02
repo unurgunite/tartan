@@ -215,4 +215,171 @@ describe "instance variable narrowing" do
       RUBY
     ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
   end
+
+  it "keeps the narrow after a same-file helper that leaves the field alone" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        "ok"
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
+  it "keeps the narrow after a same-file helper that only reads the field" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        @source
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
+  it "keeps the narrow through a chain of same-file helpers" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        leaf()
+      end
+
+      def leaf
+        "ok"
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
+  it "drops the narrow after a same-file helper that writes the field" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        @source = nil
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
+
+  it "drops the narrow after a same-file helper that writes the field with op-assign" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        @source ||= "later"
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
+
+  it "drops the narrow after a same-file helper that writes the field through a setter" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        self.source = nil
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
+
+  it "drops the narrow after a same-file helper that calls an unknown method" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        unknown_method()
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
+
+  it "drops the narrow after a same-file helper that passes self out" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        hand_off(self)
+      end
+
+      def hand_off(value)
+        value
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
+
+  it "drops the narrow after a same-file helper whose block writes the field" do
+    source = buffer_with(<<-RUBY)
+      def helper
+        run_block do
+          @source = nil
+        end
+      end
+
+      def run_block
+        nil
+      end
+
+      def guard
+        if @source.nil?
+          raise "missing"
+        end
+        helper()
+        @source
+      end
+      RUBY
+    ivar_method(source, "guard").body.static_type.normalize.should eq(nil_or_string)
+  end
 end
