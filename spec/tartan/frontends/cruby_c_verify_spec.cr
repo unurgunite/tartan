@@ -91,6 +91,33 @@ describe Tartan::Frontends::CrubyC::ClampScan do
   it "finds no clamp in a function without the shape" do
     cruby_clamp_audit("safe.c").functions.each(&.clamps.should(be_empty))
   end
+
+  it "carries dominating if conditions into the clamp as preconditions" do
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "guarded_additive_refuted" }
+    clamp = function.clamps.first
+
+    clamp.preconditions.map(&.to_lean).should eq(["len ≥ (0 : Int64)", "len < (100 : Int64)"])
+  end
+
+  it "negates the condition in the else branch" do
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "else_negated" }
+    clamp = function.clamps.first
+
+    clamp.preconditions.map(&.to_lean).should eq(["len ≥ (0 : Int64)"])
+  end
+
+  it "negates a disjunction into both conjuncts after a rejecting branch" do
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "or_guard" }
+    clamp = function.clamps.first
+
+    clamp.preconditions.map(&.to_lean).should eq(["len ≥ (0 : Int64)", "orig_len ≥ len"])
+  end
+
+  it "drops preconditions that do not dominate the clamp" do
+    functions = cruby_clamp_audit("clamp_path_negative.c").functions
+
+    functions.each { |function| function.clamps.first.preconditions.should be_empty }
+  end
 end
 
 describe Tartan::Backends::Lean4::CrubyEmitter do
@@ -121,7 +148,7 @@ describe Tartan::Backends::Lean4::CrubyEmitter do
 
     source.should contain("def clamp_slice_clamp (orig_len pos len : Int32) : Int32 :=")
     source.should contain("theorem clamp_slice_clamp_bound (orig_len pos len : Int32) :")
-    source.should contain("rw [Int32.le_iff_toInt_le]")
+    source.should contain("bv_decide")
   end
 
   it "states a 32-bit refutation with Int32 literals" do
@@ -132,6 +159,59 @@ describe Tartan::Backends::Lean4::CrubyEmitter do
 
     source.should contain("(0 : Int32)")
     source.should contain("Int32.maxValue")
+  end
+
+  it "emits path preconditions as hypotheses of the clamp theorem" do
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "guarded_additive_bounded" }
+    clamp = function.clamps.first
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit(clamp)
+
+    source.should contain("(h0 : pos ≥ (0 : Int64)) →")
+    source.should contain("(h3 : len ≤ (1000000 : Int64)) →")
+    source.should contain("intro h0 h1 h2 h3")
+    source.should contain("bv_decide")
+  end
+
+  it "checks a witness against the path preconditions" do
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "guarded_additive_refuted" }
+    clamp = function.clamps.first
+    witness = Tartan::Backends::Lean4::CrubyEmitter::Witness.new(0_i64, Int64::MAX, 1_i64)
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit_witness(clamp, witness)
+
+    source.should contain("((1 : Int64) ≥ (0 : Int64))")
+    source.should contain("((1 : Int64) < (100 : Int64))")
+    source.should contain("∧")
+  end
+
+  it "closes a guarded clamp with Lean when the core is built" do
+    pending!("lake is not on PATH") unless Process.find_executable("lake")
+    pending!("Lean core is not built") unless File.exists?(File.join("lean", ".lake", "build", "lib", "lean", "Tartan.olean"))
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "guarded_additive_bounded" }
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit(function.clamps.first)
+    path = File.join(Dir.tempdir, "tartan-cruby-guard-#{Process.pid}-#{Random.rand(1_000_000)}.lean")
+    File.write(path, source)
+    begin
+      Tartan::Diagnostics::LeanRunner.run("lake", path, File.join(Dir.current, "lean")).success?.should be_true
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
+  end
+
+  it "checks a guarded witness with Lean when the core is built" do
+    pending!("lake is not on PATH") unless Process.find_executable("lake")
+    pending!("Lean core is not built") unless File.exists?(File.join("lean", ".lake", "build", "lib", "lean", "Tartan.olean"))
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "guarded_additive_refuted" }
+    clamp = function.clamps.first
+    witness = Tartan::Diagnostics::CrubyVerifier.witness_for(clamp)
+    fail "no guarded witness" unless witness
+    source = Tartan::Backends::Lean4::CrubyEmitter.emit_witness(clamp, witness)
+    path = File.join(Dir.tempdir, "tartan-cruby-guard-witness-#{Process.pid}-#{Random.rand(1_000_000)}.lean")
+    File.write(path, source)
+    begin
+      Tartan::Diagnostics::LeanRunner.run("lake", path, File.join(Dir.current, "lean")).success?.should be_true
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
   end
 end
 
@@ -309,6 +389,19 @@ describe Tartan::Frontends::CrubyC::ClampScan do
     unrecognised.first.reason.should contain("does not bound len")
     unrecognised.first.span.start_line.should eq(10)
   end
+
+  it "recognises non-strict and disjunctive clamp forms" do
+    functions = cruby_clamp_audit("clamp_extended_forms.c").functions
+
+    functions.size.should eq(3)
+    functions.each do |function|
+      clamp = function.clamps.first
+      clamp.shape.should eq(Tartan::Frontends::CrubyC::Clamp::Shape::Subtractive)
+      clamp.orig.should eq("orig_len")
+      clamp.pos.should eq("pos")
+      clamp.len.should eq("len")
+    end
+  end
 end
 
 describe Tartan::Diagnostics::CrubyVerifier do
@@ -327,6 +420,18 @@ describe Tartan::Diagnostics::CrubyVerifier do
     witness = Tartan::Diagnostics::CrubyVerifier.witness_for(clamp)
     witness.should_not be_nil
     witness.try(&.len).should eq(Int64::MAX)
+  end
+
+  it "filters witnesses by the path preconditions" do
+    function = cruby_clamp_audit("clamp_guarded.c").functions.find! { |item| item.name == "guarded_additive_refuted" }
+    clamp = function.clamps.first
+    witness = Tartan::Diagnostics::CrubyVerifier.witness_for(clamp)
+
+    witness.should_not be_nil
+    witness.try do |found|
+      found.len.should be >= 0
+      found.len.should be < 100
+    end
   end
 end
 
@@ -408,6 +513,28 @@ describe Tartan::CLI do
       code.should eq(3)
       output.should contain("cutoff")
       output.should contain("does not bound len")
+    end
+  end
+
+  it "proves the extended equivalent clamp forms" do
+    with_c_verify_lake("#!/bin/sh\nexit 0\n") do
+      code, output, error = run_c_verify(["clamp_extended_forms.c"])
+
+      code.should eq(0)
+      error.should be_empty
+      output.lines.count(&.includes?("clamp bound proven")).should eq(3)
+    end
+  end
+
+  it "reports a guarded clamp witness that satisfies the guard" do
+    with_c_verify_lake(witness_lake) do
+      code, output, _error = run_c_verify(["clamp_guarded.c"], "json")
+
+      results = JSON.parse(output)["results"].as_a
+      refuted = results.find! { |item| item["function"].as_s == "guarded_additive_refuted" }
+      refuted["verdict"].as_s.should eq("refuted")
+      refuted["witness"]["len"].as_i64.should be < 100
+      code.should eq(1)
     end
   end
 end
