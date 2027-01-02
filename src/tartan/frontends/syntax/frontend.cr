@@ -114,9 +114,9 @@ module Tartan
           provider : String = "crystal",
           untyped_params : Bool = false,
           declarations : Contracts::Declarations::Set? = nil,
-          globals : Hash(String, IR::Type)? = nil,
+          globals : Hash(String, IR::Type)? = nil, exception_parents : Hash(String, String) = {} of String => String,
         ) : Result
-          context = build_context(tree, file, contracts, provider, untyped_params, declarations, globals)
+          context = build_context(tree, file, contracts, provider, untyped_params, declarations, globals, exception_parents)
           methods = [] of IR::Method
           cutoffs = [] of IR::CutoffEvent
           call_sites = [] of CallSite
@@ -140,7 +140,7 @@ module Tartan
           provider : String,
           untyped_params : Bool,
           declarations : Contracts::Declarations::Set?,
-          globals : Hash(String, IR::Type)?,
+          globals : Hash(String, IR::Type)?, extra_exception_parents : Hash(String, String),
         ) : Context
           table = SymbolTable.build(tree); scan = scan_definitions(tree)
           aliases, global_aliases = alias_maps(tree)
@@ -152,14 +152,15 @@ module Tartan
           Context.new(
             file, table, scan.defs, scan.cutoffs, constants, callees, contracts, provider, untyped_params,
             declarations, global_aliases, class_constants, globals, scan.owners, scan.method_keys, scan.def_keys,
-            exception_parents(tree),
+            exception_parents(tree, extra_exception_parents),
           )
         end
 
-        # Class declarations in the file, so a rescue can match a user-defined
-        # exception against its declared superclass.
-        private def exception_parents(tree : Node) : Hash(String, String)
-          found = {} of String => String
+        # Class declarations in the file and the required files, so a rescue can
+        # match a user-defined exception against its declared superclass.  The
+        # current file's declarations win when both name the same class.
+        def exception_parents(tree : Node, extra : Hash(String, String) = {} of String => String) : Hash(String, String)
+          found = extra.dup
           collect_exception_parents(tree, found, nil)
           found
         end

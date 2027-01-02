@@ -72,7 +72,7 @@ module Tartan
         property class_names : Set(String) = Set(String).new
 
         property assumptions : Array(IR::Assumption) = [] of IR::Assumption
-        # Exception superclasses declared in the source file, by name.
+        # Exception superclasses declared in the source file and required files, by name.
         property exception_parents : Hash(String, String) = {} of String => String
 
         # Instance variables written by this method, by the write itself or by a
@@ -252,9 +252,12 @@ module Tartan
           return true if name == parent
           return true if parent == "Exception"
 
+          seen = Set(String).new
           current = parent_of(name)
           while current
             return true if current == parent
+            return false if seen.includes?(current)
+            seen.add(current)
             current = parent_of(current)
           end
           false

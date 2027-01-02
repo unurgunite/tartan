@@ -35,14 +35,16 @@ module Tartan
           declarations : Contracts::Declarations::Set? = nil,
           globals : Hash(String, IR::Type)? = nil,
         ) : Result
+          tree = Adapter.parse(source, file)
           Syntax::Frontend.translate(
-            Adapter.parse(source, file),
+            tree,
             file,
             contracts,
             provider: "ruby",
             untyped_params: true,
             declarations: declarations,
             globals: globals,
+            exception_parents: Adapter.exception_parents,
           )
         end
       end
