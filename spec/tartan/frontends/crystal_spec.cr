@@ -70,6 +70,48 @@ describe Tartan::Frontends::Crystal::Frontend do
     branch.then_branch.as(Tartan::IR::Var).static_type.should eq(string_type)
   end
 
+  it "narrows a local after a same-file helper that always raises" do
+    source = <<-CR
+      class Calc
+        def check(value : String?)
+          if value.nil?
+            reject(value)
+          end
+          value.size
+        end
+
+        def reject(value : String?)
+          report(value)
+        end
+
+        def report(value : String?)
+          value.frobnicate
+          raise "missing"
+        end
+      end
+      CR
+    result = translate_source(source)
+    method = result.methods.first
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    call.return_type.should eq(int_type)
+  end
+
+  it "does not narrow a local after an unknown external method typed Top" do
+    source = <<-CR
+      def check(value : String?)
+        if value.nil?
+          external_guard(value)
+        end
+        value.size
+      end
+      CR
+    method = single_method(source)
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should_not eq("String#size")
+    call.return_type.should eq(top_type)
+  end
+
   it "resolves a call to a method declared in the same file" do
     source = "def helper(y : Int32) : Int32\n  y\nend\ndef caller(x : Int32) : Int32\n  helper(x)\nend"
     result = translate_source(source)

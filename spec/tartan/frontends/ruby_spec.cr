@@ -281,6 +281,59 @@ describe Tartan::Frontends::Ruby::Frontend do
     call.callee.should eq("String#size")
   end
 
+  it "narrows a local after a same-file helper that always fails" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if value.nil?
+            reject(value)
+          end
+          value.size
+        end
+
+        def reject(value)
+          report(value)
+        end
+
+        def report(value)
+          value.frobnicate
+          fail "missing"
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    call.return_type.should eq(int_type)
+  end
+
+  it "does not narrow a local after an unknown external method typed Top" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          if value.nil?
+            external_guard(value)
+          end
+          value.size
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should_not eq("String#size")
+    call.return_type.should eq(top_type)
+  end
+
   it "keeps the surviving branch's locals after an unless return" do
     source = <<-RUBY
       class Calc
