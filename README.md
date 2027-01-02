@@ -1181,17 +1181,20 @@ proves a deliberately wrong gem signature is caught and rejected.
 through `tartan verify` and the real Ruby runtime. Parameters can be `Integer`, `String`, `Bool`, `Array(...)`,
 `Hash(...)`, tuples, nilables or unions; the grammar covers arithmetic, comparisons, branches, `Array`/`Hash` methods
 (`size`, `empty?`, `include?`, `key?`, `any?` with a block), `String` methods (`bytesize`, `count`, `match?`),
-`rescue` expressions and calls through a helper class with several methods, including chained calls. A program is
-`proven` or `refuted` by TARTAN and the returned classes are compared with the declaration: a proven case whose
-runtime value violates the declaration is a divergence, and is shrunk by replacing subexpressions and inputs with
-simpler ones until it stops reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name
-derived from the behaviour, not from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional`
-and error verdicts are counted as unsupported rather than agreement, with a breakdown by every diagnostic code the
-reports carry, and a refuted case whose runtime value still conforms is counted as an unconfirmed refutation.
-`--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split. A recorded run of
-seeds 1–5 with 50 programs each gave 227 agreements, 23 unsupported cases (22 `tartan.unsupported_subtyping` and 1
-`cutoff.missing_contract` from a call on the unreachable `nil?` arm of a non-nilable parameter), 0 unconfirmed
-refutations and 0 divergences.
+`rescue` expressions, loops and instance-variable reads and writes. Calls go through a generated helper class whose
+method count, parameter types and return types vary, including identity returns and collection or tuple returns such
+as `Array(Integer)`, `Hash(String, Integer)` and `Tuple(Integer, String)`, and calls are chained across the generated
+methods. A `nil?` test is only generated for a nilable parameter, so the emitter never sees a call in a branch that
+its declared type cannot reach. A program is `proven` or `refuted` by TARTAN and the returned classes are compared
+with the declaration: a proven case whose runtime value violates the declaration is a divergence, and is shrunk by
+replacing subexpressions and inputs with simpler ones until it stops reproducing. The minimum is written to
+`spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not from a tracker number; generated noise
+stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as unsupported rather than agreement,
+with a breakdown by every diagnostic code and cutoff reason the run reports, and a refuted case whose runtime value
+still conforms is counted as an unconfirmed refutation. `--self-test` exercises the generator, generated helper
+classes, shrinker, determinism, nilable `nil?` checks and the unsupported/agreement split. A recorded run of seeds
+1–5 with 50 programs each gave 230 agreements, 20 unsupported cases (all `tartan.unsupported_subtyping` on
+mixed-type branches), 0 unconfirmed refutations and 0 divergences.
 
 `ruby scripts/check_runtime_sweep.rb --check` reruns the 16-gem runtime observation sweep from
 [RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) against pinned gem versions and pinned `gem_rbs_collection` signatures, and fails
