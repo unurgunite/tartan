@@ -23,4 +23,7 @@ clang_bin="${TARTAN_CLANG:-clang}"
   "$fixtures/bounds_ptr_guarded.c" \
   "$fixtures/bounds_ptr_unguarded.c" \
   "$fixtures/branch_guard.c" \
-  "$fixtures/cfg_joins.c"
+  "$fixtures/cfg_joins.c" \
+  "$fixtures/helper_guards_multi.c" \
+  "$fixtures/dynamic_indices.c" \
+  "$fixtures/goto_joins.c"
