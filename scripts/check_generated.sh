@@ -14,8 +14,8 @@ if ! TARTAN_GOLDEN_OUT="$tmp" bash -c "$generator" >/dev/null; then
   exit 2
 fi
 
-if [[ ! -d "$tmp/Generated" || ! -f "$tmp/Generated.lean" ]]; then
-  echo "check_generated.sh: the golden generator did not write Generated and Generated.lean" >&2
+if [[ ! -d "$tmp/Generated" || ! -f "$tmp/Generated.lean" || ! -f "$tmp/LawPool.lean" ]]; then
+  echo "check_generated.sh: the golden generator did not write Generated, Generated.lean and LawPool.lean" >&2
   exit 2
 fi
 
@@ -29,6 +29,11 @@ if ! diff -u lean/Tartan/Tests/Generated.lean "$tmp/Generated.lean"; then
   exit 1
 fi
 
+if ! diff -u lean/Tartan/Tests/LawPool.lean "$tmp/LawPool.lean"; then
+  echo "check_generated.sh: LawPool.lean differs from the generator output; run crystal run scripts/generate_golden.cr" >&2
+  exit 1
+fi
+
 expected="$(./scripts/with_prism.sh crystal run scripts/emitter_digest.cr)"
 actual="$(./scripts/with_prism.sh crystal eval 'require "./src/tartan"; print Tartan::Cache.emitter_digest')"
 if [[ "$expected" != "$actual" ]]; then
@@ -36,4 +41,4 @@ if [[ "$expected" != "$actual" ]]; then
   exit 1
 fi
 
-echo "check_generated.sh: golden modules and emitter digest match"
+echo "check_generated.sh: golden modules, law pool and emitter digest match"

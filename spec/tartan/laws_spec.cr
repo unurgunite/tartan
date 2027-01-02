@@ -1,4 +1,5 @@
 require "../spec_helper"
+require "../support/law_pool_fixture"
 
 private def law_fixture(name : String) : String
   File.expand_path("../fixtures/laws/#{name}", __DIR__)
@@ -106,6 +107,22 @@ describe Tartan::Laws::Evaluate do
     Tartan::Laws::Evaluate.witness_for(law).should be_nil
   end
 
+  it "includes types that exercise canonical member ordering" do
+    keys = Tartan::Laws::Evaluate.pool.map(&.normalize.lean_key)
+
+    union = Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::IntTy.new,
+    ]).normalize
+    inter = Tartan::IR::Type::Intersection.new([
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::StringTy.new,
+    ]).normalize
+
+    keys.should contain(union.lean_key)
+    keys.should contain(inter.lean_key)
+  end
+
   it "checks requires before declaring a violation" do
     law = parse_law("roundtrip")
     mismatched = {"t" => Tartan::IR::Type::Union.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::Bot.new])}
@@ -144,14 +161,39 @@ describe Tartan::Backends::Lean4::LawEmitter do
     text.should contain("¬ (Tartan.Ty.union [Tartan.Ty.bot, Tartan.Ty.bot] = Tartan.Ty.bot) := by decide")
   end
 
-  it "folds normalize in the witness so decide can reduce it" do
+  it "keeps the original normalize clause and proves it with native_decide" do
     law = parse_law("normalize_refuted")
     witness = {"t" => Tartan::IR::Type::Union.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::Bot.new])}
     text = Tartan::Backends::Lean4::LawEmitter.emit_witness(law, witness)
 
-    text.should contain("theorem law_normalize_not_identity_witness")
-    text.should contain("¬ (Tartan.Ty.intTy = Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.bot]) := by decide")
-    text.should_not contain("theorem law_normalize_not_identity_witness : ¬ (Tartan.Ty.normalize")
+    text.should contain("theorem law_normalize_not_identity_witness : ¬ (Tartan.Ty.normalize")
+    text.should contain("= Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.bot]) := by native_decide")
+  end
+
+  it "includes requires in the witness certificate" do
+    law = parse_law("requires_refuted")
+    text = Tartan::Backends::Lean4::LawEmitter.emit_witness(law, {"t" => Tartan::IR::Type::Bot.new})
+
+    text.should contain(
+      "theorem law_requires_union_bot_witness : (Tartan.Ty.bot = Tartan.Ty.bot) ∧ " \
+      "¬ (Tartan.Ty.union [Tartan.Ty.bot, Tartan.Ty.intTy] = Tartan.Ty.bot) := by decide"
+    )
+  end
+end
+
+describe Tartan::SpecSupport::LawPoolFixture do
+  it "matches the committed Lean agreement module byte for byte" do
+    path = File.expand_path("../../lean/Tartan/Tests/LawPool.lean", __DIR__)
+    expected = Tartan::SpecSupport::LawPoolFixture.source
+    actual = File.read(path)
+
+    actual.should eq(expected)
+  end
+
+  it "is imported by the Lean test module" do
+    aggregator = File.read(File.expand_path("../../lean/Tartan/Tests.lean", __DIR__))
+
+    aggregator.should contain("import Tartan.Tests.LawPool")
   end
 end
 
@@ -189,7 +231,7 @@ describe Tartan::Diagnostics::LawVerifier do
     end
   end
 
-  it "reports a law refuted after normalize once the folded witness is accepted" do
+  it "reports a law refuted after normalize once the witness is accepted" do
     Dir.cd(File.expand_path("../..", __DIR__)) do
       with_law_lake(law_lake("witness")) do
         results = Tartan::Diagnostics::LawVerifier.check([law_fixture("normalize_refuted.law")], "lake")
@@ -209,6 +251,21 @@ describe Tartan::Diagnostics::LawVerifier do
         results.first.verdict.should eq(Tartan::Diagnostics::Verdict::Cutoff)
         results.first.reason.to_s.should contain("no sampled type refuted")
       end
+    end
+  end
+
+  it "checks normalize and requires witnesses with real Lean when lake is available" do
+    pending!("lake is not on PATH") if Process.find_executable("lake").nil?
+    Dir.cd(File.expand_path("../..", __DIR__)) do
+      results = Tartan::Diagnostics::LawVerifier.check([
+        law_fixture("normalize_refuted.law"),
+        law_fixture("requires_refuted.law"),
+      ], "lake")
+
+      results.map(&.verdict).should eq([
+        Tartan::Diagnostics::Verdict::Refuted,
+        Tartan::Diagnostics::Verdict::Refuted,
+      ])
     end
   end
 end

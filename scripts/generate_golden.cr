@@ -1,16 +1,20 @@
 require "../spec/support/emitter_golden_fixtures"
 require "../spec/support/crystal_golden_fixtures"
+require "../spec/support/law_pool_fixture"
 
-# Regenerate the committed golden Lean modules and their import aggregator.
+# Regenerate the committed golden Lean modules, their import aggregator and the
+# law pool normalization agreement module.
 #
 # Run from the repository root:
 #   crystal run scripts/generate_golden.cr
 #
 # The output is compared byte-for-byte by
-# `spec/tartan/backends/lean4/emitter_golden_spec.cr`.
+# `spec/tartan/backends/lean4/emitter_golden_spec.cr` and
+# `spec/tartan/laws_spec.cr`.
 output_root = ENV["TARTAN_GOLDEN_OUT"]?
 golden_dir = output_root ? File.join(output_root, "Generated") : File.expand_path("../lean/Tartan/Tests/Generated", __DIR__)
 aggregator_path = output_root ? File.join(output_root, "Generated.lean") : File.expand_path("../lean/Tartan/Tests/Generated.lean", __DIR__)
+law_pool_path = output_root ? File.join(output_root, "LawPool.lean") : File.expand_path("../lean/Tartan/Tests/LawPool.lean", __DIR__)
 fixtures = Tartan::SpecSupport::EmitterGoldenFixtures.all +
            Tartan::SpecSupport::CrystalGoldenFixtures.all
 
@@ -29,6 +33,8 @@ aggregator = String.build do |io|
   fixtures.each { |stem, _method| io << "import Tartan.Tests.Generated.#{stem}\n" }
 end
 File.write(aggregator_path, aggregator)
+File.write(law_pool_path, Tartan::SpecSupport::LawPoolFixture.source)
 
 puts "Wrote #{fixtures.size} golden modules to #{golden_dir}"
 puts "Wrote import aggregator to #{aggregator_path}"
+puts "Wrote law pool agreement module to #{law_pool_path}"

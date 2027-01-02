@@ -1,0 +1,4 @@
+# A requires clause that holds at the witness still leaves the ensures false.
+law requires_union_bot (t : Ty)
+  requires t = bot
+  ensures union([t, int]) = t

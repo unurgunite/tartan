@@ -49,13 +49,27 @@ module Tartan
 
         # Negates the ensures clause at one concrete assignment.
         #
-        # `Tartan.Ty.normalize` sorts through a well-founded merge sort, so
-        # `decide` cannot reduce it on a closed term.  Each side is therefore
-        # folded by the evaluator first: the emitted statement compares the
-        # closed type values the assignment produces, which reduces
-        # structurally.  The unfurled statement stays in the comment for
-        # traceability.
+        # The statement keeps the law's original terms with the witness
+        # substituted, so Lean checks the actual law instance rather than a
+        # value precomputed in Crystal.  `Tartan.Ty.normalize` sorts through a
+        # well-founded merge sort that `decide` cannot reduce on a closed term,
+        # so a clause containing `normalize` uses `native_decide`, which
+        # evaluates the compiled `Tartan.Ty.normalize`; clauses without it use
+        # the kernel-only `decide`.  A `requires` clause joins the statement so
+        # the witness proves the premise holds and the ensures fails.
         def emit_witness(law : Laws::Law, witness : Hash(String, IR::Type)) : String
+          String.build do |io|
+            io << witness_comment(law, witness)
+            io << "import Tartan\n\n"
+            io << "namespace Tartan.Laws\n\n"
+            io << DECIDABLE_EQ << "\n\n"
+            io << "theorem law_" << ident(law.name) << "_witness : " << witness_statement(law, witness)
+            io << " := by " << witness_tactic(law) << "\n\n"
+            io << "end Tartan.Laws\n"
+          end
+        end
+
+        private def witness_comment(law : Laws::Law, witness : Hash(String, IR::Type)) : String
           lhs, rhs = law.ensures
           String.build do |io|
             io << "/-\n  Counterexample for law `" << law.name << "`.\n"
@@ -64,15 +78,23 @@ module Tartan
             end
             io << "  ensures: " << lhs.to_lean(witness) << " = " << rhs.to_lean(witness) << "\n"
             io << "-/" << '\n' << '\n'
-            io << "import Tartan\n\n"
-            io << "namespace Tartan.Laws\n\n"
-            io << DECIDABLE_EQ << "\n\n"
-            io << "theorem law_" << ident(law.name) << "_witness : ¬ ("
-            io << lhs.evaluate(witness).to_lean
-            io << " = " << rhs.evaluate(witness).to_lean
-            io << ") := by decide\n\n"
-            io << "end Tartan.Laws\n"
           end
+        end
+
+        private def witness_statement(law : Laws::Law, witness : Hash(String, IR::Type)) : String
+          lhs, rhs = law.ensures
+          premises = law.requires.map do |(left, right)|
+            "(#{left.to_lean(witness)} = #{right.to_lean(witness)})"
+          end
+          conclusion = "¬ (#{lhs.to_lean(witness)} = #{rhs.to_lean(witness)})"
+          premises.empty? ? conclusion : "#{premises.join(" ∧ ")} ∧ #{conclusion}"
+        end
+
+        private def witness_tactic(law : Laws::Law) : String
+          lhs, rhs = law.ensures
+          uses_normalize = lhs.uses_normalize? || rhs.uses_normalize? ||
+                           law.requires.any? { |(left, right)| left.uses_normalize? || right.uses_normalize? }
+          uses_normalize ? "native_decide" : "decide"
         end
 
         # The law's own proof script when it has one.  Without a script only a

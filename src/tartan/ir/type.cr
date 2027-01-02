@@ -4,11 +4,18 @@ module Tartan
     #
     # The hierarchy mirrors `Tartan.Ty` in `lean/Tartan/Types.lean`.  All
     # normalization is deterministic: union/intersection members are sorted
-    # by their Lean serialization, so the same structural type always yields
-    # the same canonical form regardless of insertion order.
+    # by the same canonical key as `Tartan.Ty.key`, so the same structural type
+    # always yields the same canonical form regardless of insertion order.
     abstract class Type
       abstract def normalize : Type
       abstract def to_lean : String
+
+      # The canonical sort key of the type, mirroring `Tartan.Ty.key` in Lean.
+      #
+      # Normalized union and intersection member order is defined by this key,
+      # so it has to stay byte-for-byte identical to the Lean encoding for the
+      # Crystal law evaluator and `Tartan.Ty.normalize` to agree.
+      abstract def lean_key : String
 
       # Type values behave like immutable values even though the recursive
       # hierarchy needs class storage.  `to_lean` is a structural encoding, so
@@ -75,6 +82,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.bot"
         end
+
+        def lean_key : String
+          "0"
+        end
       end
 
       # Top / `Object`.
@@ -86,6 +97,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.top"
         end
+
+        def lean_key : String
+          "1"
+        end
       end
 
       class NilTy < Type
@@ -95,6 +110,10 @@ module Tartan
 
         def to_lean : String
           "Tartan.Ty.nilTy"
+        end
+
+        def lean_key : String
+          "2"
         end
       end
 
@@ -106,6 +125,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.boolTy"
         end
+
+        def lean_key : String
+          "3"
+        end
       end
 
       class IntTy < Type
@@ -115,6 +138,10 @@ module Tartan
 
         def to_lean : String
           "Tartan.Ty.intTy"
+        end
+
+        def lean_key : String
+          "4"
         end
       end
 
@@ -126,6 +153,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.floatTy"
         end
+
+        def lean_key : String
+          "5"
+        end
       end
 
       class StringTy < Type
@@ -136,6 +167,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.stringTy"
         end
+
+        def lean_key : String
+          "6"
+        end
       end
 
       class SymbolTy < Type
@@ -145,6 +180,10 @@ module Tartan
 
         def to_lean : String
           "Tartan.Ty.symbolTy"
+        end
+
+        def lean_key : String
+          "7"
         end
       end
 
@@ -158,6 +197,10 @@ module Tartan
 
         def to_lean : String
           "Tartan.Ty.top"
+        end
+
+        def lean_key : String
+          "1"
         end
       end
 
@@ -178,6 +221,10 @@ module Tartan
           rendered_args = @args.map(&.to_lean).join(", ")
           "Tartan.Ty.nominal #{Type.lean_string(@name)} [#{rendered_args}]"
         end
+
+        def lean_key : String
+          "8#{@name.size}:#{@name}(#{@args.map(&.lean_key).join(',')})"
+        end
       end
 
       # A union of member types.
@@ -193,7 +240,7 @@ module Tartan
           return Type::Top.new if flattened.any?(Type::Top)
 
           members = flattened.reject(Type::Bot)
-          members.sort_by!(&.to_lean)
+          members.sort_by!(&.lean_key)
           members.uniq!
 
           return Type::Bot.new if members.empty?
@@ -218,6 +265,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.union [#{@members.map(&.to_lean).join(", ")}]"
         end
+
+        def lean_key : String
+          "9[#{@members.map(&.lean_key).join(',')}]"
+        end
       end
 
       # An intersection of member types.
@@ -233,7 +284,7 @@ module Tartan
           return Type::Bot.new if flattened.any?(Type::Bot)
 
           members = flattened.reject(Type::Top)
-          members.sort_by!(&.to_lean)
+          members.sort_by!(&.lean_key)
           members.uniq!
 
           return Type::Top.new if members.empty?
@@ -258,6 +309,10 @@ module Tartan
         def to_lean : String
           "Tartan.Ty.inter [#{@members.map(&.to_lean).join(", ")}]"
         end
+
+        def lean_key : String
+          "a[#{@members.map(&.lean_key).join(',')}]"
+        end
       end
 
       # A fixed-length tuple.
@@ -274,6 +329,10 @@ module Tartan
 
         def to_lean : String
           "Tartan.Ty.tuple [#{@elems.map(&.to_lean).join(", ")}]"
+        end
+
+        def lean_key : String
+          "b[#{@elems.map(&.lean_key).join(',')}]"
         end
       end
 
@@ -293,6 +352,10 @@ module Tartan
         def to_lean : String
           rendered_params = @params.map(&.to_lean).join(", ")
           "Tartan.Ty.proc [#{rendered_params}] (#{@ret.to_lean})"
+        end
+
+        def lean_key : String
+          "c[#{@params.map(&.lean_key).join(',')}]->#{@ret.lean_key}"
         end
       end
     end

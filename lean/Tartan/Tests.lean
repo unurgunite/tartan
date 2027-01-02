@@ -7,6 +7,7 @@
 -/
 import Tartan
 import Tartan.Tests.Generated
+import Tartan.Tests.LawPool
 import Tartan.Tests.YjitFixtures
 import Tartan.Tests.ZjitFixtures
 import Tartan.Tests.IRSemantics
