@@ -15,6 +15,8 @@ module Tartan
       module Cfg
         extend self
 
+        alias Guard = NamedTuple(name: String, variable: String, type: String, positive: Bool)
+
         # One variable/type fact on a path.
         struct Fact
           getter variable : String
@@ -106,7 +108,8 @@ module Tartan
             stripped == variable ||
               stripped.starts_with?("#{variable}->") ||
               stripped.starts_with?("#{variable}.") ||
-              stripped.starts_with?("#{variable}[")
+              stripped.starts_with?("#{variable}[") ||
+              path.includes?("[#{variable}]")
           end
         end
 
@@ -128,11 +131,11 @@ module Tartan
           getter kind : String
           getter ast : JSON::Any?
           # `guard` applies on the node's edges by polarity (branches and
-          # loops); `post_guard` applies to every path that leaves the node
+          # loops); `post_guards` apply to every path that leaves the node
           # after its statement ran (guard calls, factory assignments).
           # `kill_all` and `killed` are writes the CFG cannot name exactly.
-          property guard : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
-          property post_guard : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
+          property guard : Guard?
+          property post_guards : Array(Guard)
           property access : LowFieldAccess?
           property check : LowCheck?
           property? kill_all : Bool
@@ -145,6 +148,7 @@ module Tartan
           def initialize(@id : Int32, @kind : String, @ast : JSON::Any? = nil,
                          @guard : NamedTuple(name: String, variable: String, type: String, positive: Bool)? = nil)
             @successors = [] of Edge
+            @post_guards = [] of Guard
             @kill_all = false
             @killed = [] of String
             @negate_guard = true
@@ -170,9 +174,9 @@ module Tartan
         # Support the parser passes in. Keeping the AST readers there means
         # guard recognition has one definition in the codebase.
         class Hooks
-          property guard_for : Proc(JSON::Any, NamedTuple(name: String, variable: String, type: String, positive: Bool)?)?
-          # Called for a call statement; the guard it represents, or nil.
-          property call_guard : Proc(LowCall, NamedTuple(name: String, variable: String, type: String, positive: Bool)?)?
+          property guard_for : Proc(JSON::Any, Guard?)?
+          # Called for a call statement; the guards it represents.
+          property call_guard : Proc(LowCall, Array(Guard))?
           # Build the LowCall for a CallExpr AST node.
           property call_for : Proc(Hash(String, JSON::Any), JSON::Any, LowCall?)?
           # The callee name of a CallExpr object.
@@ -183,12 +187,12 @@ module Tartan
           # The source span for an AST node.
           property span : Proc(JSON::Any, IR::SourceSpan)?
 
-          def guard_for(node : JSON::Any) : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
+          def guard_for(node : JSON::Any) : Guard?
             @guard_for.try(&.call(node))
           end
 
-          def call_guard(call : LowCall) : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
-            @call_guard.try(&.call(call))
+          def call_guard(call : LowCall) : Array(Guard)
+            @call_guard.try(&.call(call)) || [] of Guard
           end
 
           def call_for(object : Hash(String, JSON::Any), node : JSON::Any) : LowCall?
@@ -224,7 +228,7 @@ module Tartan
           property call_mutation : Proc(Hash(String, JSON::Any), JSON::Any, Mutation?)?
           # A guard a plain statement establishes after it runs: a string
           # factory assignment or a guard call statement.
-          property statement_guard : Proc(JSON::Any, NamedTuple(name: String, variable: String, type: String, positive: Bool)?)?
+          property statement_guard : Proc(JSON::Any, Guard?)?
           # The guard a switch case label asserts for the switched variable.
           property case_type : Proc(JSON::Any, String?)?
           # The variable a switch condition switches on.
@@ -251,7 +255,7 @@ module Tartan
             @call_mutation.try(&.call(object, node))
           end
 
-          def statement_guard(node : JSON::Any) : NamedTuple(name: String, variable: String, type: String, positive: Bool)?
+          def statement_guard(node : JSON::Any) : Guard?
             @statement_guard.try(&.call(node))
           end
 
@@ -357,14 +361,15 @@ module Tartan
             current.each { |prev| prev.successors << Edge.new(point, 0) }
             @assigned[point.id] = @hooks.assigned(node)
             point.kill_all = true if @hooks.indirect_write?(node)
-            frontier = if object["kind"]?.try(&.as_s?) == "CallExpr"
+            call_statement = object["kind"]?.try(&.as_s?) == "CallExpr"
+            frontier = if call_statement
                          classify_call(point, node, object)
                          point
                        else
                          record_expression_calls(point, node)
                        end
-            if guard = @hooks.statement_guard(node)
-              point.post_guard = guard
+            if !call_statement && (guard = @hooks.statement_guard(node))
+              point.post_guards << guard
             end
             # A call that never returns (rb_raise and friends) ends the path:
             # statements after it are reachable only through another branch
@@ -411,12 +416,12 @@ module Tartan
               @accesses << access
               return
             end
-            guard = @hooks.call_guard(call)
-            return unless guard
-            check = LowCheck.new(call.name, call.variable, call.span, [] of PathFact)
+            guards = @hooks.call_guard(call)
+            return if guards.empty?
+            check = LowCheck.new(call.name, guards.first[:variable], call.span, [] of PathFact)
             point.check = check
             @checks << check
-            point.post_guard = guard
+            point.post_guards.concat(guards)
           end
 
           private def apply_call_mutation(point : Node, object : Hash(String, JSON::Any), node : JSON::Any) : Nil
@@ -472,7 +477,7 @@ module Tartan
             each_call(condition) do |call|
               object = call.as_h? || next
               low = @hooks.call_for(object, call) || next
-              if guard = @hooks.call_guard(low)
+              if guard = @hooks.call_guard(low).first?
                 found << guard
               end
             end
@@ -702,9 +707,13 @@ module Tartan
           end
 
           # One cutoff per join node that loses facts, named by the kind of
-          # join so a reviewer can find it in the C source.
+          # join so a reviewer can find it in the C source. A goto label join
+          # is modelled by the meet itself: facts common to every incoming
+          # path survive and the rest drop, so it is not a cutoff.
           private def cutoff_for_join(node : Node, lost : Array(Fact)) : Nil
-            return unless ast = node.ast
+            ast = node.ast || return
+            object = ast.as_h?
+            return if object.try(&.["kind"]?.try(&.as_s?)) == "LabelStmt"
             message = join_message(node, lost)
             @cutoffs << IR::CutoffEvent.new(IR::CutoffReason::UnsupportedSyntax, @function_name, message, @hooks.span(ast))
           end
@@ -715,9 +724,7 @@ module Tartan
             facts = lost.map { |fact| "#{fact.variable} #{fact.positive? ? "is" : "is not"} #{fact.type}" }
             facts.uniq!
             text = facts.join(", ")
-            if kind == "LabelStmt"
-              "goto label #{object.try(&.["name"]?.try(&.as_s?)) || "label"} joins paths with unknown type facts (#{text})"
-            elsif kind.in?({"CaseStmt", "DefaultStmt"})
+            if kind.in?({"CaseStmt", "DefaultStmt"})
               "fallthrough into a case label joins paths with different type guards (#{text})"
             else
               "join drops the fact that #{text} on every path"
@@ -755,9 +762,9 @@ module Tartan
             else
               node.killed.each { |variable| after.assign(variable) }
             end
-            # A guard the statement establishes is about the value after the
-            # assignment and mutation, so it applies last.
-            if guard = node.post_guard
+            # Guards the statement establishes are about the value after the
+            # assignment and mutation, so they apply last.
+            node.post_guards.each do |guard|
               after.apply(guard[:variable], guard[:type], guard[:positive])
             end
             after
