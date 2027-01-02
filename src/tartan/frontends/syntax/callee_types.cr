@@ -64,8 +64,14 @@ module Tartan
             learned = types.round(defs, table, file, contracts, provider, untyped_params, declarations, constants)
             break unless learned
           end
+          types.compute_raising(table, file, contracts, provider, untyped_params, declarations, constants)
           types
         end
+
+        # One translated body, kept for the pass that finds methods that never
+        # return normally.  A body with a cutoff still has the shape needed:
+        # whether every path raises does not depend on its return type.
+        record MethodBody, expr : IR::Expr, owner : String?, class_method : Bool
 
         @types = Hash(String, IR::Type).new
         @defined = Set(String).new
@@ -87,6 +93,10 @@ module Tartan
         # Every name the file gives a body, by owner: a prepended module only
         # takes a call away from the class when it defines that name itself.
         @definitions = Hash(String, Set(String)).new
+        # The translated bodies of this file, keyed like the type map, and the
+        # methods whose body never returns normally.
+        @bodies = Hash(String, MethodBody).new
+        @raising = Set(String).new
 
         # `attr_reader :name` is a method the tree does not contain, so the type
         # of the instance variable it reads is the best answer there is. The name
@@ -136,6 +146,48 @@ module Tartan
         # chain is in `include` order, which is the order Ruby searches.
         def lookup(owner : String?, name : String, arity : Int32, class_method : Bool) : IR::Type?
           lookup(owner, name, arity, class_method, Set(String).new)
+        end
+
+        # Whether a call to this same-file method never returns normally: its
+        # body ends in `raise`/`fail` or in a call to another such method.  An
+        # unknown external method, or one that can return, is false.
+        def raises?(owner : String?, name : String, arity : Int32, class_method : Bool) : Bool
+          raises?(owner, name, arity, class_method, Set(String).new)
+        end
+
+        private def raises?(
+          owner : String?,
+          name : String,
+          arity : Int32,
+          class_method : Bool,
+          seen : Set(String),
+        ) : Bool
+          return false if prepended?(owner) && prepended_definition?(owner, name, arity)
+          exact = key(owner, name, arity, class_method)
+          return true if @raising.includes?(exact)
+          alias_key = key(owner, name, class_method)
+          return aliased_raises?(owner, name, arity, class_method, seen) if @aliases.has_key?(alias_key)
+          return false if @defined.includes?(exact)
+          modules_of(owner, class_method).each do |mod|
+            mixed = key(mod, name, arity, false)
+            return true if @raising.includes?(mixed)
+            return false if @defined.includes?(mixed)
+          end
+          false
+        end
+
+        private def aliased_raises?(
+          owner : String?,
+          name : String,
+          arity : Int32,
+          class_method : Bool,
+          seen : Set(String),
+        ) : Bool
+          alias_key = key(owner, name, class_method)
+          return false if @names.includes?(alias_key)
+          target = @aliases[alias_key]?
+          return false unless target && seen.add?(alias_key)
+          raises?(owner, target, arity, class_method, seen)
         end
 
         private def lookup(
@@ -500,6 +552,33 @@ module Tartan
           "#{owner}/#{name}/#{class_method}"
         end
 
+        # Marks same-file methods whose body never returns normally: every path
+        # ends in `raise`/`fail` or a call to another such method.  The loop
+        # repeats until no method is added, so helper chains converge and a
+        # recursive cycle stays unmarked because it proves nothing.
+        def compute_raising(
+          table : SymbolTable,
+          file : String,
+          contracts : Contracts::Registry,
+          provider : String,
+          untyped_params : Bool,
+          declarations : Contracts::Declarations::Set?,
+          constants : Hash(String, IR::Type),
+        ) : Nil
+          return if @bodies.empty?
+          translator = wired_translator(table, file, contracts, provider, untyped_params, declarations, constants)
+          loop do
+            changed = false
+            @bodies.each do |method_key, body|
+              next if @raising.includes?(method_key)
+              next unless translator.never_returns?(body.expr, body.owner, body.class_method)
+              @raising << method_key
+              changed = true
+            end
+            break unless changed
+          end
+        end
+
         # The same class-wide ivar tables the final translation uses, so a read
         # during this pass sees the writes harvested by earlier methods.
         private def wired_translator(
@@ -532,6 +611,7 @@ module Tartan
         ) : IR::Type?
           translator = wired_translator(table, file, contracts, provider, untyped_params, declarations, constants)
           method = translator.translate(node, owner)
+          remember_body(node, owner, method.body)
           harvest_ivars(owner, translator.ivars, node.name == "initialize")
           return unless translator.cutoffs.empty? && method.hypotheses.empty?
           type = method.body.static_type.normalize
@@ -541,6 +621,10 @@ module Tartan
           type
         rescue Unsupported | InternalError
           nil
+        end
+
+        private def remember_body(node : DefNode, owner : String?, body : IR::Expr) : Nil
+          @bodies[key(owner, node.name, node.params.size, node.class_method?)] = MethodBody.new(body, owner, node.class_method?)
         end
 
         # An accessor is answered from the instance variable when its class

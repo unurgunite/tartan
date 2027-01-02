@@ -815,7 +815,7 @@ module Tartan
           when IR::Return, IR::Raise
             true
           when IR::Call
-            RAISES.includes?(expr.callee) || expr.return_type.normalize.is_a?(IR::Type::Bot)
+            never_returns?(expr, @owner, @class_method)
           when IR::Seq
             expr.exprs.any? { |child| terminates?(child) }
           when IR::Branch
@@ -827,6 +827,59 @@ module Tartan
           else
             false
           end
+        end
+
+        # True when evaluating the expression cannot return normally to its
+        # caller.  A call to a same-file method whose body always raises or
+        # fails counts, including through a helper chain; an unknown external
+        # call does not, and a normal `return` does not.
+        def never_returns?(expr : IR::Expr, owner : String?, class_method : Bool) : Bool
+          case expr
+          when IR::Raise
+            true
+          when IR::Call
+            call_never_returns?(expr, owner, class_method)
+          when IR::Seq
+            expr.exprs.any? { |child| never_returns?(child, owner, class_method) }
+          when IR::Branch
+            branch_never_returns?(expr, owner, class_method)
+          when IR::Rescue
+            never_returns?(expr.body, owner, class_method) &&
+              never_returns?(expr.rescue_body, owner, class_method)
+          when IR::Return
+            never_returns?(expr.value, owner, class_method)
+          else
+            nested_never_returns?(expr, owner, class_method)
+          end
+        end
+
+        private def call_never_returns?(expr : IR::Call, owner : String?, class_method : Bool) : Bool
+          RAISES.includes?(expr.callee) ||
+            expr.return_type.normalize.is_a?(IR::Type::Bot) ||
+            same_file_raises?(expr.callee, expr.args.size, owner, class_method) ||
+            expr.args.any? { |arg| never_returns?(arg, owner, class_method) }
+        end
+
+        private def branch_never_returns?(expr : IR::Branch, owner : String?, class_method : Bool) : Bool
+          never_returns?(expr.subject, owner, class_method) ||
+            (never_returns?(expr.then_branch, owner, class_method) &&
+              never_returns?(expr.else_branch, owner, class_method))
+        end
+
+        private def nested_never_returns?(expr : IR::Expr, owner : String?, class_method : Bool) : Bool
+          value = case expr
+                  when IR::Assign      then expr.value
+                  when IR::IvarWrite   then expr.value
+                  when IR::GlobalWrite then expr.value
+                  when IR::EqLiteral   then expr.subject
+                  when IR::RespondsTo  then expr.subject
+                  end
+          value ? never_returns?(value, owner, class_method) : false
+        end
+
+        private def same_file_raises?(callee : String, arity : Int32, owner : String?, class_method : Bool) : Bool
+          return false if callee.includes?('#')
+          @callee_types.try(&.raises?(owner, callee, arity, class_method)) || false
         end
 
         # A local assigned in a branch exists after it regardless: Ruby binds the
@@ -1821,8 +1874,11 @@ module Tartan
         private def same_class_call(node : CallNode, tail : Bool = false) : IR::Type
           resolved = callee_return(node.name, node.args.size, @class_method)
           return resolved if resolved
-          # `raise` never returns a value, and `Bot` is the type with none.
-          return IR::Type::Bot.new if node.name == "raise"
+          # `raise` and `fail` never return a value, and `Bot` is the type with
+          # none.  A same-file helper whose body always raises or fails does
+          # not return either, even when its inferred type was `Top`.
+          return IR::Type::Bot.new if RAISES.includes?(node.name)
+          return IR::Type::Bot.new if same_file_raises?(node.name, node.args.size, @owner, @class_method)
           unresolved_return(node, nil, tail)
         end
 
