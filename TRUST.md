@@ -118,7 +118,11 @@ refutation is not absence of bugs: a cutoff carries no information about the cod
 method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
 
 **One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-31; the
-pin is recorded in `scripts/snapshot_pins.json` and checked by `ruby scripts/check_snapshot_pins.rb --check`:
+pin is recorded in `scripts/snapshot_pins.json`. `ruby scripts/check_snapshot_pins.rb --check` checks that this document
+still names the pinned commit and version and that a local checkout has not moved; the counts and cutoffs below are
+dated snapshots and are not re-measured in CI. `ruby scripts/check_snapshot_pins.rb --measure` re-runs the coverage
+commands against the pinned local tree when it is present, compares the counts, ratios and cutoff breakdown with the
+pinned summary, and skips with a message when the tree is absent:
 
 ```shell
 ./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig

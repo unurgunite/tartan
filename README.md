@@ -658,12 +658,17 @@ The current repository snapshot measured by that script is:
 | Coverage ratios (same command)                                                                               | proven 0.7222, effective 0.7222                                              |
 | Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
-Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
-methods, 322 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2335 without declarations; 401 proven with the
-declaration document, ratio 0.2908; recorded 2026-12-31) came from
+Numbers outside this repository are dated snapshots, not live measurements. The docscribe library numbers (76 files,
+1,379 methods, 322 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2335 without declarations; 401 proven
+with the declaration document, ratio 0.2908; recorded 2026-12-31) came from
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
-are marked with their date and are not checked by `--check`. [STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe
-and arfi with the commands and raw counts.
+are marked with their date and are not checked by `--check`. The docscribe and arfi counts and wall-clock times in
+[STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) are the same kind of dated snapshot: CI checks that the documents still
+name the pinned commits and versions, not that the numbers still hold. `ruby scripts/check_snapshot_pins.rb --measure`
+re-runs the TARTAN coverage runs and Steep checks against the pinned local trees when they exist, compares the counts,
+ratios, cutoff breakdowns and Steep diagnostics with `scripts/snapshot_pins.json`, and prints a skip message for a tree
+that is absent. It is an optional local check, not a CI gate; wall-clock times are illustrative and are not compared.
+[STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe and arfi with the commands and raw counts.
 
 ## Benchmarking the wall clock
 
@@ -1195,11 +1200,15 @@ refutations and 0 divergences.
 
 `ruby scripts/check_runtime_sweep.rb --check` reruns the 16-gem runtime observation sweep from
 [RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) against pinned gem versions and pinned `gem_rbs_collection` signatures, and fails
-when the observed, violated, matched or unobserved counts or the violation set drift from `scripts/runtime_sweep.json`;
+when the observed, violated, matched or unobserved counts, the violation rows (kind, symbol, parameter, expected type,
+observed class and reason), the violation kind counts, or the matched symbols drift from `scripts/runtime_sweep.json`;
 `--fetch` downloads missing pinned inputs, `--write-baseline` refreshes the baseline, and `--self-test` exercises the
 comparison and parser. `ruby scripts/check_snapshot_pins.rb --check` checks that the external project snapshots quoted
 in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits and versions in
 `scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
+`ruby scripts/check_snapshot_pins.rb --measure` re-measures the dated TARTAN coverage and Steep counts for docscribe
+and arfi when the pinned local trees are present, compares them with the pinned summaries in `scripts/snapshot_pins.json`,
+and prints a skip message for any tree that is absent; it is not a CI gate.
 `ruby scripts/check_c_sanitizers.rb --check` builds the json, msgpack, oj and zlib extensions from the pinned gem
 archives with AddressSanitizer and UndefinedBehaviorSanitizer, runs the committed drivers under
 `spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`. The build

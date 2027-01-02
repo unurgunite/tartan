@@ -29,8 +29,12 @@ taken on 2026-12-31 with `./bin/tartan` built from the v0.5.1 tree; the Steep ro
 
 The pinned commits and versions are recorded in `scripts/snapshot_pins.json`; `ruby scripts/check_snapshot_pins.rb --check`
 fails when a document stops naming the pinned commit or version, or when a local checkout of either project has moved
-past the pinned commit. Both projects are private working trees, so CI cannot re-measure these numbers; the table is a
-dated snapshot.
+past the pinned commit. Both projects are private working trees, so CI cannot re-measure these numbers; the table and
+its wall-clock times are a dated snapshot taken on 2026-12-31 and are not checked by CI.
+`ruby scripts/check_snapshot_pins.rb --measure` is an optional local check: when a pinned tree is present and at its
+pinned commit it re-runs the TARTAN coverage runs and Steep checks, compares the method and verdict counts, ratios,
+cutoff breakdowns and Steep diagnostic counts with the summaries in `scripts/snapshot_pins.json`, and prints a skip
+message for a tree that is absent. Wall-clock times are not re-measured or compared.
 
 ## Measurements
 
