@@ -53,6 +53,18 @@ describe Tartan::Limits do
       Tartan::Limits.max_ir_nodes.should eq(12_i64)
     end
   end
+
+  it "reads the batch byte budget separately from one proof's budget" do
+    with_limit_env("TARTAN_MAX_BATCH_BYTES", nil) do
+      Tartan::Limits.max_batch_bytes.should eq(Tartan::Limits::DEFAULT_MAX_BATCH_BYTES)
+    end
+    with_limit_env("TARTAN_MAX_BATCH_BYTES", "0") do
+      Tartan::Limits.max_batch_bytes.should be_nil
+    end
+    with_limit_env("TARTAN_MAX_BATCH_BYTES", "12") do
+      Tartan::Limits.max_batch_bytes.should eq(12_i64)
+    end
+  end
 end
 
 describe Tartan::IR::Size do

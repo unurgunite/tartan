@@ -158,6 +158,9 @@ Several checks keep the trusted base honest without making it verified:
 
 - [FIDELITY.md](FIDELITY.md) checks source-to-IR structure and round-trips the pure fragment back to Ruby.
 - [MUTATIONS.md](MUTATIONS.md) proves the verifier fails on known-bad input.
+- `spec/tartan/batch_spec.cr` checks that a batched run and a per-method run agree on verdicts and that a failed batch
+  is split rather than re-run whole; `ruby scripts/check_sarif.rb --self-test` checks the SARIF rule, level, location
+  and property mapping, including the comparison with the JSON audit report.
 - [CRUBY-CORPUS.md](CRUBY-CORPUS.md) compares proven primitive types with what CRuby returns on a pinned corpus.
 - [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid.
 - [lean/SEMANTICS.md](lean/SEMANTICS.md) and [ADR 0012](docs/adr/0012-ir-evalm-soundness.md) describe the pure IR

@@ -182,6 +182,16 @@ describe Tartan::Report do
     run["properties"]["total_methods"].as_s.should eq("5")
   end
 
+  it "leaves conditional entries out of sarif results and keeps their premises as notes" do
+    payload = JSON.parse(report_document(report_root).to_sarif)
+    results = payload["runs"].as_a.first["results"].as_a
+
+    results.any? { |result| result["properties"]?.try(&.["verdict"]?) == "conditional" }.should be_false
+    premises = results.select { |result| result["ruleId"].as_s == "tartan.open_premise" }
+    premises.size.should eq(1)
+    premises.first["level"].as_s.should eq("note")
+  end
+
   it "reports one unreadable file as a file-level cutoff" do
     root = report_root
     document = Tartan::Report.build([] of Tartan::Verify::Outcome, root, [{File.join(root, "broken.cr"), "parse error"}])

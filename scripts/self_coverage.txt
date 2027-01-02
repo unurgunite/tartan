@@ -1,6 +1,6 @@
 # Self-coverage floor for `tartan coverage src`.
 # Raise these numbers when a release reads more of its own source.
-total_methods	2321
-proven	614
+total_methods	2324
+proven	615
 refuted	1
-cutoff	1635
+cutoff	1636
