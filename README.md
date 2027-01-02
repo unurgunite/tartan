@@ -821,7 +821,10 @@ The supported subset is deliberately small:
 - Instance variables: `@name` reads and writes become `IvarRead` and `IvarWrite`, typed by a write earlier in the same
   method and `Top` otherwise. A guard test on `@name` (`nil?`, truthiness, a `Bool` predicate call) narrows the field
   in the arm it holds, and keeps the narrowing after the branch when the other arm raises or returns. A write, a self
-  setter or a call that may mutate the receiver drops the narrowing. Class variables stay a cutoff.
+  setter or a call that may mutate the receiver drops the narrowing. A call without a receiver, or on `self`, keeps the
+  narrowing when the callee is a same-file method whose body a purity pass proves cannot write instance variables or
+  globals, call setters or unknown methods, pass `self` out as an argument, or contain a construct the pass does not
+  model; otherwise the call drops the narrowing as before. Class variables stay a cutoff.
 - Constants: a constant the file assigns at top level is read as a `ConstantRead` with a `ConstantValue` premise, and a
   path the file does not assign is named by its class path. Writing a constant inside a method is a cutoff.
 - Local `op=` assignments and multiple assignment, including `p, q = 1, 2` and `p, q = [1, 2]`.

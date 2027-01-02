@@ -8,6 +8,7 @@ require "./call_site"
 require "./symbol_table"
 require "./translator"
 require "./callee_types"
+require "./method_purity"
 
 module Tartan
   module Frontends
@@ -84,6 +85,7 @@ module Tartan
           getter file_cutoffs : Array(IR::CutoffEvent)
           getter constants : Hash(String, IR::Type)
           getter callees : CalleeTypes
+          getter pure_methods : Set(String)
           getter contracts : Contracts::Registry
           getter provider : String
           getter? untyped_params : Bool
@@ -97,7 +99,7 @@ module Tartan
           getter exception_parents : Hash(String, String)
 
           def initialize(
-            @file, @table, @defs, @file_cutoffs, @constants, @callees,
+            @file, @table, @defs, @file_cutoffs, @constants, @callees, @pure_methods,
             @contracts, @provider, @untyped_params, @declarations, @global_aliases, @class_constants,
             @globals, @owners, @method_keys, @def_keys, @exception_parents,
           )
@@ -146,11 +148,11 @@ module Tartan
           aliases, global_aliases = alias_maps(tree)
           aliases.each_key { |key| scan.method_keys << key }
           constants, class_constants = constant_types(tree, table, file, contracts, provider)
-          callees = CalleeTypes.resolve(
-            tree, scan.defs, table, file, contracts, provider, untyped_params, declarations, constants, aliases,
-          )
+          pure_methods = MethodPurity.resolve(scan.defs)
+          callees = CalleeTypes.resolve(tree, scan.defs, table, file, contracts, provider, untyped_params,
+            declarations, constants, aliases, pure_methods)
           Context.new(
-            file, table, scan.defs, scan.cutoffs, constants, callees, contracts, provider, untyped_params,
+            file, table, scan.defs, scan.cutoffs, constants, callees, pure_methods, contracts, provider, untyped_params,
             declarations, global_aliases, class_constants, globals, scan.owners, scan.method_keys, scan.def_keys,
             exception_parents(tree),
           )
@@ -275,6 +277,7 @@ module Tartan
             context.untyped_params?, context.declarations, context.constants,
           )
           translator.callee_types = context.callees
+          translator.pure_methods = context.pure_methods
           translator.global_aliases = context.global_aliases
           translator.class_constants = context.class_constants
           translator.shared_globals = context.globals

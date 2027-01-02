@@ -58,8 +58,9 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
           aliases : Hash(String, String) = {} of String => String,
+          pure_methods : Set(String)? = nil,
         ) : CalleeTypes
-          types = new(mixed_in(tree), declared_accessors(tree), aliases, definitions_of(defs))
+          types = new(mixed_in(tree), declared_accessors(tree), aliases, definitions_of(defs), pure_methods)
           ROUNDS.times do
             learned = types.round(defs, table, file, contracts, provider, untyped_params, declarations, constants)
             break unless learned
@@ -96,6 +97,7 @@ module Tartan
           accessors : Hash(String, Array(String)) = {} of String => Array(String),
           aliases : Hash(String, String) = {} of String => String,
           definitions : Hash(String, Set(String)) = {} of String => Set(String),
+          @pure_methods : Set(String)? = nil,
         )
           @edges = closure(edges)
           @accessors = accessors
@@ -513,6 +515,7 @@ module Tartan
         ) : Translator
           translator = Translator.new(table, file, contracts, provider, untyped_params, declarations, constants)
           translator.callee_types = self
+          translator.pure_methods = @pure_methods
           translator.class_ivars = @class_ivars
           translator.untyped_ivars = @untyped_ivars
           translator

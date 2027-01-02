@@ -114,6 +114,9 @@ module Tartan
 
         # Types of same-file methods, from a pass that ran before this one.
         property callee_types : CalleeTypes?
+        # Same-file methods whose bodies leave instance variables alone, keyed
+        # like `MethodPurity.key`.
+        property pure_methods : Set(String)? = nil
         # The local a `case` tests, if this case has a plain local subject.
         property current_case_subject : String? = nil
         # Globals written by files translated earlier in the same run.
@@ -1906,9 +1909,20 @@ module Tartan
         end
 
         private def purity(node : CallNode, receiver : IR::Expr?) : IR::Purity
+          return IR::Purity::Pure if same_file_pure?(node)
           return IR::Purity::Stateful unless receiver
           return IR::Purity::Pure if resolve_return(receiver.static_type.normalize, node.name, node.args.size)
           IR::Purity::Opaque
+        end
+
+        # A call without a receiver, or one on `self`, reaches a method of this
+        # class.  It is pure only when that method is defined in this file and
+        # the purity pass proved its body leaves instance variables alone.
+        private def same_file_pure?(node : CallNode) : Bool
+          return false unless node.receiver.nil? || node.receiver.is_a?(SelfNode)
+          methods = @pure_methods
+          return false unless methods
+          methods.includes?(MethodPurity.key(@owner, node.name, node.args.size, @class_method))
         end
 
         # `self` means the class the method belongs to, which is known once
