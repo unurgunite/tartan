@@ -9,5 +9,9 @@ Concurrent::Atom.new(1).swap { 2 }
 Concurrent::Event.new.set
 Concurrent::Set.new([1,2]).include?(1)
 Concurrent::Hash.new.tap { |h| h[:x]=1; h[:x] }
-Concurrent::TimerTask.new(execution_interval: 0.01, timeout_interval: 0.01) { }.execute
+done = Queue.new
+task = Concurrent::TimerTask.new(execution_interval: 0.01, timeout_interval: 0.01) { done << true }
+task.execute
+done.pop
+task.shutdown
 puts "ok"
