@@ -296,6 +296,7 @@ module Tartan
           return unless inf.is_a?(IR::Type::Proc)
           return unless dec.is_a?(IR::Type::Proc)
           params = list_proof(dec.params, inf.params)
+          return unless params
           ret = proof_for(inf.ret, dec.ret)
           "Tartan.Subtype.proc (#{params}) (#{ret})"
         end

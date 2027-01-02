@@ -196,6 +196,9 @@ module Tartan
         return cutoff_site(site, callee, problem)
       end
       arguments = check_arguments(site, signature, owner)
+      if block = check_block(site, signature, owner)
+        arguments << block
+      end
       aggregate_site(site, callee, arguments)
     end
 
@@ -295,6 +298,7 @@ module Tartan
       return resolve_nominal_self(type.as(IR::Type::Nominal), owner) if type.is_a?(IR::Type::Nominal)
       return resolve_union_self(type.as(IR::Type::Union), owner) if type.is_a?(IR::Type::Union)
       return resolve_tuple_self(type.as(IR::Type::Tuple), owner) if type.is_a?(IR::Type::Tuple)
+      return resolve_proc_self(type.as(IR::Type::Proc), owner) if type.is_a?(IR::Type::Proc)
       type
     end
 
@@ -315,6 +319,62 @@ module Tartan
       elems = [] of IR::Type
       tuple.elems.each { |elem| elems << resolve_declared_self(elem, owner) }
       IR::Type::Tuple.new(elems)
+    end
+
+    private def resolve_proc_self(proc : IR::Type::Proc, owner : String) : IR::Type
+      params = [] of IR::Type
+      proc.params.each { |param| params << resolve_declared_self(param, owner) }
+      IR::Type::Proc.new(params, resolve_declared_self(proc.ret, owner))
+    end
+
+    private def check_block(
+      site : Frontends::Syntax::CallSite,
+      signature : Contracts::Declarations::Signature,
+      owner : String,
+    ) : ArgumentResult?
+      declared = signature.block
+      index = site.args.size
+      unless declared
+        return unless site.block?
+        actual = site.block_type || IR::Type::Proc.new([] of IR::Type, IR::Type::Top.new)
+        return ArgumentResult.new(index, actual, IR::Type::NilTy.new, "refuted",
+          "block argument: declaration accepts no block")
+      end
+      resolved = resolve_declared_self(declared, owner)
+      site.block? ? check_present_block(site, resolved, index) : check_missing_block(resolved, index)
+    end
+
+    private def check_present_block(
+      site : Frontends::Syntax::CallSite,
+      resolved : IR::Type,
+      index : Int32,
+    ) : ArgumentResult
+      actual = site.block_type
+      unless actual
+        return ArgumentResult.new(index, IR::Type::Proc.new([] of IR::Type, IR::Type::Top.new), resolved, "cutoff",
+          "block argument: block type is unknown")
+      end
+      match = check_type(actual, resolved)
+      ArgumentResult.new(index, actual, resolved, status_name(match), block_detail(actual, resolved, match))
+    end
+
+    private def check_missing_block(resolved : IR::Type, index : Int32) : ArgumentResult
+      actual = IR::Type::NilTy.new
+      match = check_type(actual, resolved)
+      ArgumentResult.new(index, actual, resolved, status_name(match), block_detail(actual, resolved, match))
+    end
+
+    private def block_detail(actual : IR::Type, declared : IR::Type, match : Match) : String?
+      case match
+      when Match::Pass
+        nil
+      when Match::Refuted
+        detail = "block argument: #{actual.to_lean} is not #{declared.to_lean}"
+        value = witness(actual)
+        value ? "#{detail} (witness #{value})" : detail
+      else
+        "block argument: cannot decide #{actual.to_lean} against #{declared.to_lean}"
+      end
     end
 
     private def aggregate_site(

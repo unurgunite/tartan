@@ -3,6 +3,6 @@
 # converted may not fall; diagnosed, failed and files may not rise or change.
 gems	5
 files	9
-converted	381
-diagnosed	61
+converted	385
+diagnosed	58
 failed	0

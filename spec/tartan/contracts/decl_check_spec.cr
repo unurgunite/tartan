@@ -71,6 +71,33 @@ describe Tartan::Contracts::DeclCheck do
     tuple.actual.should eq(2)
   end
 
+  it "checks procedure parameters contravariantly and the return covariantly" do
+    Tartan::Contracts::DeclCheck.check(
+      decl_check_type("Proc(Integer, untyped)"), decl_check_type("Proc(untyped, String)")
+    ).should be_nil
+    Tartan::Contracts::DeclCheck.check(
+      decl_check_type("Proc(Integer, String)"), decl_check_type("Proc(Integer, String)")
+    ).should be_nil
+
+    parameter = Tartan::Contracts::DeclCheck.check(
+      decl_check_type("Proc(Integer, untyped)"), decl_check_type("Proc(String, untyped)")
+    ).as(Tartan::Contracts::DeclCheck::ElementReason)
+    parameter.index.should eq(0)
+    parameter.reason.should be_a(Tartan::Contracts::DeclCheck::MismatchReason)
+
+    arity = Tartan::Contracts::DeclCheck.check(
+      decl_check_type("Proc(Integer, untyped)"), decl_check_type("Proc(untyped)")
+    ).as(Tartan::Contracts::DeclCheck::ProcArityReason)
+    arity.expected.should eq(1)
+    arity.actual.should eq(0)
+
+    result = Tartan::Contracts::DeclCheck.check(
+      decl_check_type("Proc(untyped, Integer)"), decl_check_type("Proc(untyped, String)")
+    ).as(Tartan::Contracts::DeclCheck::MismatchReason)
+    result.expected.should eq(Tartan::IR::Type::IntTy.new)
+    result.actual.should eq(Tartan::IR::Type::StringTy.new)
+  end
+
   it "rejects bot and unsupported constructors without widening to untyped" do
     Tartan::Contracts::DeclCheck.check(
       decl_check_type("bot"), decl_check_type("Integer")
@@ -84,9 +111,8 @@ describe Tartan::Contracts::DeclCheck do
       intersection, decl_check_type("String")
     ).should be_a(Tartan::Contracts::DeclCheck::MismatchReason)
 
-    proc_type = Tartan::IR::Type::Proc.new([Tartan::IR::Type::IntTy.new], Tartan::IR::Type::StringTy.new)
     Tartan::Contracts::DeclCheck.check(
-      proc_type, decl_check_type("String")
+      decl_check_type("Proc(Integer, String)"), decl_check_type("String")
     ).should be_a(Tartan::Contracts::DeclCheck::MismatchReason)
   end
 

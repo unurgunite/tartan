@@ -170,6 +170,7 @@ is true by construction.
 | `params[].type`  | Declared parameter type.                                                            |
 | `params[].kind`  | `required`, `optional`, `rest`, `keyword`, `keyword_rest` or `block`.               |
 | `return_type`    | Declared result type. This becomes the theorem goal.                                |
+| `block`          | Optional block clause type: a `Proc` for a required block, or `Proc | nil` when optional. |
 | `source`         | Where the claims came from, such as `rbs` or `sorbet`.                              |
 | `source_version` | Version of the producer, so a reader can tell which claim it was.                   |
 | `external`       | Optional gem provenance: `gem`, `version`, source `files` with `sha256`, and canonical `digest`. |
@@ -192,9 +193,11 @@ the parameter.
 
 `required`, `optional` and `keyword` parameters are bound. A default is evaluated at call time, so inside the body an
 optional parameter already has its declared type, and a keyword parameter is passed by name. A signature carrying a
-`rest`, `keyword_rest` or `block` parameter changes the calling convention the IR does not model, so that signature is
-declined and the method is translated from the source instead, with the parameter typed the way the source binder types
-it. A declined signature is reported as unused and named in `declined`, so nothing is dropped quietly.
+`rest`, `keyword_rest` or explicit `block` parameter changes the calling convention the IR does not model, so that
+signature is declined and the method is translated from the source instead, with the parameter typed the way the
+source binder types it. A method's block clause is stored separately in `block` rather than in `params`: it binds no
+local, does not decline the signature, and `tartan callers` checks the call-site block against it. A declined
+signature is reported as unused and named in `declined`, so nothing is dropped quietly.
 
 The signature must also agree with the source on how many parameters there are. A stale signature with the wrong
 count is a cutoff naming both numbers, because binding it would line the declared list up against the wrong locals.
@@ -279,8 +282,8 @@ Unsupported constructs are reported as `file:line: message` on stderr and the co
 methods still produce a usable document. Overloaded methods, intersections (`A & B`, `T.all`) and types outside the
 mapping are omitted rather than widened to `untyped`, so a diagnostic always names what was left out. A procedure type
 (`^(A) -> B`) or block type (`{ (A) -> B }`) is recorded as `Proc(Param..., Ret)` with its parameter and return
-types, and a method's block clause (`() { (A) -> B } -> R`, or `?{ ... }` when optional) is validated and not added as
-a parameter. A leading `::` keeps a
+types, and a method's block clause (`() { (A) -> B } -> R`, or `?{ ... }` when optional) is stored as the signature's
+`block` type (`Proc(A, B)` or `Proc(A, B) | nil`) rather than added as a parameter. A leading `::` keeps a
 name absolute, so `::Range[Integer]` stays `Range(Integer)` even inside `Parser::Source::Range`. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
 own, and declarations loaded from RBS remain assumptions rather than proved facts.
 
@@ -290,14 +293,17 @@ own, and declarations loaded from RBS remain assumptions rather than proved fact
 directories walked recursively, against the loaded declarations. It resolves each receiver to an owner, looks up the
 signature by owner, method name and arity, and compares the inferred argument types with the declared parameter types.
 A subtype is `proven`, a visibly disjoint argument is `refuted` with a witness, and an unknown or union receiver,
-missing declaration, keyword parameter or block mismatch stays a `cutoff`. The report is ordered by file, line and
-column and exits `1` when any call site is refuted.
+missing declaration or keyword parameter stays a `cutoff`. A call-site block is checked against the signature's
+`block` type: a missing required block, a block passed where the declaration accepts none, or a block whose inferred
+parameter or return type does not fit the declared `Proc` is `refuted`; a call site whose frontend cannot infer a block
+type stays a `cutoff`. The report is ordered by file, line and column and exits `1` when any call site is refuted.
 
 The supported fragment is also executable in Lean: `Tartan.Decl.check` decides whether a parsed kernel type is accepted
-by a declaration type and returns `Tartan.Decl.RejectReason` when it is not. `check_none_iff` proves that the checker
-accepts exactly the types `Meaning` accepts, and `check_some_not_meaning` proves that every returned reason rules out
-acceptance. `Tartan::Contracts::DeclCheck` mirrors that decision in Crystal for diagnostics and tests; the text parser
-and renderer stay outside the proved contract, because `check` operates on already-parsed `IR::Type` values.
+by a declaration type and returns `Tartan.Decl.RejectReason` when it is not, including procedure types. `check_none_iff`
+proves that the checker accepts exactly the types `Meaning` accepts, and `check_some_not_meaning` proves that every
+returned reason rules out acceptance. `Tartan::Contracts::DeclCheck` mirrors that decision in Crystal for diagnostics
+and tests; the text parser and renderer stay outside the proved contract, because `check` operates on already-parsed
+`IR::Type` values.
 
 ## Deriving the bundled contracts
 
@@ -325,8 +331,8 @@ The result type is a small language, not a general expression:
 - Generics written with parentheses, for example `Array(Int)`.
 - Tuples written as `Tuple(Int, String)`, split on commas at the top level only.
 - Procedures written as `Proc(Param, ..., Ret)`: the last argument is the return type and the preceding ones are the
-  parameter types.  A procedure is outside the `Tartan.DeclTy` fragment Lean models (`DeclCheck` reports it as a
-  mismatch, so a signature carrying one stays a declaration warning), but the declaration round-trips with its shape.
+  parameter types. `Tartan.DeclTy` models procedures with contravariant parameters and a covariant return, reusing the
+  kernel `Subtype.proc` rule, so a signature carrying a procedure is checked rather than reported as unsupported.
 - `untyped` and `void` become `Top`: they promise nothing the body has to satisfy. `self` is kept as a marker and
   translation resolves it to the class that owns the method, so `self` in `Set#merge` means `Set`.
 - Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.

@@ -244,6 +244,7 @@ module Tartan
           when IR::Type::Union        then IR::Type::Union.new(type.members.map { |member| resolve(member, owner, expanding) }).normalize
           when IR::Type::Intersection then IR::Type::Intersection.new(type.members.map { |member| resolve(member, owner, expanding) }).normalize
           when IR::Type::Tuple        then IR::Type::Tuple.new(type.elems.map { |element| resolve(element, owner, expanding) })
+          when IR::Type::Proc         then IR::Type::Proc.new(type.params.map { |param| resolve(param, owner, expanding) }, resolve(type.ret, owner, expanding))
           when IR::Type::Nominal      then resolve_nominal(type, owner, expanding)
           else                             type
           end

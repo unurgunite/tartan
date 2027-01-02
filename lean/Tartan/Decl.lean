@@ -30,8 +30,8 @@ import Tartan.Subtyping
 namespace Tartan.Decl
 
 /-- The type language accepted in a declarations document: primitives, nominal types
-with type arguments, unions and tuples. Intersections, procedure types and block
-types are outside the language and are diagnosed by the converter instead. -/
+with type arguments, unions, tuples and procedure types. Intersections and records are
+outside the language and are diagnosed by the converter instead. -/
 inductive DeclTy where
   /-- The empty type: no value is accepted. -/
   | bot
@@ -51,11 +51,21 @@ inductive DeclTy where
   | union (members : List DeclTy)
   /-- A tuple type, for example `(Integer, String)`. -/
   | tuple (elems : List DeclTy)
+  /-- A procedure type, for example `Proc(Integer, String)`. -/
+  | proc (params : List DeclTy) (ret : DeclTy)
   deriving BEq, Repr, Inhabited
+
+/-- Only a non-union declaration uses the target-shape rules of `Below`; a union
+declaration is below a type exactly when each of its members is. -/
+def NotUnion : DeclTy → Prop
+  | .union _ => False
+  | _ => True
 
 mutual
 /-- A kernel type is accepted by a declaration type. Nested type arguments and tuple
-elements are related pointwise by `MeaningList`. -/
+elements are related pointwise by `MeaningList`; a procedure accepts a procedure whose
+parameters are above the declared parameters (contravariant, declared parameters below the
+accepted procedure's parameters) and whose result the declared result accepts. -/
 inductive Meaning : DeclTy → Ty → Prop where
   /-- `top` accepts every type. -/
   | top {t : Ty} : Meaning .top t
@@ -77,12 +87,68 @@ inductive Meaning : DeclTy → Ty → Prop where
   /-- A tuple type accepts a tuple whose elements match pointwise. -/
   | tuple {elems : List DeclTy} {elems' : List Ty} :
       MeaningList elems elems' → Meaning (.tuple elems) (.tuple elems')
+  /-- A procedure accepts a procedure whose parameters are above the declared parameters
+  (contravariant, declared parameters below the accepted procedure's parameters) and whose
+  result the declared result accepts. -/
+  | proc {params : List DeclTy} {ret : DeclTy} {params' : List Ty} {ret' : Ty} :
+      BelowList params params' → Meaning ret ret' →
+        Meaning (.proc params ret) (.proc params' ret')
 
 /-- Pointwise acceptance for type arguments and tuple elements. -/
 inductive MeaningList : List DeclTy → List Ty → Prop where
   | nil : MeaningList [] []
   | cons {head : DeclTy} {t : Ty} {tail : List DeclTy} {ts : List Ty} :
       Meaning head t → MeaningList tail ts → MeaningList (head :: tail) (t :: ts)
+
+/-- A declaration type is below a kernel type: its translation is a subtype of the kernel
+type. Procedure parameters use `MeaningList` in the contravariant direction. -/
+inductive Below : DeclTy → Ty → Prop where
+  | bot {t : Ty} : Below .bot t
+  | union {members : List DeclTy} {t : Ty} :
+      BelowAll members t → Below (.union members) t
+  | topR {d : DeclTy} : NotUnion d → Below d .top
+  | unionR {d : DeclTy} {members : List Ty} :
+      NotUnion d → BelowAny d members → Below d (.union members)
+  | interR {d : DeclTy} {members : List Ty} :
+      NotUnion d → BelowEvery d members → Below d (.inter members)
+  | nilTy : Below .nilTy .nilTy
+  | boolTy : Below .boolTy .boolTy
+  | intTy : Below .intTy .intTy
+  | floatTy : Below .floatTy .floatTy
+  | stringTy : Below .stringTy .stringTy
+  | symbolTy : Below .symbolTy .symbolTy
+  | nominal {name : String} {args : List DeclTy} {args' : List Ty} :
+      BelowList args args' → Below (.nominal name args) (.nominal name args')
+  | tuple {elems : List DeclTy} {elems' : List Ty} :
+      BelowList elems elems' → Below (.tuple elems) (.tuple elems')
+  | proc {params : List DeclTy} {ret : DeclTy} {params' : List Ty} {ret' : Ty} :
+      MeaningList params params' → Below ret ret' →
+        Below (.proc params ret) (.proc params' ret')
+
+/-- Pointwise `Below` for argument and element lists. -/
+inductive BelowList : List DeclTy → List Ty → Prop where
+  | nil : BelowList [] []
+  | cons {head : DeclTy} {t : Ty} {tail : List DeclTy} {ts : List Ty} :
+      Below head t → BelowList tail ts → BelowList (head :: tail) (t :: ts)
+
+/-- Every member of a declaration union is below one kernel type. -/
+inductive BelowAll : List DeclTy → Ty → Prop where
+  | nil {t : Ty} : BelowAll [] t
+  | cons {head : DeclTy} {rest : List DeclTy} {t : Ty} :
+      Below head t → BelowAll rest t → BelowAll (head :: rest) t
+
+/-- One member of a kernel union is above a declaration type. -/
+inductive BelowAny : DeclTy → List Ty → Prop where
+  | here {d : DeclTy} {member : Ty} {rest : List Ty} :
+      Below d member → BelowAny d (member :: rest)
+  | there {d : DeclTy} {member : Ty} {rest : List Ty} :
+      BelowAny d rest → BelowAny d (member :: rest)
+
+/-- Every member of a kernel intersection is above a declaration type. -/
+inductive BelowEvery : DeclTy → List Ty → Prop where
+  | nil {d : DeclTy} : BelowEvery d []
+  | cons {d : DeclTy} {member : Ty} {rest : List Ty} :
+      Below d member → BelowEvery d rest → BelowEvery d (member :: rest)
 end
 
 mutual
@@ -102,6 +168,7 @@ mutual
     | .nominal name args => .nominal name (toTyList args)
     | .union members => .union (toTyList members)
     | .tuple elems => .tuple (toTyList elems)
+    | .proc params ret => .proc (toTyList params) (toTy ret)
 
   /-- `toTy` over a list of declaration types, in order. -/
   def toTyList : List DeclTy → List Ty
@@ -193,6 +260,7 @@ theorem meaning_membersOf {m : DeclTy} {t : Ty} :
   | selfTy => simp [membersOf, meaning_union_singleton]
   | nominal name args => simp [membersOf, meaning_union_singleton]
   | tuple elems => simp [membersOf, meaning_union_singleton]
+  | proc params ret => simp [membersOf, meaning_union_singleton]
 
 /-- The translated argument list is the pointwise map of the declaration list. -/
 theorem toTyList_eq_map : ∀ (ds : List DeclTy), toTyList ds = ds.map toTy
@@ -225,6 +293,8 @@ inductive RejectReason where
   | nominalArity (expected actual : Nat)
   /-- Two tuples had different element counts. -/
   | tupleArity (expected actual : Nat)
+  /-- Two procedures had different parameter counts. -/
+  | procArity (expected actual : Nat)
   /-- A type argument or tuple element at `index` was rejected. -/
   | element (index : Nat) (reason : RejectReason)
   /-- Every member of a union rejected the type. -/
@@ -234,7 +304,8 @@ inductive RejectReason where
 mutual
 /-- Check a declaration argument list against a kernel type list, carrying the
 index of the first rejected element. -/
-def checkListFrom (index : Nat) : List DeclTy → List Ty → Option RejectReason
+def checkListFrom (index : Nat) (ds : List DeclTy) (ts : List Ty) : Option RejectReason :=
+  match ds, ts with
   | [], [] => none
   | [], _ :: _ => some (.element index (.mismatch .top .top))
   | _ :: _, [] => some (.element index (.mismatch .bot .bot))
@@ -242,21 +313,122 @@ def checkListFrom (index : Nat) : List DeclTy → List Ty → Option RejectReaso
       match check d t with
       | some reason => some (.element index reason)
       | none => checkListFrom (index + 1) ds ts
+termination_by sizeOf ds + sizeOf ts
 
 /-- Check every union member, collecting the reasons when all of them reject. -/
-def checkUnion : List DeclTy → Ty → Option (List RejectReason)
-  | [], _ => some []
-  | member :: rest, t =>
+def checkUnion (members : List DeclTy) (t : Ty) : Option (List RejectReason) :=
+  match members with
+  | [] => some []
+  | member :: rest =>
       match check member t with
       | none => none
       | some reason =>
           match checkUnion rest t with
           | none => none
           | some reasons => some (reason :: reasons)
+termination_by sizeOf members + sizeOf t
+
+/-- Check a declaration argument list against a kernel type list using `checkBelow`,
+carrying the index of the first rejected element. -/
+def checkBelowListFrom (index : Nat) (ds : List DeclTy) (ts : List Ty) : Option RejectReason :=
+  match ds, ts with
+  | [], [] => none
+  | [], _ :: _ => some (.element index (.mismatch .top .top))
+  | _ :: _, [] => some (.element index (.mismatch .bot .bot))
+  | d :: ds, t :: ts =>
+      match checkBelow d t with
+      | some reason => some (.element index reason)
+      | none => checkBelowListFrom (index + 1) ds ts
+termination_by sizeOf ds + sizeOf ts
+
+/-- Check that every member of a declaration union is below one kernel type. -/
+def checkBelowAll (index : Nat) (ds : List DeclTy) (t : Ty) : Option RejectReason :=
+  match ds with
+  | [] => none
+  | member :: rest =>
+      match checkBelow member t with
+      | some reason => some (.element index reason)
+      | none => checkBelowAll (index + 1) rest t
+termination_by sizeOf ds + sizeOf t
+
+/-- Check whether one member of a kernel union is above a declaration type. -/
+def checkBelowAny (d : DeclTy) (ts : List Ty) : Option (List RejectReason) :=
+  match ts with
+  | [] => some []
+  | member :: rest =>
+      match checkBelow d member with
+      | none => none
+      | some reason =>
+          match checkBelowAny d rest with
+          | none => none
+          | some reasons => some (reason :: reasons)
+termination_by sizeOf d + sizeOf ts
+
+/-- Check that every member of a kernel intersection is above a declaration type. -/
+def checkBelowEvery (d : DeclTy) (ts : List Ty) : Option RejectReason :=
+  match ts with
+  | [] => none
+  | member :: rest =>
+      match checkBelow d member with
+      | some reason => some reason
+      | none => checkBelowEvery d rest
+termination_by sizeOf d + sizeOf ts
+
+/-- Decide whether a declaration type is below a kernel type. `none` means the
+translation of the declaration is a subtype of the kernel type. -/
+def checkBelow (d : DeclTy) (t : Ty) : Option RejectReason :=
+  match d, t with
+  | .bot, _ => none
+  | .union members, t => checkBelowAll 0 members t
+  | _, .top => none
+  | d, .union members =>
+      match checkBelowAny d members with
+      | none => none
+      | some reasons => some (.unionAll reasons)
+  | d, .inter members => checkBelowEvery d members
+  | .selfTy, t => some (.mismatch .selfTy t)
+  | .top, t => some (.mismatch .top t)
+  | .nilTy, .nilTy => none
+  | .nilTy, t => some (.mismatch .nilTy t)
+  | .boolTy, .boolTy => none
+  | .boolTy, t => some (.mismatch .boolTy t)
+  | .intTy, .intTy => none
+  | .intTy, t => some (.mismatch .intTy t)
+  | .floatTy, .floatTy => none
+  | .floatTy, t => some (.mismatch .floatTy t)
+  | .stringTy, .stringTy => none
+  | .stringTy, t => some (.mismatch .stringTy t)
+  | .symbolTy, .symbolTy => none
+  | .symbolTy, t => some (.mismatch .symbolTy t)
+  | .nominal name args, .nominal name' args' =>
+      if name = name' then
+        if args.length = args'.length then
+          checkBelowListFrom 0 args args'
+        else
+          some (.nominalArity args.length args'.length)
+      else
+        some (.nominalName name name')
+  | .nominal name args, t => some (.mismatch (.nominal name args) t)
+  | .tuple elems, .tuple elems' =>
+      if elems.length = elems'.length then
+        checkBelowListFrom 0 elems elems'
+      else
+        some (.tupleArity elems.length elems'.length)
+  | .tuple elems, t => some (.mismatch (.tuple elems) t)
+  | .proc params ret, .proc params' ret' =>
+      if params.length = params'.length then
+        match checkListFrom 0 params params' with
+        | some reason => some reason
+        | none => checkBelow ret ret'
+      else
+        some (.procArity params.length params'.length)
+  | .proc params ret, t => some (.mismatch (.proc params ret) t)
+termination_by sizeOf d + sizeOf t
 
 /-- Decide a declaration type against a kernel type. `none` means accepted; `some r`
 is a concrete rejection reason. -/
-def check : DeclTy → Ty → Option RejectReason
+def check (d : DeclTy) (t : Ty) : Option RejectReason :=
+  match d, t with
   | .bot, t => some (.bot t)
   | .top, _ => none
   | .selfTy, _ => none
@@ -291,6 +463,15 @@ def check : DeclTy → Ty → Option RejectReason
       else
         some (.tupleArity elems.length elems'.length)
   | .tuple elems, t => some (.mismatch (.tuple elems) t)
+  | .proc params ret, .proc params' ret' =>
+      if params.length = params'.length then
+        match checkBelowListFrom 0 params params' with
+        | some reason => some reason
+        | none => check ret ret'
+      else
+        some (.procArity params.length params'.length)
+  | .proc params ret, t => some (.mismatch (.proc params ret) t)
+termination_by sizeOf d + sizeOf t
 end
 
 /-- `MeaningList` preserves the length of the type list. -/
@@ -300,20 +481,39 @@ private theorem meaningList_length : ∀ {ds : List DeclTy} {ts : List Ty},
   | _ :: _, _ :: _, .cons _ hrest => by
       simp [meaningList_length hrest]
 
+/-- `BelowList` preserves the length of the type list. -/
+private theorem belowList_length : ∀ {ds : List DeclTy} {ts : List Ty},
+    BelowList ds ts → ds.length = ts.length
+  | [], [], .nil => rfl
+  | _ :: _, _ :: _, .cons _ hrest => by
+      simp [belowList_length hrest]
+
+/-- A union declaration is below a kernel type exactly when each member is. -/
+private theorem below_union_iff {members : List DeclTy} {t : Ty} :
+    Below (.union members) t ↔ BelowAll members t := by
+  constructor
+  · intro h
+    cases h with
+    | union hall => exact hall
+    | topR hnu => exact False.elim hnu
+    | unionR hnu _ => exact False.elim hnu
+    | interR hnu _ => exact False.elim hnu
+  · intro hall; exact Below.union hall
+
 mutual
 /-- `checkListFrom` returns `none` exactly when the declaration arguments accept the
 kernel types pointwise. -/
-theorem checkListFrom_none_iff (index : Nat) : ∀ (ds : List DeclTy) (ts : List Ty),
-    ds.length = ts.length → (checkListFrom index ds ts = none ↔ MeaningList ds ts)
-  | [], [] => by
-      intro _
+theorem checkListFrom_none_iff (index : Nat) (ds : List DeclTy) (ts : List Ty)
+    (h : ds.length = ts.length) :
+    checkListFrom index ds ts = none ↔ MeaningList ds ts :=
+  match ds, ts, h with
+  | [], [], _ => by
       constructor
       · intro _; exact MeaningList.nil
-      · intro _; rfl
-  | [], _ :: _ => by intro h; simp at h
-  | _ :: _, [] => by intro h; simp at h
-  | d :: ds, t :: ts => by
-      intro h
+      · intro _; simp [checkListFrom]
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | d :: ds, t :: ts, h => by
       simp only [List.length_cons, Nat.succ.injEq] at h
       cases hc : check d t with
       | none =>
@@ -344,6 +544,8 @@ theorem checkListFrom_none_iff (index : Nat) : ∀ (ds : List DeclTy) (ts : List
           · intro hml
             cases hml with
             | cons hhead _ => exact (hd hhead).elim
+
+termination_by sizeOf ds + sizeOf ts
 
 /-- Every union member failing means the union rejects the type. -/
 theorem checkUnion_none_iff (members : List DeclTy) (t : Ty) :
@@ -390,6 +592,1021 @@ theorem checkUnion_none_iff (members : List DeclTy) (t : Ty) :
                   rw [hr] at hrest
                   contradiction
 
+/-- `checkBelowListFrom` returns `none` exactly when the declaration arguments are
+below the kernel types pointwise. -/
+theorem checkBelowListFrom_none_iff (index : Nat) (ds : List DeclTy) (ts : List Ty)
+    (h : ds.length = ts.length) :
+    checkBelowListFrom index ds ts = none ↔ BelowList ds ts :=
+  match ds, ts, h with
+  | [], [], _ => by
+      constructor
+      · intro _; exact BelowList.nil
+      · intro _; simp [checkBelowListFrom]
+  | [], _ :: _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | d :: ds, t :: ts, h => by
+      simp only [List.length_cons, Nat.succ.injEq] at h
+      cases hc : checkBelow d t with
+      | none =>
+          have hd : Below d t := (checkBelow_none_iff d t).mp hc
+          have htail := checkBelowListFrom_none_iff (index + 1) ds ts h
+          have hstep : checkBelowListFrom index (d :: ds) (t :: ts) =
+              checkBelowListFrom (index + 1) ds ts := by
+            simp [checkBelowListFrom, hc]
+          rw [hstep]
+          constructor
+          · intro hnone; exact BelowList.cons hd (htail.mp hnone)
+          · intro hbl; cases hbl with | cons _ hrest => exact htail.mpr hrest
+      | some reason =>
+          have hd : ¬ Below d t := by
+            intro hb
+            have hnone : checkBelow d t = none := (checkBelow_none_iff d t).mpr hb
+            rw [hc] at hnone
+            contradiction
+          have hstep : checkBelowListFrom index (d :: ds) (t :: ts) =
+              some (.element index reason) := by
+            simp [checkBelowListFrom, hc]
+          rw [hstep]
+          constructor
+          · intro hsome; simp at hsome
+          · intro hbl; cases hbl with | cons hhead _ => exact (hd hhead).elim
+
+termination_by sizeOf ds + sizeOf ts
+
+/-- `checkBelowAll` returns `none` exactly when every union member is below the type. -/
+theorem checkBelowAll_none_iff (index : Nat) (ds : List DeclTy) (t : Ty) :
+    checkBelowAll index ds t = none ↔ BelowAll ds t :=
+  match ds with
+  | [] => by
+      constructor
+      · intro _; exact BelowAll.nil
+      · intro _; simp [checkBelowAll]
+  | d :: ds => by
+      cases hc : checkBelow d t with
+      | none =>
+          have hd : Below d t := (checkBelow_none_iff d t).mp hc
+          have htail := checkBelowAll_none_iff (index + 1) ds t
+          have hstep : checkBelowAll index (d :: ds) t = checkBelowAll (index + 1) ds t := by
+            simp [checkBelowAll, hc]
+          rw [hstep]
+          constructor
+          · intro hnone; exact BelowAll.cons hd (htail.mp hnone)
+          · intro hall; cases hall with | cons _ hrest => exact htail.mpr hrest
+      | some reason =>
+          have hd : ¬ Below d t := by
+            intro hb
+            have hnone : checkBelow d t = none := (checkBelow_none_iff d t).mpr hb
+            rw [hc] at hnone
+            contradiction
+          have hstep : checkBelowAll index (d :: ds) t = some (.element index reason) := by
+            simp [checkBelowAll, hc]
+          rw [hstep]
+          constructor
+          · intro hsome; simp at hsome
+          · intro hall; cases hall with | cons hhead _ => exact (hd hhead).elim
+
+termination_by sizeOf ds + sizeOf t
+
+/-- `checkBelowAny` returns `none` exactly when one kernel union member is above the type. -/
+theorem checkBelowAny_none_iff (d : DeclTy) (ts : List Ty) :
+    checkBelowAny d ts = none ↔ BelowAny d ts :=
+  match ts with
+  | [] => by
+      constructor
+      · intro h; simp [checkBelowAny] at h
+      · intro h; cases h
+  | member :: rest => by
+      cases h : checkBelow d member with
+      | none =>
+          have hhere : BelowAny d (member :: rest) :=
+            BelowAny.here ((checkBelow_none_iff d member).mp h)
+          have hnone : checkBelowAny d (member :: rest) = none := by
+            simp [checkBelowAny, h]
+          constructor
+          · intro _; exact hhere
+          · intro _; exact hnone
+      | some reason =>
+          cases hr : checkBelowAny d rest with
+          | none =>
+              have hnone : checkBelowAny d (member :: rest) = none := by
+                simp [checkBelowAny, h, hr]
+              constructor
+              · intro _
+                have htail : BelowAny d rest := (checkBelowAny_none_iff d rest).mp hr
+                exact BelowAny.there htail
+              · intro _; exact hnone
+          | some reasons =>
+              have hsome : checkBelowAny d (member :: rest) = some (reason :: reasons) := by
+                simp [checkBelowAny, h, hr]
+              constructor
+              · intro hnone; rw [hsome] at hnone; contradiction
+              · intro hany
+                cases hany with
+                | here hbelow =>
+                    have hnone : checkBelow d member = none :=
+                      (checkBelow_none_iff d member).mpr hbelow
+                    rw [h] at hnone
+                    contradiction
+                | there hrest =>
+                    have hnone : checkBelowAny d rest = none :=
+                      (checkBelowAny_none_iff d rest).mpr hrest
+                    rw [hr] at hnone
+                    contradiction
+
+termination_by sizeOf d + sizeOf ts
+
+/-- `checkBelowEvery` returns `none` exactly when every intersection member is above the type. -/
+theorem checkBelowEvery_none_iff (d : DeclTy) (ts : List Ty) :
+    checkBelowEvery d ts = none ↔ BelowEvery d ts :=
+  match ts with
+  | [] => by
+      constructor
+      · intro _; exact BelowEvery.nil
+      · intro _; simp [checkBelowEvery]
+  | member :: rest => by
+      cases h : checkBelow d member with
+      | none =>
+          have hd : Below d member := (checkBelow_none_iff d member).mp h
+          have htail := checkBelowEvery_none_iff d rest
+          have hstep : checkBelowEvery d (member :: rest) = checkBelowEvery d rest := by
+            simp [checkBelowEvery, h]
+          rw [hstep]
+          constructor
+          · intro hnone; exact BelowEvery.cons hd (htail.mp hnone)
+          · intro he; cases he with | cons _ hrest => exact htail.mpr hrest
+      | some reason =>
+          have hd : ¬ Below d member := by
+            intro hb
+            have hnone : checkBelow d member = none := (checkBelow_none_iff d member).mpr hb
+            rw [h] at hnone
+            contradiction
+          have hstep : checkBelowEvery d (member :: rest) = some reason := by
+            simp [checkBelowEvery, h]
+          rw [hstep]
+          constructor
+          · intro hsome; simp at hsome
+          · intro he; cases he with | cons hhead _ => exact (hd hhead).elim
+
+termination_by sizeOf d + sizeOf ts
+
+/-- `checkBelow` accepts exactly the kernel types above the declaration translation. -/
+theorem checkBelow_none_iff (d : DeclTy) (t : Ty) :
+    checkBelow d t = none ↔ Below d t :=
+  match d, t with
+  | .bot, t => by
+      constructor
+      · intro _; exact Below.bot
+      · intro _; simp [checkBelow]
+  | .union members, t => by
+      have hcheck : checkBelow (.union members) t = checkBelowAll 0 members t := by
+        simp [checkBelow]
+      rw [hcheck, checkBelowAll_none_iff]
+      exact below_union_iff.symm
+  | .top, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .top (.union members) = none) ↔
+              (checkBelowAny .top members = none) := by
+            cases hany : checkBelowAny .top members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .top (.inter members) = checkBelowEvery .top members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+  | .selfTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .selfTy (.union members) = none) ↔
+              (checkBelowAny .selfTy members = none) := by
+            cases hany : checkBelowAny .selfTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .selfTy (.inter members) = checkBelowEvery .selfTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+  | .nilTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .nilTy (.union members) = none) ↔
+              (checkBelowAny .nilTy members = none) := by
+            cases hany : checkBelowAny .nilTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .nilTy (.inter members) = checkBelowEvery .nilTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | nilTy =>
+          constructor
+          · intro _; exact Below.nilTy
+          · intro _; simp [checkBelow]
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .boolTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .boolTy (.union members) = none) ↔
+              (checkBelowAny .boolTy members = none) := by
+            cases hany : checkBelowAny .boolTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .boolTy (.inter members) = checkBelowEvery .boolTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | boolTy =>
+          constructor
+          · intro _; exact Below.boolTy
+          · intro _; simp [checkBelow]
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .intTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .intTy (.union members) = none) ↔
+              (checkBelowAny .intTy members = none) := by
+            cases hany : checkBelowAny .intTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .intTy (.inter members) = checkBelowEvery .intTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | intTy =>
+          constructor
+          · intro _; exact Below.intTy
+          · intro _; simp [checkBelow]
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .floatTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .floatTy (.union members) = none) ↔
+              (checkBelowAny .floatTy members = none) := by
+            cases hany : checkBelowAny .floatTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .floatTy (.inter members) = checkBelowEvery .floatTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | floatTy =>
+          constructor
+          · intro _; exact Below.floatTy
+          · intro _; simp [checkBelow]
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .stringTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .stringTy (.union members) = none) ↔
+              (checkBelowAny .stringTy members = none) := by
+            cases hany : checkBelowAny .stringTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .stringTy (.inter members) = checkBelowEvery .stringTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | stringTy =>
+          constructor
+          · intro _; exact Below.stringTy
+          · intro _; simp [checkBelow]
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .symbolTy, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow .symbolTy (.union members) = none) ↔
+              (checkBelowAny .symbolTy members = none) := by
+            cases hany : checkBelowAny .symbolTy members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow .symbolTy (.inter members) = checkBelowEvery .symbolTy members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | symbolTy =>
+          constructor
+          · intro _; exact Below.symbolTy
+          · intro _; simp [checkBelow]
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .nominal name args, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow (.nominal name args) (.union members) = none) ↔
+              (checkBelowAny (.nominal name args) members = none) := by
+            cases hany : checkBelowAny (.nominal name args) members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow (.nominal name args) (.inter members) = checkBelowEvery (.nominal name args) members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | nominal name' args' =>
+          by_cases hname : name = name'
+          · subst hname
+            by_cases harity : args.length = args'.length
+            · have hlist := checkBelowListFrom_none_iff 0 args args' harity
+              have hcheck : checkBelow (.nominal name args) (.nominal name args') =
+                  checkBelowListFrom 0 args args' := by
+                simp [checkBelow, harity]
+              rw [hcheck, hlist]
+              constructor
+              · intro hbl; exact Below.nominal hbl
+              · intro hb; cases hb with | nominal hbl => exact hbl
+            · have hlen : ¬ BelowList args args' := by
+                intro hbl; exact harity (belowList_length hbl)
+              have hcheck : checkBelow (.nominal name args) (.nominal name args') =
+                  some (.nominalArity args.length args'.length) := by
+                simp [checkBelow, harity]
+              rw [hcheck]
+              constructor
+              · intro h; simp at h
+              · intro hb
+                cases hb with | nominal hbl => exact (hlen hbl).elim
+          · have hcheck : checkBelow (.nominal name args) (.nominal name' args') =
+                some (.nominalName name name') := by
+              simp [checkBelow, hname]
+            rw [hcheck]
+            constructor
+            · intro h; simp at h
+            · intro hb
+              cases hb with
+              | nominal _ => exact (hname rfl).elim
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .tuple elems, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow (.tuple elems) (.union members) = none) ↔
+              (checkBelowAny (.tuple elems) members = none) := by
+            cases hany : checkBelowAny (.tuple elems) members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow (.tuple elems) (.inter members) = checkBelowEvery (.tuple elems) members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | tuple elems' =>
+          by_cases harity : elems.length = elems'.length
+          · have hlist := checkBelowListFrom_none_iff 0 elems elems' harity
+            have hcheck : checkBelow (.tuple elems) (.tuple elems') =
+                checkBelowListFrom 0 elems elems' := by
+              simp [checkBelow, harity]
+            rw [hcheck, hlist]
+            constructor
+            · intro hbl; exact Below.tuple hbl
+            · intro hb; cases hb with | tuple hbl => exact hbl
+          · have hlen : ¬ BelowList elems elems' := by
+              intro hbl; exact harity (belowList_length hbl)
+            have hcheck : checkBelow (.tuple elems) (.tuple elems') =
+                some (.tupleArity elems.length elems'.length) := by
+              simp [checkBelow, harity]
+            rw [hcheck]
+            constructor
+            · intro h; simp at h
+            · intro hb
+              cases hb with | tuple hbl => exact (hlen hbl).elim
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | proc _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+  | .proc params ret, t => by
+      cases t with
+      | top =>
+          constructor
+          · intro _; exact Below.topR (by simp [NotUnion])
+          · intro _; simp [checkBelow]
+      | union members =>
+          have hcheck : (checkBelow (.proc params ret) (.union members) = none) ↔
+              (checkBelowAny (.proc params ret) members = none) := by
+            cases hany : checkBelowAny (.proc params ret) members with
+            | none => simp [checkBelow, hany]
+            | some reasons => simp [checkBelow, hany]
+          rw [hcheck, checkBelowAny_none_iff]
+          constructor
+          · intro h; exact Below.unionR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | unionR _ hany => exact hany
+      | inter members =>
+          have hcheck : checkBelow (.proc params ret) (.inter members) = checkBelowEvery (.proc params ret) members := by
+            simp [checkBelow]
+          rw [hcheck, checkBelowEvery_none_iff]
+          constructor
+          · intro h; exact Below.interR (by simp [NotUnion]) h
+          · intro h; cases h with
+            | interR _ hevery => exact hevery
+      | proc params' ret' =>
+          by_cases harity : params.length = params'.length
+          · have hparams := checkListFrom_none_iff 0 params params' harity
+            have hret := checkBelow_none_iff ret ret'
+            have hcheck : checkBelow (.proc params ret) (.proc params' ret') =
+                (match checkListFrom 0 params params' with
+                 | some reason => some reason
+                 | none => checkBelow ret ret') := by
+              simp [checkBelow, harity]
+            rw [hcheck]
+            cases hp : checkListFrom 0 params params' with
+            | none =>
+                have hml : MeaningList params params' := hparams.mp hp
+                simp
+                constructor
+                · intro hnone; exact Below.proc hml (hret.mp hnone)
+                · intro hb; cases hb with | proc _ hbelow => exact hret.mpr hbelow
+            | some reason =>
+                have hnot : ¬ MeaningList params params' := by
+                  intro hml
+                  have hnone : checkListFrom 0 params params' = none := hparams.mpr hml
+                  rw [hp] at hnone
+                  contradiction
+                simp
+                intro hb
+                cases hb with | proc hml _ => exact (hnot hml).elim
+          · have hlen : ¬ MeaningList params params' := by
+              intro hml; exact harity (meaningList_length hml)
+            have hcheck : checkBelow (.proc params ret) (.proc params' ret') =
+                some (.procArity params.length params'.length) := by
+              simp [checkBelow, harity]
+            rw [hcheck]
+            constructor
+            · intro h; simp at h
+            · intro hb
+              cases hb with | proc hml _ => exact (hlen hml).elim
+      | bot =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [checkBelow] at h
+          · intro h; cases h
+
+termination_by sizeOf d + sizeOf t
+
 /-- The checker accepts exactly the kernel types the declaration means. -/
 theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t :=
   match d, t with
@@ -412,7 +1629,7 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
       | nilTy =>
           constructor
           · intro _; exact Meaning.nilTy
-          · intro _; rfl
+          · intro _; simp [check]
       | boolTy =>
           constructor
           · intro h; simp [check] at h
@@ -474,7 +1691,7 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
       | boolTy =>
           constructor
           · intro _; exact Meaning.boolTy
-          · intro _; rfl
+          · intro _; simp [check]
       | intTy =>
           constructor
           · intro h; simp [check] at h
@@ -536,7 +1753,7 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
       | intTy =>
           constructor
           · intro _; exact Meaning.intTy
-          · intro _; rfl
+          · intro _; simp [check]
       | floatTy =>
           constructor
           · intro h; simp [check] at h
@@ -598,7 +1815,7 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
       | floatTy =>
           constructor
           · intro _; exact Meaning.floatTy
-          · intro _; rfl
+          · intro _; simp [check]
       | stringTy =>
           constructor
           · intro h; simp [check] at h
@@ -660,7 +1877,7 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
       | stringTy =>
           constructor
           · intro _; exact Meaning.stringTy
-          · intro _; rfl
+          · intro _; simp [check]
       | symbolTy =>
           constructor
           · intro h; simp [check] at h
@@ -722,7 +1939,7 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
       | symbolTy =>
           constructor
           · intro _; exact Meaning.symbolTy
-          · intro _; rfl
+          · intro _; simp [check]
       | nominal _ =>
           constructor
           · intro h; simp [check] at h
@@ -921,6 +2138,97 @@ theorem check_none_iff (d : DeclTy) (t : Ty) : check d t = none ↔ Meaning d t 
           constructor
           · intro h; simp [check] at h
           · intro h; cases h
+  | .proc params ret, t => by
+      cases t with
+      | proc params' ret' =>
+          by_cases harity : params.length = params'.length
+          · have hparams := checkBelowListFrom_none_iff 0 params params' harity
+            have hret := check_none_iff ret ret'
+            have hcheck : check (.proc params ret) (.proc params' ret') =
+                (match checkBelowListFrom 0 params params' with
+                 | some reason => some reason
+                 | none => check ret ret') := by
+              simp [check, harity]
+            rw [hcheck]
+            cases hp : checkBelowListFrom 0 params params' with
+            | none =>
+                have hbl : BelowList params params' := hparams.mp hp
+                simp
+                constructor
+                · intro hnone; exact Meaning.proc hbl (hret.mp hnone)
+                · intro hm; cases hm with | proc _ hrm => exact hret.mpr hrm
+            | some reason =>
+                have hnot : ¬ BelowList params params' := by
+                  intro hbl
+                  have hnone : checkBelowListFrom 0 params params' = none := hparams.mpr hbl
+                  rw [hp] at hnone
+                  contradiction
+                simp
+                intro hm
+                cases hm with | proc hbl _ => exact (hnot hbl).elim
+          · have hlen : ¬ BelowList params params' := by
+              intro hbl; exact harity (belowList_length hbl)
+            have hcheck : check (.proc params ret) (.proc params' ret') =
+                some (.procArity params.length params'.length) := by
+              simp [check, harity]
+            rw [hcheck]
+            constructor
+            · intro h; simp at h
+            · intro hm
+              cases hm with | proc hbl _ => exact (hlen hbl).elim
+      | bot =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | top =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | nilTy =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | boolTy =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | intTy =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | floatTy =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | stringTy =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | symbolTy =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | nominal _ _ =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | union _ =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | inter _ =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | tuple _ =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+      | record _ =>
+          constructor
+          · intro h; simp [check] at h
+          · intro h; cases h
+termination_by sizeOf d + sizeOf t
 end
 
 /-- A proof-carrying decision result: acceptance carries its `Meaning` proof,
@@ -957,6 +2265,8 @@ theorem meaningList_subtypeList {xs : List DeclTy} {ts : List Ty} (h : MeaningLi
   | .nil => SubtypeList.nil
   | .cons hhead htail => SubtypeList.cons (meaning_sound hhead) (meaningList_subtypeList htail)
 
+termination_by sizeOf xs + sizeOf ts
+
 /-- An accepted type is a subtype of the declaration's kernel type, so the declaration
 layer is connected to `Subtype` rather than to a parser's opinion. -/
 theorem meaning_sound {d : DeclTy} {t : Ty} (h : Meaning d t) : Subtype t (toTy d) :=
@@ -976,6 +2286,86 @@ theorem meaning_sound {d : DeclTy} {t : Ty} (h : Meaning d t) : Subtype t (toTy 
     Subtype.trans (meaning_sound h) (Subtype.union_sup hmem')
   | .nominal hlist => Subtype.nominal (meaningList_subtypeList hlist)
   | .tuple hlist => Subtype.tuple (meaningList_subtypeList hlist)
+  | .proc hlist hret =>
+    Subtype.proc (belowList_subtypeList hlist) (meaning_sound hret)
+
+termination_by sizeOf d + sizeOf t
+
+/-- Pointwise `Below` implies pointwise subtyping of the translated arguments. -/
+theorem belowList_subtypeList {ds : List DeclTy} {ts : List Ty} (h : BelowList ds ts) :
+    SubtypeList (toTyList ds) ts :=
+  match h with
+  | .nil => SubtypeList.nil
+  | .cons hhead htail =>
+    SubtypeList.cons (below_sound hhead) (belowList_subtypeList htail)
+
+termination_by sizeOf ds + sizeOf ts
+
+/-- A type below a kernel type means its translation is a subtype of that kernel type. -/
+theorem below_sound {d : DeclTy} {t : Ty} (h : Below d t) : Subtype (toTy d) t :=
+  match h with
+  | .bot => Subtype.bot_l t
+  | .union hall =>
+    Subtype.union_elim (fun member hmem => by
+      rw [toTyList_eq_map] at hmem
+      rcases List.mem_map.mp hmem with ⟨d, hd, rfl⟩
+      exact belowAll_sound hall d hd)
+  | .topR _ => Subtype.top_r (toTy d)
+  | .unionR _ hany => by
+    rcases belowAny_exists hany with ⟨member, hmem, hsub⟩
+    exact Subtype.trans hsub (Subtype.union_sup hmem)
+  | .interR _ hevery =>
+    Subtype.inter_intro (belowEvery_forall hevery)
+  | .nilTy => Subtype.nilTy
+  | .boolTy => Subtype.boolTy
+  | .intTy => Subtype.intTy
+  | .floatTy => Subtype.floatTy
+  | .stringTy => Subtype.stringTy
+  | .symbolTy => Subtype.symbolTy
+  | .nominal hlist => Subtype.nominal (belowList_subtypeList hlist)
+  | .tuple hlist => Subtype.tuple (belowList_subtypeList hlist)
+  | .proc hlist hret =>
+    Subtype.proc (meaningList_subtypeList hlist) (below_sound hret)
+
+termination_by sizeOf d + sizeOf t
+
+/-- Every member of a declaration union is below a type. -/
+theorem belowAll_sound {ds : List DeclTy} {t : Ty} (h : BelowAll ds t) :
+    ∀ d ∈ ds, Subtype (toTy d) t :=
+  match h with
+  | .nil => by intro d hd; simp at hd
+  | .cons hhead hrest => by
+      intro d hd
+      rcases List.mem_cons.mp hd with rfl | hd'
+      · exact below_sound hhead
+      · exact belowAll_sound hrest d hd'
+
+termination_by sizeOf ds + sizeOf t
+decreasing_by all_goals (simp_all; simp_wf; omega)
+
+/-- One member of a kernel union is above the declaration translation. -/
+theorem belowAny_exists {d : DeclTy} {ts : List Ty} (h : BelowAny d ts) :
+    ∃ t ∈ ts, Subtype (toTy d) t :=
+  match h with
+  | .here hbelow => ⟨_, List.mem_cons_self, below_sound hbelow⟩
+  | .there hrest => by
+      rcases belowAny_exists hrest with ⟨t, ht, hsub⟩
+      exact ⟨t, List.mem_cons_of_mem _ ht, hsub⟩
+
+termination_by sizeOf d + sizeOf ts
+
+/-- Every member of a kernel intersection is above the declaration translation. -/
+theorem belowEvery_forall {d : DeclTy} {ts : List Ty} (h : BelowEvery d ts) :
+    ∀ t ∈ ts, Subtype (toTy d) t :=
+  match h with
+  | .nil => by intro t ht; simp at ht
+  | .cons hhead hrest => by
+      intro t ht
+      rcases List.mem_cons.mp ht with rfl | ht'
+      · exact below_sound hhead
+      · exact belowEvery_forall hrest t ht'
+termination_by sizeOf d + sizeOf ts
+decreasing_by all_goals (simp_all; simp_wf; omega)
 end
 
 /-! ## A conversion that changes the accepted set -/

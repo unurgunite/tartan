@@ -2,9 +2,9 @@ module Tartan
   module Contracts
     module Converter
       # Walks RBS declarations and records one signature per `def` it can
-      # express.  Class and module blocks provide the owner; method overloads,
-      # block types and unfamiliar type syntax become diagnostics rather than
-      # untyped signatures.
+      # express.  Class and module blocks provide the owner; method overloads
+      # and unfamiliar type syntax become diagnostics rather than untyped
+      # signatures, while block clauses are kept as the signature's block type.
       class RbsParser
         def initialize(@context : Context)
         end
@@ -77,39 +77,40 @@ module Tartan
         end
 
         private def read_def_signature(owner : String, match : Regex::MatchData, number : Int32) : Nil
-          params, return_type = read_signature(match[3], number)
+          params, return_type, block = read_signature(match[3], number)
           symbols = @context.symbols
           resolved_params = params.map do |param|
             Declarations::Parameter.new(param.name, symbols.resolve(param.type, owner), param.kind)
           end
           resolved_return = symbols.resolve(return_type, owner)
-          add_signatures(owner, match[2], match[1]?, resolved_params, resolved_return, number)
+          resolved_block = block.try { |type| symbols.resolve(type, owner) }
+          add_signatures(owner, match[2], match[1]?, resolved_params, resolved_return, resolved_block, number)
         rescue ex : Unsupported | Contracts::Error
           @context.add_diagnostic(number, ex.message || "unsupported RBS signature")
         end
 
-        private def read_signature(text : String, line : Int32) : Tuple(Array(Declarations::Parameter), IR::Type)
+        private def read_signature(text : String, line : Int32) : Tuple(Array(Declarations::Parameter), IR::Type, IR::Type?)
           arrow = TypeReader.find_top(text, "->")
           raise Unsupported.new("method signature has no return arrow") unless arrow
           params_text = text[0, arrow].strip
           return_text = text[(arrow + 2)..].strip
-          params = read_params(params_text, line)
+          params, block = read_params(params_text, line)
           if repeated = repeated_parameter(params)
             raise Unsupported.new("parameter #{repeated} is repeated")
           end
-          {params, TypeReader.read_rbs(return_text)}
+          {params, TypeReader.read_rbs(return_text), block}
         end
 
-        private def read_params(text : String, _line : Int32) : Array(Declarations::Parameter)
+        private def read_params(text : String, _line : Int32) : Tuple(Array(Declarations::Parameter), IR::Type?)
           inner, rest = parentheses_parts(text)
-          validate_block_clause(rest)
-          return [] of Declarations::Parameter if inner.strip.empty?
+          block = read_block_clause(rest)
+          return {[] of Declarations::Parameter, block} if inner.strip.empty?
           params = [] of Declarations::Parameter
           TypeReader.split_top(inner, ',').each_with_index do |token, index|
             next if token.empty?
             params << read_param(token, index)
           end
-          params
+          {params, block}
         end
 
         private def parentheses_parts(text : String) : Tuple(String, String)
@@ -131,19 +132,18 @@ module Tartan
         end
 
         # A method block clause follows the parameter list: `{ (T) -> U }`, or
-        # `?{ ... }` when the block is optional.  Blocks are yielded rather than
-        # passed positionally, so the clause is validated and not added as a
-        # parameter of the declaration.
-        private def validate_block_clause(rest : String) : Nil
+        # `?{ ... }` when the block is optional.  The block is yielded rather
+        # than passed positionally, so it stays on the signature as its own
+        # type instead of becoming a parameter.
+        private def read_block_clause(rest : String) : IR::Type?
           text = rest.strip
           return if text.empty?
           if text.starts_with?('{')
-            TypeReader.read_rbs(text)
-            return
+            return TypeReader.read_rbs(text)
           end
           if text.starts_with?("?{")
-            TypeReader.read_rbs(text[1..])
-            return
+            block = TypeReader.read_rbs(text[1..])
+            return IR::Type::Union.new([block, IR::Type::NilTy.new]).normalize
           end
           raise Unsupported.new("block types are not supported")
         end
@@ -197,16 +197,17 @@ module Tartan
           scope : String?,
           params : Array(Declarations::Parameter),
           return_type : IR::Type,
+          block : IR::Type?,
           line : Int32,
         ) : Nil
           case scope
           when "self."
-            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type), line)
+            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type, block), line)
           when "self?."
-            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type), line)
-            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type), line)
+            @context.add_signature(Declarations::Signature.new(owner, name, true, params, return_type, block), line)
+            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type, block), line)
           else
-            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type), line)
+            @context.add_signature(Declarations::Signature.new(owner, name, false, params, return_type, block), line)
           end
         end
 

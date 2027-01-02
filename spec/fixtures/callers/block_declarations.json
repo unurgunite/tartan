@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan test",
+  "methods": [
+    {"owner": "Array", "method": "each", "class_method": false,
+     "params": [], "return_type": "untyped", "block": "Proc(Integer, untyped)"},
+    {"owner": "Array", "method": "maybe_each", "class_method": false,
+     "params": [], "return_type": "untyped", "block": "Proc(Integer, untyped) | nil"},
+    {"owner": "Array", "method": "size", "class_method": false,
+     "params": [], "return_type": "Integer"},
+    {"owner": "Uses", "method": "good", "class_method": false,
+     "params": [{"name": "items", "type": "Array(Integer)", "kind": "required"}],
+     "return_type": "untyped"},
+    {"owner": "Uses", "method": "bad", "class_method": false,
+     "params": [{"name": "items", "type": "Array(String)", "kind": "required"}],
+     "return_type": "untyped"},
+    {"owner": "Uses", "method": "missing", "class_method": false,
+     "params": [{"name": "items", "type": "Array(Integer)", "kind": "required"}],
+     "return_type": "untyped"},
+    {"owner": "Uses", "method": "extra", "class_method": false,
+     "params": [{"name": "items", "type": "Array(Integer)", "kind": "required"}],
+     "return_type": "untyped"},
+    {"owner": "Uses", "method": "optional", "class_method": false,
+     "params": [{"name": "items", "type": "Array(Integer)", "kind": "required"}],
+     "return_type": "untyped"},
+    {"owner": "Uses", "method": "optional_block", "class_method": false,
+     "params": [{"name": "items", "type": "Array(Integer)", "kind": "required"}],
+     "return_type": "untyped"}
+  ]
+}
