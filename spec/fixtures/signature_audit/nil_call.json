@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "source": "rbs",
+  "source_version": "tartan 0.5.0",
+  "methods": [
+    {
+      "owner": "NilCall",
+      "method": "maybe_value",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String?"
+    },
+    {
+      "owner": "NilCall",
+      "method": "from_call",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "from_unknown",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "from_or",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "from_var",
+      "class_method": false,
+      "params": [
+        {
+          "name": "value",
+          "type": "String?",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "explicit",
+      "class_method": false,
+      "params": [],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "from_local_chain",
+      "class_method": false,
+      "params": [
+        {
+          "name": "flag",
+          "type": "Bool",
+          "kind": "required"
+        }
+      ],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "from_local_literal",
+      "class_method": false,
+      "params": [],
+      "return_type": "String"
+    },
+    {
+      "owner": "NilCall",
+      "method": "reassigned_clean",
+      "class_method": false,
+      "params": [],
+      "return_type": "String"
+    }
+  ]
+}

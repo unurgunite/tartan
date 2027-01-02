@@ -242,6 +242,129 @@ describe Tartan::Frontends::Ruby::Frontend do
     branch.else_branch.static_type.should eq(string_type)
   end
 
+  it "narrows a local after an early return" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          return 0 if value.nil?
+          value.size
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    call.return_type.should eq(int_type)
+  end
+
+  it "narrows a local after an early raise" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          raise "missing" if value.nil?
+          value.size
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+  end
+
+  it "keeps the surviving branch's locals after an unless return" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          unless value.nil?
+            return value.size
+          end
+          value
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    last = method.body.as(Tartan::IR::Seq).exprs.last
+    last.static_type.should eq(Tartan::IR::Type::NilTy.new)
+  end
+
+  it "drops nil from a local assigned through ||" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          label = value || "fallback"
+          label.size
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Seq).exprs.last.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+  end
+
+  it "narrows a local in the then arm of &&" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          size = value && value.size
+          size || 0
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    assignment = method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::Assign)
+    branch = assignment.value.as(Tartan::IR::Branch)
+    call = branch.then_branch.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    method.body.as(Tartan::IR::Seq).exprs.last.static_type.normalize.should eq(int_type)
+  end
+
+  it "narrows a local in the then arm of a ternary" do
+    source = <<-RUBY
+      class Calc
+        def check(value)
+          label = value ? value.size : 0
+          label
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "value", "type": "String | nil", "kind": "required"}],
+       "return_type": "Int"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    assignment = method.body.as(Tartan::IR::Seq).exprs.first.as(Tartan::IR::Assign)
+    branch = assignment.value.as(Tartan::IR::Branch)
+    call = branch.then_branch.as(Tartan::IR::Call)
+    call.callee.should eq("String#size")
+    method.body.as(Tartan::IR::Seq).exprs.last.static_type.normalize.should eq(int_type)
+  end
+
   it "narrows the receiver of a Bool predicate call" do
     source = <<-RUBY
       class Calc
@@ -428,7 +551,29 @@ describe Tartan::Frontends::Ruby::Frontend do
        "return_type": "Array(String)"}
       JSON
     method = translate_declared(source, entries).methods.first
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+  end
+
+  it "binds tuple block parameters by position in a wider tuple" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol, String, Integer))", "kind": "required"}],
+       "return_type": "Array(String)"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+  end
+
+  it "binds nil to a block parameter past the end of a tuple" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol))", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.nilTy]))
   end
 
   it "destructures a pair block parameter over an array of arrays" do
@@ -436,10 +581,60 @@ describe Tartan::Frontends::Ruby::Frontend do
     entries = <<-JSON
       {"owner": "Calc", "method": "labels", "class_method": false,
        "params": [{"name": "rows", "type": "Array(Array(String))", "kind": "required"}],
-       "return_type": "Array(String)"}
+       "return_type": "Object"}
       JSON
     method = translate_declared(source, entries).methods.first
-    method.return_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.stringTy]))
+    method.body.static_type.to_lean.should eq(
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.union [Tartan.Ty.nilTy, Tartan.Ty.stringTy]])
+    )
+  end
+
+  it "keeps a heterogeneous array element unknown for a multi-parameter block" do
+    source = "class Calc\n  def labels(rows)\n    rows.map { |key, value| value }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(String | Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    method.body.static_type.to_lean.should eq(%(Tartan.Ty.nominal "Array" [Tartan.Ty.nilTy]))
+  end
+
+  it "binds nil past the index of each_with_index" do
+    source = "class Calc\n  def labels(rows)\n    rows.each_with_index { |item, index, extra| extra }\n  end\nend"
+    entries = <<-JSON
+      {"owner": "Calc", "method": "labels", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Integer)", "kind": "required"}],
+       "return_type": "Object"}
+      JSON
+    method = translate_declared(source, entries).methods.first
+    call = method.body.as(Tartan::IR::Call)
+    call.args.last.as(Tartan::IR::Var).static_type.to_lean.should eq(%(Tartan.Ty.nilTy))
+  end
+
+  it "does not refute a call that passes a destructured tuple member" do
+    source = <<-RUBY
+      class Calc
+        def run(rows)
+          rows.each { |key, value| check(value) }
+        end
+
+        def check(text)
+          nil
+        end
+      end
+      RUBY
+    entries = <<-JSON
+      {"owner": "Calc", "method": "run", "class_method": false,
+       "params": [{"name": "rows", "type": "Array(Tuple(Symbol, String, Integer))", "kind": "required"}],
+       "return_type": "Object"},
+      {"owner": "Calc", "method": "check", "class_method": false,
+       "params": [{"name": "text", "type": "String", "kind": "required"}],
+       "return_type": "Nil"}
+      JSON
+    result = translate_declared(source, entries)
+    result.methods.first.body.static_type.to_lean.should contain(%(Tartan.Ty.stringTy))
+    result.call_sites.find! { |site| site.name == "check" }.args.first.to_lean.should eq(%(Tartan.Ty.stringTy))
   end
 
   it "takes the result of each and select from the receiver" do
@@ -1478,6 +1673,145 @@ describe Tartan::Frontends::Ruby::Frontend do
     rescue_expr.exception_type.should eq(Tartan::IR::Type::Nominal.new("Exception"))
     method.body.static_type.normalize.to_lean.should contain("intTy")
     method.body.static_type.normalize.to_lean.should contain(%(Tartan.Ty.nominal "Exception" []))
+  end
+
+  it "does not record a raise path for a raise the rescue catches" do
+    method = single_method(<<-RUBY)
+      def safe(flag)
+        begin
+          raise "boom" if flag
+          1
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "does not record a raise path when a rescue names the raised class" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when a rescue names a different class" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise TypeError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "catches a raised subclass when the rescue names a superclass" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue StandardError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "catches a user-defined exception through its declared superclass" do
+    method = single_method(<<-RUBY)
+      class CustomError < TypeError
+      end
+
+      def safe
+        begin
+          raise CustomError, "boom"
+        rescue TypeError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "does not catch a user-defined exception outside the rescued class" do
+    method = single_method(<<-RUBY)
+      class CustomError < TypeError
+      end
+
+      def unsafe
+        begin
+          raise CustomError, "boom"
+        rescue ArgumentError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "does not catch a raise outside StandardError with a bare rescue" do
+    method = single_method(<<-RUBY)
+      def exits
+        begin
+          raise SystemExit, "bye"
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "catches every raise when the rescue names Exception" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise ArgumentError, "boom"
+        rescue Exception
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when an earlier chained rescue handler raises" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise ArgumentError, "first"
+        rescue ArgumentError
+          raise "second"
+        rescue StandardError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "records a raise path when the rescue handler raises" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          1
+        rescue
+          raise "boom"
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
   end
 
   it "translates begin without a rescue as its own body" do

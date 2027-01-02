@@ -27,7 +27,9 @@ source file. The trusted base therefore includes:
 - the Clang JSON AST frontend, the clamp recogniser and the `Tartan.CRuby` model used by `tartan c-verify`. The C
   path reads one translation unit as Clang expands it, without inlining or interprocedural facts, and loses facts at
   function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop writes; the last three
-  are reported as cutoffs rather than assumed;
+  are reported as cutoffs rather than assumed. The model's `rb_len_t` is a 64-bit signed integer by default; `tartan c-verify`
+  infers the target width from the selected Clang (`Int64` on 64-bit targets, `Int32` on 32-bit targets) and
+  `--platform lp64`/`llp64`/`ilp32` overrides it, matching `Tartan.CRuby.Length` (`clamp32_bound`);
 - the canonical serializer, IR validator and proof-cache key;
 - the Lean emitter, including the early-return normalizer and the IR bridge encoders;
 - the declaration type parser and writer, and the bundled contract manifests under `contracts/`;
@@ -43,8 +45,16 @@ agreement with it is tested by examples rather than proved.
   fuel-indexed, so a terminating evaluation is a derivation for some fuel, but no obligation asks for that derivation:
   a loop is typed with `nil` included (it may run zero times) and may diverge, and a recursive call is not followed. A
   path that raises ends in `Bot`: the verdict covers the returning path, and the report names the raise path as a
-  `raise_path` assumption instead of hiding it behind bottom.
-- Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof.
+  `raise_path` assumption instead of hiding it behind bottom. A raise in the protected body of a `rescue` is caught
+  by a handler whose filter names the raised class or an ancestor of it, and does not record the assumption; a known
+  mismatched class, a class that cannot be read, or a raise in a handler body still does. The common built-in
+  exception hierarchy is modelled (`ArgumentError` and `RuntimeError` descend from `StandardError`, and a bare Ruby
+  `rescue` catches `StandardError` rather than `Exception`), and a class declared in the same file is matched through
+  its declared superclass; superclasses declared in other files are not resolved. Later clauses of one rescue chain do
+  not catch raises from earlier handlers.
+- Truthy/falsy narrowing in the translator is a tested translation rule, not extracted from Lean. `lean/Tartan/TruthyNarrow.lean` proves only that a filtered union is a subtype of the original (`truthy_filter_subtype`); that a Ruby value taking the truthy branch cannot be `nil` rests on Ruby's two falsy values and the specs, not on a kernel proof. When one arm of an `if`/`unless`/`&&`/`||`/ternary terminates through `return` or `raise`, only the surviving arm reaches the code after it, so its narrowed locals are kept instead of being merged with the dead arm.
+- Block parameter destructuring in the translator is a tested translation rule, not extracted from Lean. A tuple binds members by position, an inner `Array(T)` binds `T | nil` per parameter, and an element of unknown shape binds `Top` for every parameter of a multi-parameter block. The Ruby semantics behind it rest on the specs, not on a kernel proof.
+- Instance-variable narrowing is the same kind of translation rule: the translator narrows `@x` from a guard test and drops the fact on a write, a self setter or a call that may mutate the receiver. That a mutation invalidates the fact is enforced by the translator and tested by specs, not by a kernel proof.
 - Parameter types at the public boundary are assumed. In-file calls and literal or constructor shapes are inferred, but
   an external caller is not checked.
 - Calls without a contract or a declaration become hypotheses rather than proved facts.
@@ -53,26 +63,44 @@ agreement with it is tested by examples rather than proved.
   lock invariant; it is not connected to the IR or to any method body, and no CLI command checks it.
 - A `tartan law` verdict proves the law as stated over `Tartan.Ty`. A `proven` verdict rests on the `proof` script in the
   law file and the Lean kernel, not on proof search; a `refuted` verdict rests on Lean accepting the negated ensures
-  clause at one assignment found by bounded sampling of a fixed type pool, so a cutoff never means the law holds.
+  clause at one assignment found by bounded sampling of a fixed type pool, so a cutoff never means the law holds. The
+  witness module folds `normalize` in Crystal before emission so `decide` can reduce the closed terms, which relies on
+  the evaluator's `normalize` matching `Tartan.Ty.normalize`.
 - Declarations and contracts are validated for shape, size and consistency, not for whether they describe the program
   correctly. A wrong declaration can make a proof meaningless while still being accepted.
 - A certificate bundle is a content-addressed record for reproducibility. It is not a signature and does not establish
   who produced it.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
+- `tartan c-verify` and `tartan c-audit` find Ruby headers on their own only by asking the `ruby` on `PATH` for its
+  header directories (or from a `compile_commands.json`); a different Ruby's headers need `--include`, and the headers
+  used are the ones installed on the machine, not a pinned copy.
+- A cached `c-verify` verdict is reused while the obligation text, Lean toolchain, core digest and emitter digest are
+  unchanged; the cache is keyed on the model inputs, not on the file path or line number.
 - `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
-  covers tags, lengths and length clamps; the emitted statement is only as faithful as the Clang JSON AST walk, the
-  clamp recogniser and the model. The C path sees one translation unit, relies on Clang for macro expansion, does not
+  covers tags, lengths, length clamps and `Buffer` bounds for `RARRAY_AREF`, `RARRAY_PTR` and `RSTRING_PTR` index
+  checks; the emitted statement is only as faithful as the Clang JSON AST walk, the clamp and bounds recognisers and the
+  model. The bounds obligation states `0 ≤ i < len` over `Int64` and assumes the length local came from `RARRAY_LEN` or
+  `RSTRING_LEN`; it does not model a buffer that is resized between the check and the access, aliasing, string encoding,
+  or pointer arithmetic beyond a single indexed or `+` offset. The C path sees one translation unit, relies on Clang for macro expansion, does not
   inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
-  cutoffs.
+  cutoffs. `tartan c-audit` also drops type facts on writes through pointers, array elements and struct fields and on
+  calls with pointer or address arguments, and reports cutoffs for guard shapes its dataflow does not model. The clamp
+  recogniser accepts equivalent reorderings and folded constants of the two shapes and reports other clamp-shaped
+  statements whose condition names their variables as `unrecognised` cutoffs with a reason; it does not consult path
+  conditions, so a witness may sit on an input the surrounding branches exclude.
 - A `tartan signature-audit` finding is a witness, not proof of a bug. Lean rejected the obligation between the
   declared return type and the inferred body type, but the body type is inferred by the frontend, so a lost narrowing
   or an unmodelled construct can make a declaration look false when it holds at runtime. A candidate the static filter
-  does not select, or one Lean accepts, says nothing either way.
+  does not select, or one Lean accepts, says nothing either way. A method whose body reaches nil only through a call
+  result is reported as a skipped cutoff with a reason, not as a finding.
 - A cutoff is not counted as a proof in coverage or agreement numbers.
 - The proved primitive contracts in `Tartan.CRuby.Primitives` (`Int#+`, `Int#<`, `String#size`) are theorems about the
   modelled CRuby values, not about Ruby or CRuby's C implementation. The rest of `contracts/ruby/core.json` remains
   trusted data (`axiom_tcb`), audited empirically on sample receivers only; see [CONTRACTS.md](CONTRACTS.md).
+- `VALUE.fixnum` carries an unbounded `Int`. The 63-bit immediate range is an explicit invariant
+  (`Primitives.WellFormed`), proved preserved by `Integer#+` and `String#size` (`int_add_wellFormed`,
+  `string_size_wellFormed`), not a property of the type; a value obtained some other way is assumed well formed.
 
 ## Honest boundary
 
@@ -87,7 +115,8 @@ distinct primitives, so the mismatch is a counterexample. Any other failed Lean 
 refutation is not absence of bugs: a cutoff carries no information about the code's type correctness, and a proven
 method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
 
-**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-30:
+**One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-31; the
+pin is recorded in `scripts/snapshot_pins.json` and checked by `ruby scripts/check_snapshot_pins.rb --check`:
 
 ```shell
 ./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig
@@ -97,10 +126,10 @@ method says nothing about interprocedural behaviour, runtime effects or unmodell
 
 | Run | Methods | Proven | Conditional | Refuted | Cutoff | Proven ratio |
 |---|---:|---:|---:|---:|---:|---:|
-| with converted `sig/` | 1,379 | 400 | 11 | 1 | 967 | 0.2901 |
-| without declarations | 1,379 | 325 | 10 | 0 | 1,044 | 0.2357 |
+| with converted `sig/` | 1,379 | 401 | 11 | 1 | 966 | 0.2908 |
+| without declarations | 1,379 | 322 | 10 | 0 | 1,047 | 0.2335 |
 
-Most of the project is cut off. With declarations the 967 cutoffs are 467 `cutoff.missing_contract`, 254
+Most of the project is cut off. With declarations the 966 cutoffs are 468 `cutoff.missing_contract`, 252
 `cutoff.dynamic_dispatch`, 197 `cutoff.unsupported_syntax`, 41 `cutoff.search_limit_exceeded` and 8
 `cutoff.declared_shape`. A `tartan coverage` run over the same tree prints that breakdown, and `tartan report` writes
 the per-method verdicts, premises and reasons in one document.

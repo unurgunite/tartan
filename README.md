@@ -474,11 +474,13 @@ tartan report lib --declarations declarations.json --runtime runtime-report.json
 
 Verifies every method under the given files or directories and writes one audit document instead of one output stream
 per command: the summary counts, proven obligations, refuted obligations with their witness, cutoffs with a reason and
-span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Paths are written relative to
-the working directory and the document carries no timestamp, so two runs over one tree are byte identical; the SARIF
-form uploads to GitHub code scanning. A file the frontend cannot read becomes one file-level cutoff rather than
-stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an execution
-error or a cutoff.
+span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Eligible methods of a file
+are checked in one batched `lake env lean` run before the per-method path is used, and the reports keep the same
+verdicts, witnesses and spans. Paths are written relative to the working directory and the document carries no
+timestamp, so two runs over one tree are byte identical; `ruby scripts/check_sarif.rb --report <path>` validates the
+SARIF 2.1.0 form in CI without uploading anything. A file the frontend cannot read becomes one file-level cutoff rather
+than stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an
+execution error or a cutoff.
 
 ### signature-audit
 
@@ -496,8 +498,11 @@ directory converted on the fly, or `-` for stdin; `--gem NAME --gem-version VERS
 Exit `2` is an option or toolchain error.
 
 A finding is a witness, not proof of a bug: it says the declared type and the inferred body type cannot both hold
-under the Lean model, and the inferred type can itself be an approximation. The nil-union candidate is only picked
-when a nil literal is what the body returns on some path, so an unmodelled `||` does not produce one.
+under the Lean model, and the inferred type can itself be an approximation. The nil-union candidate is picked when a
+nil literal or a value whose type carries nil is what the body returns on some path, so an unmodelled `||` does not
+produce one. When nil enters only through a call result — a callee whose declared return type carries nil, or a call
+whose return type is unknown next to an explicit nil — the method is printed as skipped with the reason and the nil
+witness instead of as a finding.
 
 ### corpus
 
@@ -654,8 +659,8 @@ The current repository snapshot measured by that script is:
 | Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
 Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
-methods, 305 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2212 without declarations; 370 proven with the
-declaration document, ratio 0.2683; recorded 2026-12-15) came from
+methods, 322 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2335 without declarations; 401 proven with the
+declaration document, ratio 0.2908; recorded 2026-12-31) came from
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
 are marked with their date and are not checked by `--check`. [STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe
 and arfi with the commands and raw counts.
@@ -670,15 +675,15 @@ the budget in `scripts/benchmarks.txt` and fails naming the metric that went ove
 records, and CI runs the check in the coverage job. A number on a different machine moves, so a failure there means
 re-measuring and raising a budget with a reason, not a revert.
 
-The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 2026-12-18):
+The medians this snapshot was taken from (macOS, Crystal 1.22.3, Lean 4.36.0, 2026-12-31):
 
 | Metric                                                      | Median  |
 |-------------------------------------------------------------|---------|
-| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 33 ms   |
-| Cold `tartan verify samples/crystal/demo.cr`                | 777 ms  |
-| Cached `tartan verify samples/crystal/demo.cr`              | 6 ms    |
-| Translation alone (`tartan ir samples/crystal/demo.cr`)     | 6 ms    |
-| Cold `tartan coverage corpus/crystal`                       | 1194 ms |
+| Cold `lake env lean` compile (`lean/Tartan/Subtyping.lean`) | 30 ms   |
+| Cold `tartan verify samples/crystal/demo.cr`                | 717 ms  |
+| Cached `tartan verify samples/crystal/demo.cr`              | 7 ms    |
+| Translation alone (`tartan ir samples/crystal/demo.cr`)     | 7 ms    |
+| Cold `tartan coverage corpus/crystal`                       | 2150 ms |
 
 ## Output formats
 
@@ -814,7 +819,9 @@ The supported subset is deliberately small:
 - `begin`/`rescue`, typed as the union of the body and every rescue arm; a rescue variable is bound as `Exception` in
   its arm.
 - Instance variables: `@name` reads and writes become `IvarRead` and `IvarWrite`, typed by a write earlier in the same
-  method and `Top` otherwise. Class variables stay a cutoff.
+  method and `Top` otherwise. A guard test on `@name` (`nil?`, truthiness, a `Bool` predicate call) narrows the field
+  in the arm it holds, and keeps the narrowing after the branch when the other arm raises or returns. A write, a self
+  setter or a call that may mutate the receiver drops the narrowing. Class variables stay a cutoff.
 - Constants: a constant the file assigns at top level is read as a `ConstantRead` with a `ConstantValue` premise, and a
   path the file does not assign is named by its class path. Writing a constant inside a method is a cutoff.
 - Local `op=` assignments and multiple assignment, including `p, q = 1, 2` and `p, q = [1, 2]`.
@@ -829,7 +836,8 @@ The supported subset is deliberately small:
   that contradicts the type the translator already bound is a cutoff rather than a guess. A field or class variable
   declaration stays a cutoff.
 - `include` and `extend`, which are ignored: method lookup is not modelled, so neither changes a type the IR records.
-  A type alias such as `alias Count = Int32` is accepted and its name stays nominal. An `enum` is a cutoff that names
+  A type alias such as `alias Count = Int32` is expanded to the type it names, including alias chains, aliases to generic
+  types and aliases reached through a `require`; a recursive alias is a cutoff. An `enum` is a cutoff that names
   its members.
 - Calls whose result type is known: the declarative contract set in `contracts/crystal/core.json`, the element type of
   an array accessor, plus methods already declared in the same file.
@@ -890,6 +898,10 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Local variables, assignment, `return`, sequential bodies, and parenthesized expressions.
 - Instance variables written and read in the same method, with a call that may mutate the receiver in between dropping
   what was written. A read with nothing written before it is `Top`, because another method may have set it.
+- Instance variable guards. An `is_a?`, `nil?` or truthy test on `@x` narrows the field in each branch like it does a
+  local, and keeps that narrow after the branch when the other arm raises or returns (`if @x.nil?; raise; end; @x`).
+  A write to the field, a self setter or a call that may mutate the receiver drops the narrow, because the value the
+  guard saw is no longer guaranteed.
 - `if`, `unless`, `case`/`when` and `and`/`or` with any condition. An `is_a?` or `nil?` test narrows the tested local
   in each branch; a local used as the condition drops `nil` in the truthy branch and keeps only `nil` and `Bool` in
   the falsy one, and `x ||= v`/`x &&= v` keep the truthy or falsy side of the old value. The same narrowing applies
@@ -964,8 +976,11 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   it claims. The call's result comes from the callee, not from the block: `each`, `select`, `sort_by` and
   `each_with_index` return the receiver, `map` returns an array of what the block produced, and `find` returns an
   element or `nil`. Since a block may run zero times, a local it assigns holds either its old type or the new one after
-  the call. A block parameter that destructures or splats, and a call whose callee is unknown, fall back to the
-  ordinary call rules.
+  the call. A block with several parameters destructures an array element: a tuple binds its members by position and
+  binds `nil` past the end, an inner `Array(T)` binds `T | nil` at every position because its length is not known,
+  and an element whose shape is unknown (a plain value, an unparameterised or nested generic, or a type that may
+  implement `to_ary`) binds `Top`, since the block may receive either a destructured array or the value itself. A
+  block parameter that splats, and a call whose callee is unknown, fall back to the ordinary call rules.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.
@@ -1127,8 +1142,13 @@ ruby scripts/check_corpus_fixtures.rb --self-test
 ruby scripts/check_rbs_corpus.rb --check
 ruby scripts/check_core_drift.rb --check
 ruby scripts/check_cruby_model.rb --check
+ruby scripts/check_cruby_clamps.rb --check
 ruby scripts/check_gem_rbs.rb --self-test
 ruby scripts/check_conformance_fuzz.rb --self-test
+ruby scripts/check_sarif.rb --self-test
+ruby scripts/check_runtime_sweep.rb --check
+ruby scripts/check_snapshot_pins.rb --self-test
+ruby scripts/check_c_sanitizers.rb --self-test
 ./bin/tartan runtime --self-test
 ruby scripts/check_crystal_types.rb --fetch --check
 ruby scripts/check_agrees_source.rb --self-test
@@ -1149,19 +1169,42 @@ refreshes `scripts/rbs_corpus.txt`. `ruby scripts/check_core_drift.rb --check` d
 core signatures against real CRuby, classifies mismatches as documented overrides, converter limitations or drift, and
 keeps `scripts/core_drift.json`; the report is in [CRUBY-DRIFT.md](CRUBY-DRIFT.md). `ruby scripts/check_cruby_model.rb --check` compares
 the `Tartan.CRuby` model with real CRuby values on a finite grid, keeps `scripts/cruby_model.json` and reports in
-[CRUBY-MODEL.md](CRUBY-MODEL.md). `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
+[CRUBY-MODEL.md](CRUBY-MODEL.md). `ruby scripts/check_cruby_clamps.rb --check` runs `tartan c-verify` over the pinned
+CRuby 4.1.0 tree, keeps `scripts/cruby_clamps.json` and reports in [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md); it fails on a
+refuted obligation, an unexpected cutoff, or drift in the recorded counts, and `--fetch` downloads the pinned tree into
+the cache. `ruby scripts/check_gem_rbs.rb --declarations PATH -- ruby driver.rb` checks gem
 signatures against the actual argument and return classes of a Ruby run, reports violations with counterexamples, and
 `--update-declarations` records rejected symbols so later proofs fall back to inference with a warning; `--self-test`
 proves a deliberately wrong gem signature is caught and rejected.
 
-`ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs over primitive
-parameters and runs each one through `tartan verify` and the real Ruby runtime. A program is `proven` or `refuted`
-by TARTAN and the returned classes are compared with the declaration: a proven case whose runtime value violates the
-declaration is a divergence, and is shrunk by replacing subexpressions and inputs with simpler ones until it stops
-reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not
-from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as
-unsupported rather than agreement, and a refuted case whose runtime value still conforms is counted as an unconfirmed
-refutation. `--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split.
+`ruby scripts/check_conformance_fuzz.rb --seed N --count N` generates small typed Ruby programs and runs each one
+through `tartan verify` and the real Ruby runtime. Parameters can be `Integer`, `String`, `Bool`, `Array(...)`,
+`Hash(...)`, tuples, nilables or unions; the grammar covers arithmetic, comparisons, branches, `Array`/`Hash` methods
+(`size`, `empty?`, `include?`, `key?`, `any?` with a block), `String` methods (`bytesize`, `count`, `match?`),
+`rescue` expressions and calls through a helper class with several methods, including chained calls. A program is
+`proven` or `refuted` by TARTAN and the returned classes are compared with the declaration: a proven case whose
+runtime value violates the declaration is a divergence, and is shrunk by replacing subexpressions and inputs with
+simpler ones until it stops reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name
+derived from the behaviour, not from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional`
+and error verdicts are counted as unsupported rather than agreement, with a breakdown by every diagnostic code the
+reports carry, and a refuted case whose runtime value still conforms is counted as an unconfirmed refutation.
+`--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split. A recorded run of
+seeds 1–5 with 50 programs each gave 227 agreements, 23 unsupported cases (22 `tartan.unsupported_subtyping` and 1
+`cutoff.missing_contract` from a call on the unreachable `nil?` arm of a non-nilable parameter), 0 unconfirmed
+refutations and 0 divergences.
+
+`ruby scripts/check_runtime_sweep.rb --check` reruns the 16-gem runtime observation sweep from
+[RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) against pinned gem versions and pinned `gem_rbs_collection` signatures, and fails
+when the observed, violated, matched or unobserved counts or the violation set drift from `scripts/runtime_sweep.json`;
+`--fetch` downloads missing pinned inputs, `--write-baseline` refreshes the baseline, and `--self-test` exercises the
+comparison and parser. `ruby scripts/check_snapshot_pins.rb --check` checks that the external project snapshots quoted
+in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits and versions in
+`scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
+`ruby scripts/check_c_sanitizers.rb --check` builds the json, msgpack, oj and zlib extensions from the pinned gem
+archives with AddressSanitizer and UndefinedBehaviorSanitizer, runs the committed drivers under
+`spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`. The build
+uses the clang named by `TARTAN_CLANG` and the platform extension suffix; `msgpack` suppresses the upstream
+zero-length `memcpy`/`NULL + 0` UBSan report in `ext/msgpack/buffer.c` on glibc.
 
 `./scripts/install_c_tools.sh --check` verifies that a restored C tool cache matches `.c-tooling-versions`, and `ruby scripts/check_workflows.rb` parses every workflow, pins every action by commit SHA and verifies the Lean checksum setup.
 
@@ -1345,17 +1388,28 @@ including negated conditions, so `if (RB_TYPE_P(x, T_ARRAY)) ... else ... RSTRIN
 the else path. The audit is deliberately narrow: guards are tracked through function bodies and `if` branches, and
 constructs outside that slice stay visible in the LowIR instead of being claimed as proved.
 
-Guard tracking follows negated conditions, early-return guards and loop conditions:
-`if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a non-returning
-`rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its condition.
-Facts stop at a write to the variable and at control flow that joins paths the audit cannot order: a `goto` label
-reached with facts in force, a fallthrough into the next `switch` case, and a loop body that writes a guarded
-variable each record a `cutoff.unsupported_syntax` cutoff with the reason instead of assuming the facts still hold. The recognized guards are `RB_TYPE_P` (including the
-`__builtin_constant_p` ternary the Ruby 4.0 headers expand it to), `Check_Type`, `rb_check_type`, `StringValue` and
-`rb_type(x) == T_*` comparisons; a bare guard call statement protects the rest of its block, and a local assigned from
-a string factory such as `rb_str_new` or `rb_str_buf_new` carries a string guard until the next write. Each guard
-records the type it checks, and an access is cleared only by a guard of the matching type, so
-`RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is reported instead of accepted. The C fixtures are also checked with
+Guard tracking is a must-dataflow fixpoint over the function's control flow graph: every `if`, `switch`, loop,
+`goto`, `break`, `continue` and `return` edge carries its facts, and a join keeps only facts that hold on every
+incoming path. `if (!RB_TYPE_P(x, T_ARRAY)) return;` protects the statements after the `if`; the same holds after a
+non-returning `rb_raise` call. A `while` or `for` condition protects its body, and a `do` body is checked before its
+condition. Facts stop at a write to the variable. A write through a pointer, array element or struct field, and a
+call that takes a pointer or an address argument (`&x`), conservatively drops the affected facts: `&x` drops `x`,
+while a pointer variable or any other address expression drops all tracked facts. Calls whose arguments are values,
+literals or string literals keep the facts. Compatible facts about one variable coexist (`not array` and `string`
+both hold after `if (RB_TYPE_P(x, T_ARRAY)) ...; if (RB_TYPE_P(x, T_STRING))`), while a positive guard withdraws
+contradictory facts for that variable. Where a join drops a fact that some path carried (a `goto` label reached with
+facts in force, a fallthrough into the next `switch` case, a loop body that writes a guarded variable), the audit
+records a `cutoff.unsupported_syntax` cutoff naming the dropped facts instead of assuming they still hold. The
+recognized guards are `RB_TYPE_P` (including the `__builtin_constant_p` ternary the Ruby 4.0 headers expand it to),
+`Check_Type`, `rb_check_type`, `StringValue` and `rb_type(x) == T_*` comparisons; a bare guard call statement
+protects the rest of its block, a local assigned from a string factory such as `rb_str_new` or `rb_str_buf_new`
+carries a string guard until the next write, and a simple local helper that leaves its first parameter guarded on
+every return or whose return expression is a guard is treated as a guard. A guard the dataflow cannot model (a
+helper that guards only some paths, or a guard inside an unmodelled `||` condition) is reported as a
+`cutoff.unsupported_syntax` cutoff rather than silently trusted. Field paths (`s->field`) and constant array
+subscripts (`a[0]`) are keyed separately from the base variable. Each guard records the type it checks, and an
+access is cleared only by a guard of the matching type, so `RB_TYPE_P(x, T_ARRAY)` followed by `RSTRING_LEN(x)` is
+reported instead of accepted. The C fixtures are also checked with
 `clang -fsyntax-only -Wall -Wextra -Werror` by `scripts/lint_c.sh`. `spec/fixtures/cruby_c/cruby_subset.c` carries
 adapted bodies from CRuby 3.4.5 (`array.c`, `string.c`, `hash.c`, `numeric.c`, `vm_insnhelper.c`) so the parser is
 exercised on real CRuby shapes; `switch` cases and `goto` labels are walked in place instead of being dropped as
@@ -1368,7 +1422,10 @@ function's linked return type and `tartan ir`/`verify` on a `.c` file uses linke
 types onto the wrong arguments. The access table recognizes both the lowercase stub names and the uppercase inline
 functions and macro targets from real CRuby headers (`RSTRING_LEN`, `RSTRING_PTR`, `RARRAY_PTR`, `rb_array_len`).
 [CRUBY-CLAMPS.md](CRUBY-CLAMPS.md) records a sweep of length clamps recognised in CRuby 4.1.0 C sources and
-checked as Lean obligations: 8 obligations in 3 files, all proven, and the pre-fix slice clamp refuted.
+checked as Lean obligations: 15 clamp obligations in 5 files (8 proven, 1 refuted, 6 cutoff) and 219 element-access
+bounds obligations in 39 files (1 proven, 218 refuted at `index = 0, len = 0` because the model has no path
+preconditions). The refuted clamp is `rb_str_slice_bang`, whose witness is excluded by an earlier branch. The sweep is checked in CI by `ruby scripts/check_cruby_clamps.rb --fetch --check`, which keeps
+`scripts/cruby_clamps.json`.
 [CRUBY-MODEL.md](CRUBY-MODEL.md) compares the `Tartan.CRuby` model with real CRuby values on a finite grid
 (`ruby scripts/check_cruby_model.rb --check`).
 [AUDIT-TRIAGE.md](AUDIT-TRIAGE.md) records a triage pass over pinned CRuby 4.0.3 sources, the json, msgpack, oj,
@@ -1377,10 +1434,28 @@ remaining limits.
 `tartan c-verify` turns the length clamps of a C body into Lean obligations. A clamp is `if (cond) { len = orig - pos; }`
 with no else branch, recognised in two shapes: the additive `orig < pos + len`, whose sum can wrap in 64-bit signed
 arithmetic, and the subtractive `len > orig - pos`. The locals must have an integer type, so pointer arithmetic that
-reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`.
-A rejected proof is reported as refuted only when Lean accepts the negated bound at one concrete input; otherwise the
-obligation stays a cutoff. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
+reads like a clamp is left out. The obligation is that the stored `len` is at most `orig - pos`, and it is emitted
+over the width reported by the selected Clang target (`Int64` on 64-bit targets, `Int32` on 32-bit targets, matching
+the `rb_len_t` proved as `Tartan.CRuby.Length.clamp32_bound`); `--platform ilp32` or `--platform lp64` overrides the
+inference.
+A condition or stored value written in an equivalent form is reduced to the same shape first: operands in either
+order, the two sides of a comparison swapped, the same constant folded into both sides, and a negative offset written
+as `orig - pos` or `orig + -pos`. A rejected proof is reported as refuted only when Lean accepts the negated bound at
+one concrete input; otherwise the obligation stays a cutoff. A clamp-shaped statement whose condition names the
+variables it stores or reads but is not one of the two shapes is reported as an `unrecognised` cutoff with a reason,
+while a condition naming none of them (such as `if (last)`) stays silent.
+`tartan c-verify` also recognises element accesses through `RARRAY_AREF(ary, i)`, `RARRAY_PTR(ary)[i]` or
+`*(RARRAY_PTR(ary) + i)`, and `RSTRING_PTR(str)[i]` or `*(RSTRING_PTR(str) + i)`. When the function reads
+`len = RARRAY_LEN(ary)` or `len = RSTRING_LEN(str)` and an enclosing check rejects `i < 0 || len <= i` with `return` or
+`raise`, the access is an obligation that Lean proves `0 ≤ i < len`; an access with no such guard is refuted at the witness
+`index = 0, len = 0`. The guarded fixtures are `spec/fixtures/cruby_c/bounds_guarded.c` and `bounds_ptr_guarded.c`, and the
+unguarded ones are `bounds_unguarded.c` and `bounds_ptr_unguarded.c`. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
+Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
+emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For
+C sources, `--include` is optional: a `compile_commands.json` in the file's directory (or a parent) supplies `-I` flags
+(also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify` ask the Ruby on `PATH` for
+`rubyhdrdir` and `rubyarchhdrdir`.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off
@@ -1407,11 +1482,13 @@ atoms `bot`, `top`, `nil`, `bool`, `int`, `float`, `string` and `symbol`, the li
 
 A law is `proven` when Lean accepts the emitted theorem. When Lean rejects it, the evaluator samples concrete types from
 a fixed pool (`Evaluate.pool`) for a violation of the ensures clause, shrinks it greedily to an earlier pool entry, and
-emits a second module that negates the ensures clause at that assignment. The law is `refuted` only when Lean accepts
-that witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never
-means the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
+emits a second module that negates the ensures clause at that assignment. Each side of the witness clause is folded by
+the evaluator before emission, because `Tartan.Ty.normalize` sorts through a well-founded merge sort that `decide`
+cannot reduce; the unfurled clause stays in the module comment. The law is `refuted` only when Lean accepts that
+witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never means
+the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
 `spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip, a congruence law after refactoring, a
-refuted law and a cutoff.
+refuted law, a law refuted only after `normalize`, and a cutoff.
 
 ## Mutation self-tests
 

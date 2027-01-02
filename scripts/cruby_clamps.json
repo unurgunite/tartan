@@ -1,0 +1,1653 @@
+{
+  "schema_version": 1,
+  "tag": "v4.1.0",
+  "files_total": 114,
+  "files_parsed": 114,
+  "files_with_obligations": 39,
+  "obligations": [
+    {
+      "file": "array.c",
+      "line": 1745,
+      "function": "rb_ary_elt",
+      "shape": "bounds",
+      "verdict": "proven"
+    },
+    {
+      "file": "array.c",
+      "line": 1762,
+      "function": "ary_subseq_len",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "array.c",
+      "line": 2119,
+      "function": "rb_ary_fetch",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2152,
+      "function": "rb_ary_find",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2196,
+      "function": "rb_ary_rfind",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2293,
+      "function": "rb_ary_index",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2371,
+      "function": "rb_ary_rindex",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2404,
+      "function": "ary_splice",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "array.c",
+      "line": 2884,
+      "function": "rb_ary_each",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 2922,
+      "function": "rb_ary_reverse_each",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 3044,
+      "function": "ary_join_0",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 3090,
+      "function": "ary_join_1",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 3144,
+      "function": "ary_join_fast",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 3156,
+      "function": "ary_join_fast",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 3190,
+      "function": "rb_ary_join",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 3265,
+      "function": "inspect_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4091,
+      "function": "rb_ary_collect",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4125,
+      "function": "rb_ary_collect_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4363,
+      "function": "select_bang_i",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4511,
+      "function": "rb_ary_delete",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4541,
+      "function": "rb_ary_delete_same",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4571,
+      "function": "rb_ary_delete_at",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4631,
+      "function": "ary_slice_bang_by_rb_ary_splice",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "array.c",
+      "line": 4775,
+      "function": "ary_reject",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 4792,
+      "function": "reject_bang_i",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5035,
+      "function": "rb_ary_zip",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5048,
+      "function": "rb_ary_zip",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5062,
+      "function": "rb_ary_zip",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5617,
+      "function": "rb_ary_assoc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5649,
+      "function": "rb_ary_rassoc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5855,
+      "function": "rb_ary_includes",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5870,
+      "function": "rb_ary_includes_by_eql",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 5957,
+      "function": "rb_ary_union_set",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6101,
+      "function": "rb_ary_and",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6112,
+      "function": "rb_ary_and",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6269,
+      "function": "rb_ary_intersect_p",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6286,
+      "function": "rb_ary_intersect_p",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6303,
+      "function": "ary_max_generic",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6322,
+      "function": "ary_max_opt_fixnum",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6346,
+      "function": "ary_max_opt_float",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6370,
+      "function": "ary_max_opt_string",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6446,
+      "function": "rb_ary_max",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6480,
+      "function": "ary_min_generic",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6499,
+      "function": "ary_min_opt_fixnum",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6523,
+      "function": "ary_min_opt_float",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6547,
+      "function": "ary_min_opt_string",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6623,
+      "function": "rb_ary_min",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6903,
+      "function": "rb_ary_count",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 6929,
+      "function": "flatten",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7272,
+      "function": "ary_sample",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7277,
+      "function": "ary_sample",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7277,
+      "function": "ary_sample",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7287,
+      "function": "ary_sample",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7287,
+      "function": "ary_sample",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7287,
+      "function": "ary_sample",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7437,
+      "function": "rb_ary_cycle",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7537,
+      "function": "binomial_coefficient",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "array.c",
+      "line": 7628,
+      "function": "rb_ary_permutation",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7736,
+      "function": "rb_ary_combination",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7854,
+      "function": "rb_ary_repeated_permutation",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 7958,
+      "function": "rb_ary_repeated_combination",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 8621,
+      "function": "rb_ary_sum",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 8671,
+      "function": "rb_ary_sum",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "array.c",
+      "line": 8717,
+      "function": "rb_ary_sum",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ast.c",
+      "line": 204,
+      "function": "node_find_with_parent",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "class.c",
+      "line": 2047,
+      "function": "rb_prepend_module",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "class.c",
+      "line": 3123,
+      "function": "rb_keyword_error_new",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 1138,
+      "function": "calc_padding",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "compile.c",
+      "line": 2157,
+      "function": "iseq_set_arguments_keywords",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 2245,
+      "function": "iseq_set_arguments",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 8329,
+      "function": "pm_compile_scope_node",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12374,
+      "function": "iseq_build_from_ary_exception",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12468,
+      "function": "iseq_build_callinfo_from_hash",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12517,
+      "function": "iseq_build_from_ary_body",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12602,
+      "function": "iseq_build_from_ary_body",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12639,
+      "function": "iseq_build_from_ary_body",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12711,
+      "function": "iseq_build_kw",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12726,
+      "function": "iseq_build_kw",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12732,
+      "function": "iseq_build_kw",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12817,
+      "function": "rb_iseq_build_from_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 12872,
+      "function": "rb_iseq_build_from_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 14546,
+      "function": "ibf_dump_iseq_list",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 14834,
+      "function": "ibf_dump_object_array",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "compile.c",
+      "line": 15355,
+      "function": "ibf_dump_object_list",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "dir.c",
+      "line": 3771,
+      "function": "dir_globs",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 887,
+      "function": "ary_inject_op",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 910,
+      "function": "ary_inject_op",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 1795,
+      "function": "enum_sort_by",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 2198,
+      "function": "rb_nmin_run",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 3144,
+      "function": "enum_reverse_each",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 3433,
+      "function": "zip_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 3439,
+      "function": "zip_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 3486,
+      "function": "zip_i",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enum.c",
+      "line": 3887,
+      "function": "enum_cycle",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 1677,
+      "function": "lazy_yielder_result",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 1738,
+      "function": "lazy_precheck",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 2111,
+      "function": "lazy_flat_map_proc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 2116,
+      "function": "lazy_flat_map_proc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 2385,
+      "function": "lazy_zip_arrays_func",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 2404,
+      "function": "lazy_zip_func",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 2412,
+      "function": "lazy_zip_func",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 3334,
+      "function": "enum_chain_total_size",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 3403,
+      "function": "enum_chain_each",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 3425,
+      "function": "enum_chain_rewind",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 3639,
+      "function": "enum_product_total_size",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 3647,
+      "function": "enum_product_total_size",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "enumerator.c",
+      "line": 3776,
+      "function": "enum_product_rewind",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "error.c",
+      "line": 2078,
+      "function": "rb_check_backtrace",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "file.c",
+      "line": 7171,
+      "function": "rb_file_join_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "file.c",
+      "line": 7184,
+      "function": "rb_file_join_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "file.c",
+      "line": 9025,
+      "function": "rb_find_file_ext",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "file.c",
+      "line": 9069,
+      "function": "rb_find_file",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "gc.c",
+      "line": 4641,
+      "function": "rb_gc_impl_define_finalizer",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "gc.c",
+      "line": 12812,
+      "function": "gc_profile_record_get",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "hash.c",
+      "line": 2116,
+      "function": "rb_hash_s_create",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 3754,
+      "function": "rb_hash_transform_keys_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 5621,
+      "function": "env_ary_encode",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6183,
+      "function": "env_each_key",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6255,
+      "function": "env_each_value",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6306,
+      "function": "env_each_pair",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6311,
+      "function": "env_each_pair",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6351,
+      "function": "env_reject_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6354,
+      "function": "env_reject_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6443,
+      "function": "env_select",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6490,
+      "function": "env_select_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6493,
+      "function": "env_select_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6563,
+      "function": "rb_env_clear",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6639,
+      "function": "env_inspect",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6679,
+      "function": "env_to_a",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 6975,
+      "function": "env_to_hash",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 7167,
+      "function": "keylist_delete",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "hash.c",
+      "line": 7216,
+      "function": "env_replace",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "io.c",
+      "line": 9273,
+      "function": "io_puts_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "io.c",
+      "line": 11066,
+      "function": "select_internal",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "io.c",
+      "line": 11090,
+      "function": "select_internal",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "io.c",
+      "line": 11104,
+      "function": "select_internal",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "io_buffer.c",
+      "line": 2887,
+      "function": "io_buffer_size_of",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "iseq.c",
+      "line": 4421,
+      "function": "iseq_data_to_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "load.c",
+      "line": 99,
+      "function": "rb_construct_expanded_load_path",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "load.c",
+      "line": 112,
+      "function": "rb_construct_expanded_load_path",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "load.c",
+      "line": 306,
+      "function": "features_index_add_single_callback",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "load.c",
+      "line": 519,
+      "function": "loaded_feature_path",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "marshal.c",
+      "line": 1102,
+      "function": "w_object",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "marshal.c",
+      "line": 1146,
+      "function": "w_object",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "marshal.c",
+      "line": 2286,
+      "function": "r_object_for",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "marshal.c",
+      "line": 2295,
+      "function": "r_object_for",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "numeric.c",
+      "line": 5856,
+      "function": "rb_int_digits_bigbase",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "object.c",
+      "line": 760,
+      "function": "inspect_i",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "pack.c",
+      "line": 930,
+      "function": "pack_pack",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "prism_compile.c",
+      "line": 7061,
+      "function": "pm_compile_scope_node",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 534,
+      "function": "refinement_memo_lookup",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 543,
+      "function": "refinement_iseq_copy",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 548,
+      "function": "refinement_iseq_copy",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 603,
+      "function": "rb_proc_refinements_cref_for_call",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 686,
+      "function": "proc_refined",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 687,
+      "function": "proc_refined",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 2293,
+      "function": "rb_hash_proc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 2294,
+      "function": "rb_hash_proc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 2296,
+      "function": "rb_hash_proc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 2357,
+      "function": "rb_sym_to_proc",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "proc.c",
+      "line": 4267,
+      "function": "method_inspect",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 1868,
+      "function": "check_exec_redirect1",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 1952,
+      "function": "check_exec_redirect",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 2201,
+      "function": "check_exec_fds_1",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 2239,
+      "function": "check_exec_fds",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 2707,
+      "function": "rb_execarg_parent_start1",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 2765,
+      "function": "rb_execarg_parent_start1",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 2828,
+      "function": "execarg_parent_end",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 3148,
+      "function": "run_exec_dup2",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 3273,
+      "function": "run_exec_close",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 3292,
+      "function": "run_exec_dup2_child",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 3349,
+      "function": "run_exec_rlimit",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "process.c",
+      "line": 6783,
+      "function": "proc_setgroups",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 1051,
+      "function": "rb_ractor_send_parameters",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 1990,
+      "function": "obj_traverse_body",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 2218,
+      "function": "rb_ractor_error_chain_str",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 2795,
+      "function": "courier_child",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 3058,
+      "function": "courier_capture",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 3264,
+      "function": "move_preflight",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 3576,
+      "function": "rb_ractor_courier_materialize",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ractor.c",
+      "line": 3679,
+      "function": "rb_ractor_courier_materialize",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "re.c",
+      "line": 701,
+      "function": "reg_warn_kept",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "re.c",
+      "line": 3321,
+      "function": "match_aref",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "re.c",
+      "line": 3639,
+      "function": "match_deconstruct_keys",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "re.c",
+      "line": 4400,
+      "function": "rb_reg_preprocess_dregexp",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ruby.c",
+      "line": 2559,
+      "function": "process_options",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "ruby.c",
+      "line": 2583,
+      "function": "process_options",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "set.c",
+      "line": 568,
+      "function": "set_i_initialize",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "set.c",
+      "line": 1049,
+      "function": "set_divide_arity2",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "set.c",
+      "line": 1051,
+      "function": "set_divide_arity2",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "set.c",
+      "line": 1061,
+      "function": "set_divide_arity2",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "set.c",
+      "line": 1324,
+      "function": "set_merge_enum_into",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "sprintf.c",
+      "line": 677,
+      "function": "rb_str_format_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "sprintf.c",
+      "line": 677,
+      "function": "rb_str_format_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "sprintf.c",
+      "line": 711,
+      "function": "rb_str_format_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "sprintf.c",
+      "line": 711,
+      "function": "rb_str_format_ary",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 3575,
+      "function": "rb_str_subpos",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 3870,
+      "function": "rb_str_set_len",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 5323,
+      "function": "rb_str_rindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
+      "line": 5458,
+      "function": "rb_str_byterindex",
+      "shape": "unrecognised",
+      "verdict": "cutoff"
+    },
+    {
+      "file": "string.c",
+      "line": 6642,
+      "function": "rb_str_update",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 7078,
+      "function": "rb_str_slice_bang",
+      "shape": "additive",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 7284,
+      "function": "rb_str_sub_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 7681,
+      "function": "rb_str_getbyte",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 8939,
+      "function": "rb_str_bit_count",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 9079,
+      "function": "rb_str_bit_index",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 9380,
+      "function": "str_byte_substr",
+      "shape": "subtractive",
+      "verdict": "proven"
+    },
+    {
+      "file": "string.c",
+      "line": 13616,
+      "function": "rb_str_enumerate_bytes",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 14156,
+      "function": "rb_str_chop_bang",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "string.c",
+      "line": 14326,
+      "function": "str_shrink",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 151,
+      "function": "struct_set_members",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 216,
+      "function": "struct_member_pos",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 422,
+      "function": "setup_struct",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 450,
+      "function": "setup_data",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 1052,
+      "function": "rb_zjit_struct_member_id",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 1200,
+      "function": "inspect_struct",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 1352,
+      "function": "deconstruct_keys",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "struct.c",
+      "line": 2113,
+      "function": "rb_data_initialize_m",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "thread.c",
+      "line": 6299,
+      "function": "update_line_coverage",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "thread.c",
+      "line": 6320,
+      "function": "update_branch_coverage",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "time.c",
+      "line": 5251,
+      "function": "time_deconstruct_keys",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm.c",
+      "line": 637,
+      "function": "clear_method_cache_by_id_in_class",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm.c",
+      "line": 1685,
+      "function": "env_copy",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm.c",
+      "line": 1817,
+      "function": "proc_shared_outer_variables",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm.c",
+      "line": 3313,
+      "function": "set_method_visibility",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_backtrace.c",
+      "line": 1190,
+      "function": "rb_location_ary_to_backtrace",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_dump.c",
+      "line": 1515,
+      "function": "rb_vm_bugreport",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_insnhelper.c",
+      "line": 5705,
+      "function": "vm_callee_setup_block_arg_arg0_splat",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_insnhelper.c",
+      "line": 6285,
+      "function": "vm_check_match",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_method.c",
+      "line": 589,
+      "function": "clear_method_cache_by_id_in_class",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_method.c",
+      "line": 3273,
+      "function": "set_method_visibility",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "vm_trace.c",
+      "line": 1727,
+      "function": "tracepoint_new_s",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "weakmap.c",
+      "line": 207,
+      "function": "wmap_foreach",
+      "shape": "bounds",
+      "verdict": "refuted"
+    },
+    {
+      "file": "zjit.c",
+      "line": 464,
+      "function": "rb_zjit_array_aref_with_adjusted_index",
+      "shape": "bounds",
+      "verdict": "refuted"
+    }
+  ],
+  "counts": {
+    "proven": 9,
+    "refuted": 219,
+    "cutoff": 6
+  },
+  "parse_errors": []
+}

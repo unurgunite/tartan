@@ -4,6 +4,11 @@ Measured 2026-12-30 with `./bin/tartan` from the v0.5.0 tree, Ruby 4.0.10 and th
 `~/.cache/tartan/ruby-corpus` (65 gems). This report records what `tartan runtime --declarations` observed on 16 of
 those gems, and triages each violation by hand. It is a sample of the tool on real APIs, not a scan for bugs.
 
+The sweep is checked against `scripts/runtime_sweep.json` by `ruby scripts/check_runtime_sweep.rb --fetch --check`
+(CI runs it in the RBS corpus job). The script pins the 16 gem versions through `scripts/ruby_gem_corpus.txt` and the
+signatures through commit `4c79a6c51162eb00619eaed6fa65241c0f1c421e` of `ruby/gem_rbs_collection`; `--check` fails when
+the observed, violated, matched or unobserved counts change, or when the set of violations changes.
+
 ## Recipe
 
 RBS for the gems comes from the `ruby/gem_rbs_collection` repository, not from the gems themselves, because the
@@ -11,16 +16,18 @@ cached gem trees do not ship signatures. The drivers are committed under `spec/f
 gem from the cached tree:
 
 ```bash
-# one-time: signatures and declarations
-mkdir -p /tmp/gemrbs && cp -R <gem_rbs_collection>/gems/<name>/<rbs-version>/. /tmp/gemrbs/<name>/
-./bin/tartan declarations --gem <name> --gem-version <version> \
-  -o /tmp/sweep929/decl/<name>.json /tmp/gemrbs/<name> || true
+# one command: fetch pinned inputs if missing, then compare with the baseline
+ruby scripts/check_runtime_sweep.rb --fetch --check
 
-# per gem: observe the driver
+# what the script runs per gem (gem versions in scripts/ruby_gem_corpus.txt)
+./bin/tartan declarations --gem <name> --gem-version <version> \
+  -o <decl>.json <gem_rbs_collection>/gems/<name>/<rbs-version>
 lib="$HOME/.cache/tartan/ruby-corpus/<name>-<version>/lib"
-./bin/tartan runtime --paths "$lib" --declarations /tmp/sweep929/decl/<name>.json \
+./bin/tartan runtime --paths "$lib" --declarations <decl>.json \
   --format json -- ruby -I "$lib" spec/fixtures/runtime_sweep/<driver>.rb
 ```
+
+`concurrent-ruby` uses `lib/concurrent-ruby` as its lib root; the other gems use `lib`.
 
 Every `tartan declarations` conversion exited 1 with converter warnings (overloads, blocks, intersections), and the
 resulting document was still used. `regexp_parser`, `regexp_parser`'s own driver, `concurrent-ruby` and `rake` are
@@ -30,24 +37,24 @@ the only drivers that needed a rewritten line to load; the driver bodies are oth
 
 | Gem | RBS | Observed methods | Violated methods | Matches | Unobserved |
 | --- | --- | ---: | ---: | ---: | ---: |
-| addressable | 2.10 | 97 | 0 | 27 | 119 |
+| addressable | 2.10 | 97 | 0 | 28 | 119 |
 | ast | 2.4 | 11 | 0 | 4 | 7 |
-| builder | 3.3 | 24 | 0 | 6 | 11 |
-| concurrent-ruby | 1.1 | 170 | 1 | 17 | 878 |
-| csv | 3.3 | 80 | 1 | 16 | 135 |
-| diff-lcs | 2.0 | 34 | 3 | 3 | 112 |
-| erubi | 1.13 | 10 | 0 | 8 | 13 |
-| excon | 1.12 | 19 | 0 | 9 | 208 |
+| builder | 3.3 | 24 | 0 | 8 | 11 |
+| concurrent-ruby | 1.1 | 170 | 2 | 17 | 886 |
+| csv | 3.3 | 80 | 3 | 16 | 141 |
+| diff-lcs | 2.0 | 34 | 3 | 4 | 116 |
+| erubi | 1.13 | 10 | 0 | 9 | 13 |
+| excon | 1.12 | 19 | 0 | 9 | 226 |
 | i18n | 1.10 | 55 | 3 | 38 | 244 |
-| jwt | 3.3 | 128 | 2 | 22 | 196 |
+| jwt | 3.3 | 128 | 4 | 43 | 203 |
 | rack | 2.2 | 48 | 1 | 29 | 692 |
-| rake | 13.4 | 11 | 1 | 1 | 324 |
-| regexp_parser | 2.13 | 83 | 0 | 0 | 404 |
-| thor | 1.5 | 103 | 2 | 15 | 415 |
-| tzinfo | 2.0 | 100 | 5 | 17 | 252 |
-| zeitwerk | 2.8 | 17 | 0 | 2 | 128 |
+| rake | 13.4 | 11 | 2 | 1 | 338 |
+| regexp_parser | 2.13 | 83 | 0 | 0 | 408 |
+| thor | 1.5 | 103 | 2 | 15 | 420 |
+| tzinfo | 2.0 | 100 | 12 | 29 | 252 |
+| zeitwerk | 2.8 | 17 | 0 | 2 | 129 |
 
-Total: 990 observed methods, 19 violated methods, 214 matches, 4,138 unobserved. Violations are repeated per call in
+Total: 990 observed methods, 32 violated methods, 252 matches, 4,205 unobserved. Violations are repeated per call in
 the JSON, so the counterexample count is lower than 19; the table below lists each group once.
 
 ## Triage
@@ -79,7 +86,9 @@ observer itself binds the wrong parameter).
 
 So of the 17 triage rows (19 violated methods, because two rows cover two methods each), 5 rows are declaration drift
 in the collection signatures (i18n ×2, rack, rake, tzinfo ×1), 10 are converter limits and 2 are collector limits.
-None is a confirmed bug in the gem. The source of the
+None is a confirmed bug in the gem. With procedure types carried as structural `Proc` types, more calls now reach
+a declared type and are checked: the sweep observes 32 violated methods (the new groups are additional subclasses,
+module-included classes and `Encoding` returns listed in `scripts/runtime_sweep.json`) and 252 matches. The source of the
 i18n `scope` and `config=` observations was checked by calling the methods directly outside the observer:
 
 ```bash
@@ -92,7 +101,7 @@ ruby -I ~/.cache/tartan/ruby-corpus/tzinfo-2.0.6/lib -e \
 ## Limits
 
 - Observation depends on the driver: a method is compared only when the driver calls it. The 16 drivers here are
-  short samples of public APIs, and 4,138 declared methods were never observed. **Absence of violations is not
+  short samples of public APIs, and 4,205 declared methods were never observed. **Absence of violations is not
   absence of bugs**, and the 0-violation gems above are unobserved, not clean.
 - The declarations come from `gem_rbs_collection` versions that can be older than the cached gem (concurrent-ruby 1.1
   against 1.3.8, i18n 1.10 against 1.15.2, excon 1.12 against 1.13.0), so some drift may be a stale signature rather

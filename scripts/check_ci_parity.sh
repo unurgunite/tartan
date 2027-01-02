@@ -63,6 +63,9 @@ fi
 if [[ -f "$root/scripts/check_cruby_model.rb" ]]; then
   require_both "CRuby model" "ruby scripts/check_cruby_model.rb"
 fi
+if [[ -f "$root/scripts/check_cruby_clamps.rb" ]]; then
+  require_both "CRuby clamps" "ruby scripts/check_cruby_clamps.rb"
+fi
 if [[ -f "$root/scripts/check_corpus_fixtures.rb" ]]; then
   require_both "corpus fixtures" "ruby scripts/check_corpus_fixtures.rb"
 fi
@@ -86,6 +89,18 @@ if [[ -f "$root/scripts/check_gem_rbs.rb" ]]; then
 fi
 if [[ -f "$root/scripts/check_conformance_fuzz.rb" ]]; then
   require_both "conformance fuzzer" "ruby scripts/check_conformance_fuzz.rb"
+fi
+if [[ -f "$root/scripts/check_sarif.rb" ]]; then
+  require_both "SARIF report" "ruby scripts/check_sarif.rb"
+fi
+if [[ -f "$root/scripts/check_runtime_sweep.rb" ]]; then
+  require_both "runtime sweep" "ruby scripts/check_runtime_sweep.rb"
+fi
+if [[ -f "$root/scripts/check_snapshot_pins.rb" ]]; then
+  require_both "snapshot pins" "ruby scripts/check_snapshot_pins.rb"
+fi
+if [[ -f "$root/scripts/check_c_sanitizers.rb" ]]; then
+  require_both "sanitizer drivers" "ruby scripts/check_c_sanitizers.rb"
 fi
 if [[ -f "$root/scripts/check_crystal_types.rb" ]]; then
   require_both "Crystal type differential" "ruby scripts/check_crystal_types.rb"

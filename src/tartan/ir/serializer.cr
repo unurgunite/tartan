@@ -46,6 +46,17 @@ module Tartan
       # The parameter, declared and inferred return types a client needs to turn
       # a verification report into source-level annotations.  The daemon sends
       # this beside the report so a socket client never has to run `tartan ir`.
+      # Structural payload of an expression without its source span, used to
+      # compare two IR subtrees by shape.
+      def expr_shape(expr : Expr) : String
+        JSON.build do |json|
+          json.object do
+            json.field "kind", expr_kind(expr)
+            write_expr_payload(json, expr)
+          end
+        end
+      end
+
       def dump_types(method : Method) : String
         String.build do |io|
           JSON.build(io) do |json|
@@ -386,6 +397,14 @@ module Tartan
         if rescue_var = expr.rescue_var
           json.field "rescue_var", rescue_var
         end
+        unless expr.caught.empty?
+          json.field "caught" do
+            json.array do
+              expr.caught.each { |name| json.string name }
+            end
+          end
+        end
+        json.field "chained", true if expr.chained?
       end
 
       private def write_expr_field(json : JSON::Builder, key : String, expr : Expr) : Nil
@@ -652,11 +671,18 @@ module Tartan
       private def parse_rescue_expr(any : JSON::Any) : Rescue
         exception_type = any["exception_type"]?.try { |value| parse_type(value) }
         rescue_var = any["rescue_var"]?.try(&.as_s)
+        caught = [] of String
+        if list = any["caught"]?.try(&.as_a?)
+          list.each { |item| caught << item.as_s }
+        end
+        chained = any["chained"]?.try(&.as_bool?) || false
         Rescue.new(
           parse_expr(field(any, "body")),
           parse_expr(field(any, "rescue_body")),
           exception_type,
           rescue_var,
+          caught,
+          chained,
         )
       end
 

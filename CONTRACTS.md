@@ -55,9 +55,9 @@ claim is no longer audited, or when a contract entry carries an unknown trust cl
 
 | Contract | Status | Theorem | Limits |
 |----------|--------|---------|--------|
-| `Int#+/1` -> `Int` | proved | `Tartan.CRuby.Primitives.int_add_contract` | Two fixnum operands only. A sum outside the 63-bit immediate range returns the `bignum` outcome with no value attached; a non-Integer operand raises `TypeError`; coercion is not modelled. |
+| `Int#+/1` -> `Int` | proved | `Tartan.CRuby.Primitives.int_add_contract` | Two fixnum operands only. A sum outside the 63-bit immediate range returns the `bignum` outcome with no value attached; a non-Integer operand raises `TypeError`; coercion is not modelled. A returned fixnum is in the immediate range (`int_add_wellFormed`). |
 | `Int#</1` -> `Bool` | proved | `Tartan.CRuby.Primitives.int_lt_contract` | Two fixnum operands only; `true` exactly when the left operand is smaller; a non-Integer operand raises `TypeError`. |
-| `String#size/0` -> `Int` | proved | `Tartan.CRuby.Primitives.string_size_contract` | The string is modelled by its byte length only; encodings, embedded NULs and tiny/embedded string layouts are absent; a non-string receiver raises `NoMethodError`. |
+| `String#size/0` -> `Int` | proved | `Tartan.CRuby.Primitives.string_size_contract` | The string is modelled by its byte length only; encodings, embedded NULs and tiny/embedded string layouts are absent; a non-string receiver raises `NoMethodError`. A string whose byte length fits a fixnum returns a fixnum in the immediate range (`string_size_wellFormed`). |
 | `RB_TYPE_P` / `Check_Type` | proved (type guard) | `Tartan.CRuby.VALUE.checkType_some` | Tag equality in the model, not the concrete `VALUE` bit layout. |
 | all other entries | assumed (`axiom_tcb`) | none | Empirical runtime audit only. |
 
@@ -66,7 +66,14 @@ allocator, GC, method dispatch, numeric coercion, bignums as values, encodings, 
 proved row says the modelled operation returns a value refining the declared `Ty` under the stated tag hypotheses; it
 is not a proof about CRuby's C implementation. The overflow case is pinned by
 `Tartan.CRuby.Primitives.int_add_overflow_witness` (`fixnumMax + 1` promotes to `bignum`), which is why the table says
-the sum returns an `Int` only while it fits a fixnum.
+the sum returns an `Int` only while it fits a fixnum. The fixnum range itself is an explicit invariant,
+`Tartan.CRuby.Primitives.WellFormed`: `fixnum_range_bounds` checks the endpoints, and `int_add_wellFormed` /
+`string_size_wellFormed` show that a returned fixnum stays in range; `VALUE.fixnum` still carries an unbounded `Int`,
+so a value read out of the model is assumed well formed rather than guaranteed by its type. `rb_len_t` is modelled at
+64-bit width (`Int64`) in the emitted `c-verify` obligations and at 32-bit width (`Int32`) with
+`tartan c-verify --platform ilp32`; the 32-bit width is proved as `Tartan.CRuby.Length.clamp32_bound` /
+`clampLegacy32_unsafe`. See
+[docs/adr/0014-fixnum-range-and-rb-len-t.md](docs/adr/0014-fixnum-range-and-rb-len-t.md).
 
 The loader resolves one language's manifest, `contracts/<language>/core.json`, in this order:
 
@@ -269,9 +276,12 @@ blocks provide parameter and return types, while the following `def` line provid
 `T.nilable`, `T.any`, `T::Array`, `T::Hash`, `T::Set`, `T.untyped` and `T::Boolean` are understood.
 
 Unsupported constructs are reported as `file:line: message` on stderr and the command exits `1`, while supported
-methods still produce a usable document. Overloaded methods, block and procedure types, intersections (`A & B`,
-`T.all`) and types outside the mapping are omitted rather than widened to `untyped`, so a diagnostic always names what
-was left out. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
+methods still produce a usable document. Overloaded methods, intersections (`A & B`, `T.all`) and types outside the
+mapping are omitted rather than widened to `untyped`, so a diagnostic always names what was left out. A procedure type
+(`^(A) -> B`) or block type (`{ (A) -> B }`) is recorded as `Proc(Param..., Ret)` with its parameter and return
+types, and a method's block clause (`() { (A) -> B } -> R`, or `?{ ... }` when optional) is validated and not added as
+a parameter. A leading `::` keeps a
+name absolute, so `::Range[Integer]` stays `Range(Integer)` even inside `Parser::Source::Range`. The converter reads only paths passed on the command line; it does not discover an RBS collection on its
 own, and declarations loaded from RBS remain assumptions rather than proved facts.
 
 ### Checking call sites
@@ -314,6 +324,9 @@ The result type is a small language, not a general expression:
 - A nilable suffix, so `String?` is `String | Nil`.
 - Generics written with parentheses, for example `Array(Int)`.
 - Tuples written as `Tuple(Int, String)`, split on commas at the top level only.
+- Procedures written as `Proc(Param, ..., Ret)`: the last argument is the return type and the preceding ones are the
+  parameter types.  A procedure is outside the `Tartan.DeclTy` fragment Lean models (`DeclCheck` reports it as a
+  mismatch, so a signature carrying one stays a declaration warning), but the declaration round-trips with its shape.
 - `untyped` and `void` become `Top`: they promise nothing the body has to satisfy. `self` is kept as a marker and
   translation resolves it to the class that owns the method, so `self` in `Set#merge` means `Set`.
 - Any other bare name becomes a nominal type with that name, so `UUID` is a nominal `UUID` and needs no declaration.
@@ -365,8 +378,8 @@ counterexample (`Integer is not String`) and exits 1; `--update-declarations` ad
 `rejected` list. The loader skips rejected signatures and warns that inference is being used instead, so a wrong gem
 signature falls back to the previous `Top`/hypothesis behavior without crashing. `--self-test` creates a deliberately
 wrong gem signature, catches it with the harness, rejects it, and confirms the second run is clean. Unsupported RBS
-constructs (overloads, blocks, intersections and procedures) stay diagnostics from the converter and are omitted rather
-than counted as errors. A missing signature is likewise not an error.
+constructs (overloads and intersections) stay diagnostics from the converter and are omitted rather than counted as
+errors. A missing signature is likewise not an error.
 
 ## Determinism
 

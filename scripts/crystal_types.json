@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "files": 48,
-  "methods": 173,
+  "methods": 177,
   "positions": 22,
-  "matches": 14,
-  "frontend_gaps": 7,
+  "matches": 15,
+  "frontend_gaps": 6,
   "compiler_surprises": 0,
   "limits": 1,
   "surprise_cases": [],
@@ -13,7 +13,7 @@
       "file": "crystal-corpus/shards-0.19.0/src/dependency.cr",
       "line": 11,
       "name": "requirement",
-      "tartan": "Nominal(Requirement)",
+      "tartan": "Union(Nominal(Any),Nominal(Ref),Nominal(Version),Nominal(VersionReq))",
       "crystal": "Nominal(Version)"
     }
   ]
