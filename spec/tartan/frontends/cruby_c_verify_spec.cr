@@ -528,6 +528,57 @@ describe Tartan::Diagnostics::CrubyVerifier do
     FileUtils.rm_rf(dir)
   end
 
+  it "keys the cache on the header identity and Ruby version" do
+    first = Tartan::Cache.obligation_key("f|additive|o|p|l|W64", ".", "/usr/bin/lake", "dirs=/a|ruby=3.3.0|headers=aaa")
+    second = Tartan::Cache.obligation_key("f|additive|o|p|l|W64", ".", "/usr/bin/lake", "dirs=/b|ruby=3.3.0|headers=bbb")
+    other_ruby = Tartan::Cache.obligation_key("f|additive|o|p|l|W64", ".", "/usr/bin/lake", "dirs=/a|ruby=3.4.0|headers=aaa")
+    first.should_not eq(second)
+    first.should_not eq(other_ruby)
+    first.should eq(Tartan::Cache.obligation_key("f|additive|o|p|l|W64", ".", "/usr/bin/lake", "dirs=/a|ruby=3.3.0|headers=aaa"))
+  end
+
+  it "pins Ruby headers with TARTAN_RUBY_HEADERS and records the identity" do
+    dir = File.join(Dir.tempdir, "tartan-headers-#{Process.pid}-#{Random.rand(1_000_000)}")
+    Dir.mkdir_p(dir)
+    File.write(File.join(dir, "ruby.h"), "#define TARTAN_TEST_HEADER 1\n")
+    original = ENV["TARTAN_RUBY_HEADERS"]?
+    ENV["TARTAN_RUBY_HEADERS"] = dir
+    path = cruby_clamp_fixture("slice_clamp.c")
+    includes = Tartan::Frontends::CrubyC::Parser.effective_includes(path, [] of String)
+    includes.first.should eq(File.expand_path(dir))
+    identity = Tartan::Frontends::CrubyC::Parser.header_identity(path, [] of String)
+    identity[:present].should be_true
+    identity[:identity].should contain("ruby=explicit")
+    identity[:identity].should contain(File.expand_path(dir))
+    File.write(File.join(dir, "ruby.h"), "#define TARTAN_TEST_HEADER 2\n")
+    changed = Tartan::Frontends::CrubyC::Parser.header_identity(path, [] of String)
+    changed[:identity].should_not eq(identity[:identity])
+  ensure
+    if original
+      ENV["TARTAN_RUBY_HEADERS"] = original
+    else
+      ENV.delete("TARTAN_RUBY_HEADERS")
+    end
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "does not cache a verdict when the pinned headers are missing" do
+    with_c_verify_cache do
+      dir = File.join(Dir.tempdir, "tartan-missing-headers-#{Process.pid}-#{Random.rand(1_000_000)}")
+      script = "#!/bin/sh\nexit 0\n"
+      with_c_verify_lake(script) do
+        if File.exists?(File.join("lean", ".lake", "build", "lib", "lean", "Tartan.olean"))
+          fixture = cruby_clamp_fixture("slice_clamp.c")
+          includes = [File.dirname(fixture)]
+          first = Tartan::Diagnostics::CrubyVerifier.check([fixture], includes, Process.find_executable("lake"), headers: [dir])
+          first.first.verdict.proven?.should be_true
+          second = Tartan::Diagnostics::CrubyVerifier.check([fixture], includes, Process.find_executable("lake"), headers: [dir])
+          second.first.cached?.should be_false
+        end
+      end
+    end
+  end
+
   it "splits a compile_commands command string honouring quoted paths" do
     dir = File.join(Dir.tempdir, "tartan-cc-#{Process.pid}-#{Random.rand(1_000_000)}")
     spaced = File.join(dir, "include dir")

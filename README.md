@@ -658,12 +658,17 @@ The current repository snapshot measured by that script is:
 | Coverage ratios (same command)                                                                               | proven 0.7222, effective 0.7222                                              |
 | Cutoffs by reason (same command)                                                                             | 1 `cutoff.missing_contract`, 2 `cutoff.unsupported_syntax`, the other four 0 |
 
-Numbers outside this repository are snapshots, not live measurements. The docscribe library numbers (76 files, 1,379
-methods, 322 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2335 without declarations; 401 proven with the
-declaration document, ratio 0.2908; recorded 2026-12-31) came from
+Numbers outside this repository are dated snapshots, not live measurements. The docscribe library numbers (76 files,
+1,379 methods, 322 proven, 10 conditional, 0 refuted, 18 assumptions, ratio 0.2335 without declarations; 401 proven
+with the declaration document, ratio 0.2908; recorded 2026-12-31) came from
 `./bin/tartan coverage /path/to/docscribe/lib --format text` and the equivalent run with `--declarations DECL3`. They
-are marked with their date and are not checked by `--check`. [STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe
-and arfi with the commands and raw counts.
+are marked with their date and are not checked by `--check`. The docscribe and arfi counts and wall-clock times in
+[STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) are the same kind of dated snapshot: CI checks that the documents still
+name the pinned commits and versions, not that the numbers still hold. `ruby scripts/check_snapshot_pins.rb --measure`
+re-runs the TARTAN coverage runs and Steep checks against the pinned local trees when they exist, compares the counts,
+ratios, cutoff breakdowns and Steep diagnostics with `scripts/snapshot_pins.json`, and prints a skip message for a tree
+that is absent. It is an optional local check, not a CI gate; wall-clock times are illustrative and are not compared.
+[STEEP.md](STEEP.md) compares Steep and TARTAN on docscribe and arfi with the commands and raw counts.
 
 ## Benchmarking the wall clock
 
@@ -1181,25 +1186,32 @@ proves a deliberately wrong gem signature is caught and rejected.
 through `tartan verify` and the real Ruby runtime. Parameters can be `Integer`, `String`, `Bool`, `Array(...)`,
 `Hash(...)`, tuples, nilables or unions; the grammar covers arithmetic, comparisons, branches, `Array`/`Hash` methods
 (`size`, `empty?`, `include?`, `key?`, `any?` with a block), `String` methods (`bytesize`, `count`, `match?`),
-`rescue` expressions and calls through a helper class with several methods, including chained calls. A program is
-`proven` or `refuted` by TARTAN and the returned classes are compared with the declaration: a proven case whose
-runtime value violates the declaration is a divergence, and is shrunk by replacing subexpressions and inputs with
-simpler ones until it stops reproducing. The minimum is written to `spec/fixtures/conformance_fuzz/` under a name
-derived from the behaviour, not from a tracker number; generated noise stays out of the tree. `cutoff`, `conditional`
-and error verdicts are counted as unsupported rather than agreement, with a breakdown by every diagnostic code the
-reports carry, and a refuted case whose runtime value still conforms is counted as an unconfirmed refutation.
-`--self-test` exercises the generator, shrinker, determinism and the unsupported/agreement split. A recorded run of
-seeds 1–5 with 50 programs each gave 227 agreements, 23 unsupported cases (22 `tartan.unsupported_subtyping` and 1
-`cutoff.missing_contract` from a call on the unreachable `nil?` arm of a non-nilable parameter), 0 unconfirmed
-refutations and 0 divergences.
+`rescue` expressions, loops and instance-variable reads and writes. Calls go through a generated helper class whose
+method count, parameter types and return types vary, including identity returns and collection or tuple returns such
+as `Array(Integer)`, `Hash(String, Integer)` and `Tuple(Integer, String)`, and calls are chained across the generated
+methods. A `nil?` test is only generated for a nilable parameter, so the emitter never sees a call in a branch that
+its declared type cannot reach. A program is `proven` or `refuted` by TARTAN and the returned classes are compared
+with the declaration: a proven case whose runtime value violates the declaration is a divergence, and is shrunk by
+replacing subexpressions and inputs with simpler ones until it stops reproducing. The minimum is written to
+`spec/fixtures/conformance_fuzz/` under a name derived from the behaviour, not from a tracker number; generated noise
+stays out of the tree. `cutoff`, `conditional` and error verdicts are counted as unsupported rather than agreement,
+with a breakdown by every diagnostic code and cutoff reason the run reports, and a refuted case whose runtime value
+still conforms is counted as an unconfirmed refutation. `--self-test` exercises the generator, generated helper
+classes, shrinker, determinism, nilable `nil?` checks and the unsupported/agreement split. A recorded run of seeds
+1–5 with 50 programs each gave 230 agreements, 20 unsupported cases (all `tartan.unsupported_subtyping` on
+mixed-type branches), 0 unconfirmed refutations and 0 divergences.
 
 `ruby scripts/check_runtime_sweep.rb --check` reruns the 16-gem runtime observation sweep from
 [RUNTIME-SWEEP.md](RUNTIME-SWEEP.md) against pinned gem versions and pinned `gem_rbs_collection` signatures, and fails
-when the observed, violated, matched or unobserved counts or the violation set drift from `scripts/runtime_sweep.json`;
+when the observed, violated, matched or unobserved counts, the violation rows (kind, symbol, parameter, expected type,
+observed class and reason), the violation kind counts, or the matched symbols drift from `scripts/runtime_sweep.json`;
 `--fetch` downloads missing pinned inputs, `--write-baseline` refreshes the baseline, and `--self-test` exercises the
 comparison and parser. `ruby scripts/check_snapshot_pins.rb --check` checks that the external project snapshots quoted
 in [STEEP.md](STEEP.md) and [TRUST.md](TRUST.md) still name their pinned commits and versions in
 `scripts/snapshot_pins.json`, and that local checkouts of those projects have not moved past the pins.
+`ruby scripts/check_snapshot_pins.rb --measure` re-measures the dated TARTAN coverage and Steep counts for docscribe
+and arfi when the pinned local trees are present, compares them with the pinned summaries in `scripts/snapshot_pins.json`,
+and prints a skip message for any tree that is absent; it is not a CI gate.
 `ruby scripts/check_c_sanitizers.rb --check` builds the json, msgpack, oj and zlib extensions from the pinned gem
 archives with AddressSanitizer and UndefinedBehaviorSanitizer, runs the committed drivers under
 `spec/fixtures/cruby_c/sanitizer_extensions/` and compares the results with `scripts/c_sanitizers.json`. The build
@@ -1454,11 +1466,15 @@ while a condition naming none of them (such as `if (last)`) stays silent.
 `index = 0, len = 0`. The guarded fixtures are `spec/fixtures/cruby_c/bounds_guarded.c` and `bounds_ptr_guarded.c`, and the
 unguarded ones are `bounds_unguarded.c` and `bounds_ptr_unguarded.c`. `spec/fixtures/cruby_c/slice_clamp.c` is the fixed form from `array.c` v4.1.0 and
 `slice_clamp_legacy.c` is the pre-fix form from v4.0.10 (`004a86462b`).
-Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest and
-emitter digest; a cached run prints `(cached)` in text output and `"cached": true` in JSON without starting Lean. For
-C sources, `--include` is optional: a `compile_commands.json` in the file's directory (or a parent) supplies `-I` flags
-(also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify` ask the Ruby on `PATH` for
-`rubyhdrdir` and `rubyarchhdrdir`.
+Proven and refuted verdicts are cached in the proof cache keyed by the obligation text, Lean toolchain, core digest,
+emitter digest and the identity of the headers Clang read (directories, Ruby version when they come from the Ruby on
+`PATH`, and a digest of the header contents); a cached run prints `(cached)` in text output and `"cached": true` in
+JSON without starting Lean. For C sources, `--include` is optional: a `compile_commands.json` in the file's directory
+(or a parent) supplies `-I` flags (also accepted through `--compile-commands PATH`), and otherwise `c-audit`/`c-verify`
+ask the Ruby on `PATH` for `rubyhdrdir` and `rubyarchhdrdir`. `c-verify --include-dir DIR` (repeatable) or
+`TARTAN_RUBY_HEADERS` pins the Ruby header directories explicitly instead of querying `ruby` on `PATH`; results are not
+cached when the headers or the toolchain are missing. The JSON output records the header identity in each result's
+`headers` field.
 `./scripts/c_tooling.sh` runs the wider C tool set over the same fixtures: `clang-format` in check mode against
 the checked-in `.clang-format`, `clang-tidy` with the `bugprone-*` and `performance-*` checks, `cppcheck` with
 warnings, style and performance enabled, and the Clang static analyzer. `performance-no-int-to-ptr` is off

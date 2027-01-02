@@ -1,3 +1,4 @@
+require "digest/sha256"
 require "json"
 require "process"
 
@@ -87,8 +88,9 @@ module Tartan
           end
         end
 
-        CLANG_ENV = "TARTAN_CLANG"
-        CLANG     = "clang"
+        CLANG_ENV   = "TARTAN_CLANG"
+        CLANG       = "clang"
+        HEADERS_ENV = "TARTAN_RUBY_HEADERS"
 
         # Pointer width reported by the selected Clang target, in bits.
         def pointer_bits : Int32?
@@ -106,12 +108,12 @@ module Tartan
           nil
         end
 
-        def parse(path : String, includes : Array(String) = [] of String) : LowFile
+        def parse(path : String, includes : Array(String) = [] of String, headers : Array(String) = [] of String) : LowFile
           clang = ENV[CLANG_ENV]? || Process.find_executable(CLANG)
           raise ParseError.new("clang not found on PATH (set #{CLANG_ENV})") unless clang
           output = IO::Memory.new
           error = IO::Memory.new
-          status = Process.run(clang, arguments(path, includes), output: output, error: error)
+          status = Process.run(clang, arguments(path, includes, headers), output: output, error: error)
           ast = parse_json(output.to_s, path)
           file = builder(path, ast)
           if !status.success? && file.functions.empty?
@@ -122,23 +124,88 @@ module Tartan
           raise ParseError.new("clang produced invalid AST JSON for #{path}: #{ex.message}")
         end
 
-        private def arguments(path : String, includes : Array(String)) : Array(String)
+        private def arguments(path : String, includes : Array(String), headers : Array(String) = [] of String) : Array(String)
           args = ["-Xclang", "-ast-dump=json", "-fsyntax-only"]
-          effective_includes(path, includes).each { |dir| args << "-I#{dir}" }
+          effective_includes(path, includes, headers).each { |dir| args << "-I#{dir}" }
           args << path
           args
         end
 
         # Include directories for a translation unit: the explicit ones win,
         # then any entry for this file in a compile_commands.json beside it or
-        # above it, then the Ruby headers of the Ruby running the tool.
-        def effective_includes(path : String, includes : Array(String)) : Array(String)
+        # above it, then pinned Ruby headers (--include-dir or
+        # TARTAN_RUBY_HEADERS) or otherwise the Ruby headers of the Ruby
+        # running the tool.
+        def effective_includes(path : String, includes : Array(String), headers : Array(String) = [] of String) : Array(String)
           dirs = includes.dup
           compile_database_includes(path).each { |dir| dirs << dir unless dirs.includes?(dir) }
-          if dirs.empty?
-            ruby_header_includes.each { |dir| dirs << dir unless dirs.includes?(dir) }
+          if explicit = explicit_headers(headers)
+            explicit.each { |dir| dirs << dir unless dirs.includes?(dir) }
+          elsif dirs.empty?
+            ruby_header_info(headers)[:dirs].each { |dir| dirs << dir unless dirs.includes?(dir) }
           end
           dirs
+        end
+
+        # A pinned set of Ruby header directories: --include-dir values, or
+        # TARTAN_RUBY_HEADERS split by the platform path separator.  nil means
+        # "ask the Ruby on PATH".
+        def explicit_headers(headers : Array(String) = [] of String) : Array(String)?
+          list = headers.dup
+          if list.empty?
+            value = ENV[HEADERS_ENV]?
+            return if value.nil? || value.empty?
+            list = value.split(':')
+          end
+          list.map(&.strip).reject(&.empty?).map { |dir| File.expand_path(dir) }
+        end
+
+        # The Ruby headers of the Ruby on PATH, with its version so the cache
+        # key changes with the Ruby whose headers were read.
+        def ruby_header_info(headers : Array(String) = [] of String) : NamedTuple(dirs: Array(String), version: String?)
+          if explicit = explicit_headers(headers)
+            return {dirs: explicit.select { |dir| Dir.exists?(dir) }, version: nil}
+          end
+          ruby = Process.find_executable("ruby")
+          return {dirs: [] of String, version: nil} unless ruby
+          output = IO::Memory.new
+          status = Process.run(ruby, ["-rrbconfig", "-e", %q(print RUBY_VERSION, "\n", RbConfig::CONFIG["rubyhdrdir"], "\n", RbConfig::CONFIG["rubyarchhdrdir"])], output: output, error: Process::Redirect::Close)
+          lines = output.to_s.lines.map(&.strip)
+          return {dirs: [] of String, version: nil} unless status.success?
+          return {dirs: [] of String, version: nil} if lines.empty?
+          dirs = lines[1..].reject(&.empty?).select { |dir| Dir.exists?(dir) }
+          {dirs: dirs, version: lines.first}
+        rescue File::Error
+          {dirs: [] of String, version: nil}
+        end
+
+        # Identity of the headers Clang uses for this file: the directories, the
+        # PATH Ruby version when they come from Ruby, and a digest of the header
+        # contents.  A changed header set or Ruby version changes the cache key.
+        def header_identity(path : String, includes : Array(String), headers : Array(String) = [] of String) : NamedTuple(identity: String, present: Bool)
+          explicit = explicit_headers(headers)
+          dirs = effective_includes(path, includes, headers).map { |dir| File.expand_path(dir) }
+          dirs.uniq!
+          info = explicit.nil? && includes.empty? && compile_database_includes(path).empty? ? ruby_header_info(headers) : {dirs: [] of String, version: nil}
+          version = info[:version]
+          present = !dirs.empty? && dirs.all? { |dir| Dir.exists?(dir) }
+          identity = "dirs=#{dirs.join(':')}|ruby=#{version || "explicit"}|headers=#{header_digest(dirs, version)}"
+          {identity: identity, present: present}
+        end
+
+        def header_digest(dirs : Array(String), version : String? = nil) : String
+          digest = Digest::SHA256.new
+          digest.update(version.to_s)
+          dirs.sort.each do |dir|
+            digest.update("dir:#{dir}\0")
+            next unless Dir.exists?(dir)
+            Dir.glob(File.join(dir, "**", "*")).sort.each do |file|
+              next unless File.file?(file)
+              digest.update("file:#{file.sub(dir, "")}\0")
+              digest.update(File.read(file))
+            end
+          end
+          digest.final.hexstring
         end
 
         # Reads -I paths for `path` from a compile_commands.json in its
@@ -202,15 +269,8 @@ module Tartan
         # The installed Ruby's header directories, asked of the Ruby on PATH.
         # A missing Ruby or an unusual installation simply yields no extra
         # include path.
-        def ruby_header_includes : Array(String)
-          ruby = Process.find_executable("ruby")
-          return [] of String unless ruby
-          output = IO::Memory.new
-          status = Process.run(ruby, ["-rrbconfig", "-e", %q(print RbConfig::CONFIG["rubyhdrdir"], "\n", RbConfig::CONFIG["rubyarchhdrdir"])], output: output, error: Process::Redirect::Close)
-          return [] of String unless status.success?
-          output.to_s.lines.map(&.strip).reject(&.empty?).select { |dir| Dir.exists?(dir) }
-        rescue File::Error
-          [] of String
+        def ruby_header_includes(headers : Array(String) = [] of String) : Array(String)
+          ruby_header_info(headers)[:dirs]
         end
 
         private def parse_json(source : String, path : String) : JSON::Any

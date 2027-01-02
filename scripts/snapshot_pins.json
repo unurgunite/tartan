@@ -8,14 +8,142 @@
       "version": "1.7.1",
       "ruby": "3.4.5",
       "steep": "2.0.0",
-      "docs": ["STEEP.md", "TRUST.md"]
+      "docs": ["STEEP.md", "TRUST.md"],
+      "measure": {
+        "tartan": [
+          {
+            "name": "with_declarations",
+            "lib": "lib",
+            "declarations": "sig",
+            "summary": {
+              "total_methods": 1379,
+              "proven": 401,
+              "conditional": 11,
+              "refuted": 1,
+              "cutoff": 966,
+              "unproven_hypotheses_total": 68,
+              "proven_ratio": 0.2908,
+              "effective_proven_ratio": 0.2988,
+              "cutoffs_by_reason": {
+                "cutoff.declared_shape": 8,
+                "cutoff.dynamic_dispatch": 252,
+                "cutoff.external_dependency": 0,
+                "cutoff.metaprogramming": 0,
+                "cutoff.missing_contract": 468,
+                "cutoff.search_limit_exceeded": 41,
+                "cutoff.unsupported_syntax": 197
+              }
+            }
+          },
+          {
+            "name": "without_declarations",
+            "lib": "lib",
+            "summary": {
+              "total_methods": 1379,
+              "proven": 322,
+              "conditional": 10,
+              "refuted": 0,
+              "cutoff": 1047,
+              "unproven_hypotheses_total": 18,
+              "proven_ratio": 0.2335,
+              "effective_proven_ratio": 0.2408,
+              "cutoffs_by_reason": {
+                "cutoff.declared_shape": 0,
+                "cutoff.dynamic_dispatch": 577,
+                "cutoff.external_dependency": 0,
+                "cutoff.metaprogramming": 0,
+                "cutoff.missing_contract": 369,
+                "cutoff.search_limit_exceeded": 1,
+                "cutoff.unsupported_syntax": 100
+              }
+            }
+          }
+        ],
+        "steep": [
+          {
+            "name": "configured",
+            "problems": 0,
+            "files": 0,
+            "diagnostics": {}
+          },
+          {
+            "name": "strict",
+            "raise": ["ArgumentTypeMismatch", "MethodBodyTypeMismatch"],
+            "problems": 373,
+            "files": 10,
+            "diagnostics": {
+              "ArgumentTypeMismatch": 342,
+              "MethodBodyTypeMismatch": 31
+            }
+          }
+        ]
+      }
     },
     {
       "name": "arfi",
       "path": "~/projects/arfi",
       "commit": "bbac173",
       "version": "1.1.0",
-      "docs": ["STEEP.md"]
+      "docs": ["STEEP.md"],
+      "measure": {
+        "tartan": [
+          {
+            "name": "with_declarations",
+            "lib": "lib",
+            "declarations": "sig",
+            "summary": {
+              "total_methods": 217,
+              "proven": 49,
+              "conditional": 0,
+              "refuted": 0,
+              "cutoff": 168,
+              "unproven_hypotheses_total": 5,
+              "proven_ratio": 0.2258,
+              "effective_proven_ratio": 0.2258,
+              "cutoffs_by_reason": {
+                "cutoff.declared_shape": 0,
+                "cutoff.dynamic_dispatch": 63,
+                "cutoff.external_dependency": 0,
+                "cutoff.metaprogramming": 0,
+                "cutoff.missing_contract": 78,
+                "cutoff.search_limit_exceeded": 6,
+                "cutoff.unsupported_syntax": 21
+              }
+            }
+          },
+          {
+            "name": "without_declarations",
+            "lib": "lib",
+            "summary": {
+              "total_methods": 217,
+              "proven": 59,
+              "conditional": 1,
+              "refuted": 0,
+              "cutoff": 157,
+              "unproven_hypotheses_total": 5,
+              "proven_ratio": 0.2719,
+              "effective_proven_ratio": 0.2765,
+              "cutoffs_by_reason": {
+                "cutoff.declared_shape": 0,
+                "cutoff.dynamic_dispatch": 53,
+                "cutoff.external_dependency": 0,
+                "cutoff.metaprogramming": 0,
+                "cutoff.missing_contract": 83,
+                "cutoff.search_limit_exceeded": 0,
+                "cutoff.unsupported_syntax": 21
+              }
+            }
+          }
+        ],
+        "steep": [
+          {
+            "name": "configured",
+            "problems": 0,
+            "files": 0,
+            "diagnostics": {}
+          }
+        ]
+      }
     }
   ]
 }

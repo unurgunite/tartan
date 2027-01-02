@@ -75,11 +75,12 @@ module Tartan
     # length variables), the toolchain, the core and the emitter, for the same
     # reason `key` includes them: a model or toolchain change cannot reuse an
     # old answer.
-    def obligation_key(obligation : String, project_dir : String, lake : String) : String
+    def obligation_key(obligation : String, project_dir : String, lake : String, headers : String = "") : String
       parts = [
         SCHEMA.to_s,
         "c-obligation",
         obligation,
+        headers,
         toolchain(project_dir, lake),
         core_digest(project_dir),
         emitter_digest,

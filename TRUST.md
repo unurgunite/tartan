@@ -75,10 +75,12 @@ agreement with it is tested by examples rather than proved.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
 - `tartan c-verify` and `tartan c-audit` find Ruby headers on their own only by asking the `ruby` on `PATH` for its
-  header directories (or from a `compile_commands.json`); a different Ruby's headers need `--include`, and the headers
-  used are the ones installed on the machine, not a pinned copy.
-- A cached `c-verify` verdict is reused while the obligation text, Lean toolchain, core digest and emitter digest are
-  unchanged; the cache is keyed on the model inputs, not on the file path or line number.
+  header directories (or from a `compile_commands.json`); `c-verify --include-dir DIR` or `TARTAN_RUBY_HEADERS` pins
+  the header directories explicitly, and the headers used are the ones installed on the machine, not a bundled copy.
+  Verification results are not cached when the headers or the Lean toolchain are missing.
+- A cached `c-verify` verdict is reused while the obligation text, Lean toolchain, core digest, emitter digest and
+  header identity (directories, Ruby version, header content digest) are unchanged; the cache is keyed on the model
+  inputs, not on the file path or line number.
 - `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
   covers tags, lengths, length clamps and `Buffer` bounds for `RARRAY_AREF`, `RARRAY_PTR` and `RSTRING_PTR` index
   checks; the emitted statement is only as faithful as the Clang JSON AST walk, the clamp and bounds recognisers and the
@@ -121,7 +123,11 @@ refutation is not absence of bugs: a cutoff carries no information about the cod
 method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
 
 **One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-31; the
-pin is recorded in `scripts/snapshot_pins.json` and checked by `ruby scripts/check_snapshot_pins.rb --check`:
+pin is recorded in `scripts/snapshot_pins.json`. `ruby scripts/check_snapshot_pins.rb --check` checks that this document
+still names the pinned commit and version and that a local checkout has not moved; the counts and cutoffs below are
+dated snapshots and are not re-measured in CI. `ruby scripts/check_snapshot_pins.rb --measure` re-runs the coverage
+commands against the pinned local tree when it is present, compares the counts, ratios and cutoff breakdown with the
+pinned summary, and skips with a message when the tree is absent:
 
 ```shell
 ./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig
