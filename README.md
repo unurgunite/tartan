@@ -456,9 +456,10 @@ tartan coverage source.cr --format sarif
 ```
 
 Translates and proves every method under the given files or directories, and reports how they split between proven,
-conditional, refuted and cut off. A file is proved with one Lean run, every method in its own namespace; if that run
-fails, the file is re-proved method by method so a single broken method cannot hide its neighbours' diagnostics. Every
-method is counted once, so the report diffs cleanly between runs.
+conditional, refuted and cut off. A file is proved with batched Lean runs, every method in its own namespace; a batch
+stays under a 16 MiB byte budget (`TARTAN_MAX_BATCH_BYTES`). If a run fails, the batch is split in half until each part
+passes or holds a single method, so a single broken method cannot hide its neighbours' diagnostics. Every method is
+counted once, so the report diffs cleanly between runs.
 
 `--baseline .tartan/coverage-baseline.json` compares the run with the checked-in baseline and exits `4` on a
 regression; `--write-baseline` refreshes it. The report and the baseline are the same document. The schema lives in
@@ -475,12 +476,14 @@ tartan report lib --declarations declarations.json --runtime runtime-report.json
 Verifies every method under the given files or directories and writes one audit document instead of one output stream
 per command: the summary counts, proven obligations, refuted obligations with their witness, cutoffs with a reason and
 span, and, with `--runtime`, the methods a `tartan runtime --format json` report observed. Eligible methods of a file
-are checked in one batched `lake env lean` run before the per-method path is used, and the reports keep the same
-verdicts, witnesses and spans. Paths are written relative to the working directory and the document carries no
-timestamp, so two runs over one tree are byte identical; `ruby scripts/check_sarif.rb --report <path>` validates the
-SARIF 2.1.0 form in CI without uploading anything. A file the frontend cannot read becomes one file-level cutoff rather
-than stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an
-execution error or a cutoff.
+are checked in batched `lake env lean` runs under a 16 MiB byte budget, and a rejected batch is split in half instead of
+re-running every method; methods whose premises restate their goal join the batch and still report their cutoff. The
+reports keep the same verdicts, witnesses and spans. Paths are written relative to the working directory and the
+document carries no timestamp, so two runs over one tree are byte identical; `ruby scripts/check_sarif.rb --report
+<path>` validates the SARIF 2.1.0 form and checks rule ids, levels, locations and properties against the JSON audit
+report in CI without uploading anything. A file the frontend cannot read becomes one file-level cutoff rather than
+stopping the run. Exit `0` means every method was proven or conditional, `1` a method was refuted, and `2` an execution
+error or a cutoff.
 
 ### signature-audit
 

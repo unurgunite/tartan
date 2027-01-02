@@ -11,11 +11,13 @@ SARIF results for refuted and cutoff methods.
 ## How a file is proved
 
 A file is emitted as one Lean module with each method in its own namespace, and one `lake env lean` run checks all of
-them. That is where the speed comes from: the cost is the Lean startup, not the number of methods.
+them, up to a 16 MiB byte budget (`TARTAN_MAX_BATCH_BYTES`). That is where the speed comes from: the cost is the Lean
+startup, not the number of methods.
 
-If that run fails for any reason, the file is re-run one method at a time. The verdicts are identical either way; the
-fallback exists so a single broken method cannot take the diagnostics of its neighbours with it. A hung run is killed
-after 120 seconds for a file and 60 seconds for a single method; `--timeout SECONDS` sets both caps for one run.
+If that run fails for any reason, the batch is split in half recursively until each part passes or holds a single
+method, which is verified on its own. The verdicts are identical either way; the split exists so a single broken method
+cannot take the diagnostics of its neighbours with it. A hung run is killed after 120 seconds for a file and 60 seconds
+for a single method; `--timeout SECONDS` sets both caps for one run.
 
 ## The proof cache
 

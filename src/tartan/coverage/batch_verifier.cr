@@ -1,5 +1,5 @@
 require "../coverage"
-require "../backends/lean4/batch_emitter"
+require "../diagnostics/batch_runner"
 require "../diagnostics/verifier"
 require "../diagnostics/lean_runner"
 require "../certificate"
@@ -24,13 +24,13 @@ module Tartan
       end
     end
 
-    # Proves every method of one file with one Lean run.
+    # Proves every method of one file with batched Lean runs.
     #
     # The batch module is optimistic: all methods in one namespace each, one
-    # `lake env lean` invocation.  If anything at all fails, the file is re-run
-    # method by method, which is slower but attributes every diagnostic to the
-    # method it belongs to.  The verdicts are the same either way, which is what
-    # lets the fast path be optional.
+    # `lake env lean` invocation.  If anything at all fails, the batch is split
+    # in half until each part passes or holds a single method, so a broken
+    # method cannot take its neighbours' verdicts with it.  The verdicts are the
+    # same either way, which is what lets the fast path be optional.
     class BatchVerifier
       CUTOFF_REASON = IR::CutoffReason::SearchLimitExceeded.to_token
       # A method with no goal at all, or one whose premises only restate its goal,
@@ -52,8 +52,10 @@ module Tartan
           Entry.new(file, cutoff.symbol, "cutoff", 0, cutoff.reason.to_token)
         end
         # A method that says nothing never joins the batch: Lean would accept the
-        # module and the report would count it as proven.
-        methods = without_hollow(file, methods, entries)
+        # module and the report would count it as proven.  A method whose
+        # premises restate its goal joins the batch and still settles as a
+        # cutoff after Lean accepts it.
+        methods = without_vacuous(file, methods, entries)
         methods = without_oversized(file, methods, entries)
         methods = with_cache(file, methods, entries)
         return entries if methods.empty?
@@ -67,15 +69,17 @@ module Tartan
         entries : Array(Entry),
         timeouts : Timeouts,
       ) : Nil
-        if run_batch(methods, timeouts)
-          methods.each do |method|
+        accepted = Diagnostics::BatchRunner.accepted(methods, @lake, @workspace, timeouts.batch)
+        methods.each_with_index do |method, index|
+          if Diagnostics::Verifier.tautological?(method)
+            entries << Entry.new(file, method.symbol, "cutoff", method.hypotheses.size, HOLLOW_REASON)
+          elsif !accepted[index]
+            entries << verify_single(file, method, timeouts)
+          else
             entries << Entry.new(file, method.symbol, verdict_for(method), method.hypotheses.size)
             remember(method)
           end
-          return
         end
-
-        methods.each { |method| entries << verify_single(file, method, timeouts) }
       end
 
       # Reads the answers that exist and returns the methods still to prove.
@@ -113,37 +117,13 @@ module Tartan
         allowed
       end
 
-      # Drops the methods with nothing to prove, recording each as a cutoff.
-      private def without_hollow(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
-        proven, hollow = methods.partition { |method| !hollow?(method) }
-        hollow.each do |method|
+      # Drops the methods with no goal, recording each as a cutoff.
+      private def without_vacuous(file : String, methods : Array(IR::Method), entries : Array(Entry)) : Array(IR::Method)
+        proven, vacuous = methods.partition { |method| !Diagnostics::Verifier.vacuous?(method) }
+        vacuous.each do |method|
           entries << Entry.new(file, method.symbol, "cutoff", method.hypotheses.size, HOLLOW_REASON)
         end
         proven
-      end
-
-      # A goal of `Top` is met by everything, and premises that restate the goal
-      # assume what they prove.  Neither can become a verdict.
-      private def hollow?(method : IR::Method) : Bool
-        Diagnostics::Verifier.vacuous?(method) || Diagnostics::Verifier.tautological?(method)
-      end
-
-      # The batch succeeded only when Lean accepted the whole module.
-      private def run_batch(methods : Array(IR::Method), timeouts : Timeouts) : Bool
-        batch = Backends::Lean4::BatchEmitter.new(methods)
-        if limit = Limits.max_proof_bytes
-          return false if batch.source.bytesize.to_i64 > limit
-        end
-        File.tempfile("tartan-batch", ".lean") do |file|
-          file.print batch.source
-          file.flush
-          result = Diagnostics::LeanRunner.run(@lake, file.path, @workspace, timeouts.batch)
-          return result.success?
-        end
-        false
-      rescue Backends::Lean4::Emitter::UnsupportedSubtyping
-        # A pair the emitter cannot prove fails the whole batch; isolate it.
-        false
       end
 
       private def verify_single(file : String, method : IR::Method, timeouts : Timeouts) : Entry

@@ -88,8 +88,14 @@ module Tartan
       lake : String?,
       workspace : String = Diagnostics::Verifier.project_dir,
     ) : Diagnostics::Report
+      # A goal of Top or premises that restate the goal settle without the
+      # emitter, so an unexpressible pair does not hide the cutoff reason.
+      if lake && (Diagnostics::Verifier.vacuous?(method) || Diagnostics::Verifier.tautological?(method))
+        return Diagnostics::Verifier.verify(method, lake, workspace)
+      end
       lean = Backends::Lean4::Emitter.new.emit(method)
       return Diagnostics::Verifier.verify(method, lake, workspace, lean) if lake
+
       Diagnostics::Report.new(
         [Diagnostics::Diagnostic.new("tartan.toolchain_error", "error", "lake not found on PATH")],
       )
@@ -175,11 +181,13 @@ module Tartan
       )
     end
 
-    # Proves every eligible method of a file in one `lake env lean` run.  The
-    # per-method reports this returns are the same proven/conditional reports
-    # the single-method path produces; any method that is hollow, oversized,
-    # not expressible by the emitter, uncached or rejected by the batch stays
-    # out and is verified one by one.
+    # Proves every eligible method of a file in batched `lake env lean` runs.
+    # The per-method reports this returns are the same proven/conditional
+    # reports the single-method path produces.  A method whose goal is Top is
+    # settled as a cutoff; a method whose premises restate its goal joins the
+    # batch when the emitter can express it and still settles as a cutoff.
+    # Oversized methods, ones the emitter cannot express and methods whose
+    # batch Lean rejects stay out and are verified one by one.
     private def batch_reports(
       methods : Array(IR::Method),
       lake : String?,
@@ -188,13 +196,34 @@ module Tartan
       reports = {} of String => Diagnostics::Report
       return reports unless lake && Diagnostics::Verifier.project?(workspace)
 
+      settle_vacuous(methods, lake, workspace, reports)
       candidates = methods.reject { |method| batch_skipped?(method) }
       remaining = [] of IR::Method
       cached_reports(candidates, lake, workspace, reports, remaining)
       emittable = remaining.select { |method| emittable?(method) }
-      return reports unless run_batch_module(lake, workspace, emittable)
-      emittable.each { |method| reports[method.symbol] = store_batch_report(method, lake, workspace) }
+      accepted = Diagnostics::BatchRunner.accepted(emittable, lake, workspace)
+      emittable.each_with_index do |method, index|
+        reports[method.symbol] = batch_report(method, accepted[index], lake, workspace)
+      end
       reports
+    end
+
+    private def settle_vacuous(
+      methods : Array(IR::Method),
+      lake : String,
+      workspace : String,
+      reports : Hash(String, Diagnostics::Report),
+    ) : Nil
+      methods.each do |method|
+        reports[method.symbol] = Diagnostics::Verifier.verify(method, lake, workspace) if Diagnostics::Verifier.vacuous?(method)
+      end
+    end
+
+    private def batch_report(method : IR::Method, accepted : Bool, lake : String, workspace : String) : Diagnostics::Report
+      return method_report(method, lake, workspace) unless accepted
+      return Diagnostics::Verifier.verify(method, lake, workspace) if Diagnostics::Verifier.tautological?(method)
+
+      store_batch_report(method, lake, workspace)
     end
 
     private def cached_reports(
@@ -221,21 +250,7 @@ module Tartan
     end
 
     private def batch_skipped?(method : IR::Method) : Bool
-      Diagnostics::Verifier.vacuous?(method) ||
-        Diagnostics::Verifier.tautological?(method) ||
-        oversized?(method)
-    end
-
-    private def run_batch_module(lake : String, workspace : String, methods : Array(IR::Method)) : Bool
-      return false if methods.empty?
-
-      batch = Backends::Lean4::BatchEmitter.new(methods)
-      if limit = Limits.max_proof_bytes
-        return false if batch.source.bytesize.to_i64 > limit
-      end
-      run_batch(lake, workspace, batch.source)
-    rescue Backends::Lean4::Emitter::UnsupportedSubtyping
-      false
+      Diagnostics::Verifier.vacuous?(method) || oversized?(method)
     end
 
     private def cache_hit(method : IR::Method, lake : String, workspace : String) : Diagnostics::Report?
@@ -252,18 +267,6 @@ module Tartan
       Backends::Lean4::Emitter.new.emit(method)
       true
     rescue Backends::Lean4::Emitter::UnsupportedSubtyping
-      false
-    end
-
-    private def run_batch(lake : String, workspace : String, source : String) : Bool
-      ok = false
-      File.tempfile("tartan-report-batch", ".lean") do |file|
-        file.print source
-        file.flush
-        ok = Diagnostics::LeanRunner.run(lake, file.path, workspace).success?
-      end
-      ok
-    rescue IO::Error
       false
     end
 

@@ -123,7 +123,9 @@ context: `file`, `exit_code` and `verdict` for verify, `file` for ir and premise
 coverage.
 The diagnostic codes are the same as in `--format json`; SARIF changes only how they are presented. A log with no
 results
-is still a valid SARIF document with an empty `rules` and `results` array.
+is still a valid SARIF document with an empty `rules` and `results` array. `ruby scripts/check_sarif.rb --report PATH`
+also compares the log with `tartan report --format json`: rule ids, levels, locations, messages, properties and run
+counters must match the report entries.
 
 ## Cutoff reasons and hints
 

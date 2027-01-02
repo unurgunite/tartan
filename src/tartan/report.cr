@@ -132,7 +132,7 @@ module Tartan
       def to_sarif : String
         results = [] of SARIF::Result
         @entries.each do |entry|
-          results << sarif_result(entry) unless entry.verdict == "proven"
+          results << sarif_result(entry) if entry.verdict == "refuted" || entry.verdict == "cutoff"
           entry.hypotheses.each do |hypothesis|
             results << SARIF::Result.new(
               "tartan.open_premise",

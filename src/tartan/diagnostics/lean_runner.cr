@@ -42,11 +42,18 @@ module Tartan
         value > 0 ? value : DEFAULT_MEMORY_MB
       end
 
-      def run(lake : String, path : String, chdir : String, timeout : Time::Span? = nil) : LeanResult
-        if limit = Limits.max_proof_bytes
+      def run(
+        lake : String,
+        path : String,
+        chdir : String,
+        timeout : Time::Span? = nil,
+        limit : Int64? = Limits.max_proof_bytes,
+        limit_env : String = Limits::MAX_PROOF_BYTES_ENV,
+      ) : LeanResult
+        if limit
           if size = file_size(path)
             if size > limit
-              message = "Lean module #{path} is #{size} bytes, limit is #{limit} (#{Limits::MAX_PROOF_BYTES_ENV})"
+              message = "Lean module #{path} is #{size} bytes, limit is #{limit} (#{limit_env})"
               return LeanResult.new("", message, false, 2)
             end
           end
