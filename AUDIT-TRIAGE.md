@@ -138,12 +138,13 @@ and a `case` body that accesses the wrong payload still produces a finding (`RST
 string, not array`). `SwitchStmt` and `GotoStmt` are no longer unsupported-syntax cutoffs; `IndirectGotoStmt`
 still is, because a computed label cannot be ordered statically.
 
-A `goto` label is a join: the control flow graph resolves each `goto` to its label, so facts that hold on every
-path reaching the label survive, while a label reached with different facts from different paths records a
-`cutoff.unsupported_syntax` cutoff naming the dropped facts. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a
-guard (`after_goto` is still reported), a forward jump out of a guarded block (`guarded_forward_goto` is accepted
-with the guard, and the label join records a cutoff because the other path carries the opposite fact) and a backward
-jump (`backward_goto` is reported, since the loop can reach the access before any guard).
+A `goto` label is a join: the control flow graph resolves each `goto` to its label, and the join intersects the facts
+that hold on every incoming path, so a fact survives only when every path carries it and conflicting facts drop
+without a cutoff. `spec/fixtures/cruby_c/goto_guard.c` pins a jump over a guard (`after_goto` is still reported), a
+forward jump out of a guarded block (`guarded_forward_goto` keeps its guard before the label) and a backward jump
+(`backward_goto` is reported, since the loop can reach the access before any guard).
+`spec/fixtures/cruby_c/goto_joins.c` pins a forward join that keeps a fact common to both paths and a conflicting
+join that drops it and reports the access.
 `spec/fixtures/cruby_c/branch_guard.c` pins the label join with facts in force, and
 `spec/fixtures/cruby_c/cfg_joins.c` pins the dataflow cases: a guard on both arms surviving a join, a guard on one arm
 being dropped, a loop keeping a guard it does not write, a loop write dropping it, and a label reached only by a
@@ -153,11 +154,18 @@ guarded jump.
 array element (`values[0] = 0`), a struct field (`payload->other = 0`) or a call taking an address or pointer
 argument drops the guarded facts so the following access is reported, while a guard on one struct field does not
 stand in for another field and a call whose arguments are values or literals keeps the guard.
+`spec/fixtures/cruby_c/dynamic_indices.c` pins array elements keyed by a constant or known local index: the element
+path stays distinct from the base variable and from another index, assigning the index invalidates the element fact,
+a helper guard applies to the element argument, and a complex index falls back to the base variable with a
+`cutoff.unsupported_syntax` cutoff naming the reason.
 `spec/fixtures/cruby_c/multi_facts.c` pins coexisting facts for one variable (`not array` together with `string`), a
 join that keeps the negative fact while dropping the positive one, and the false edge of a conjunction not proving
 the negated guard. `spec/fixtures/cruby_c/helper_guards.c` pins a local statement helper that leaves its parameter
 guarded, a local predicate helper used as a condition, and `cutoff.unsupported_syntax` cutoffs for a helper that
 guards on one path only and for a guard inside an unmodelled `||` condition.
+`spec/fixtures/cruby_c/helper_guards_multi.c` pins helpers whose guarded parameter follows a flag, a helper that
+guards both parameters, argument matching that leaves a mismatched argument unguarded, and a one-path helper that
+still records a cutoff.
 
 `spec/fixtures/cruby_c/switch_guards.c` covers the dispatch, the reversed label, `default`, the guard not
 leaking after the switch, fallthrough between labels, and a `break` that ends an arm: a statement after `break` /
@@ -174,8 +182,8 @@ wrapper's result in a local gets no type for it, and an inline factory expressio
 `RSTRING_LEN(rb_str_new_cstr("abc"))` or `RSTRING_LEN(rb_sym2str(value))` still produces a finding because
 the guard is attached to a variable, not an expression. `spec/fixtures/cruby_c/wrapper_returns.c` pins the
 three shapes: the wrapper itself has no findings, the caller of the wrapper is reported, and inline factory
-calls are reported. A helper that guards its parameter is modelled (`helper_guards.c`); only the helper's first
-parameter is summarised, and returning a guarded or newly constructed value still is not propagated to callers.
+calls are reported. A helper that guards its parameters is modelled (`helper_guards.c`, `helper_guards_multi.c`) for every guarded
+parameter position, and returning a guarded or newly constructed value still is not propagated to callers.
 
 Re-measured on the cached gem sources (`json-2.19.9`, `msgpack-1.8.2`, `oj-3.17.3`, Ruby 4.0.10 headers,
 Apple clang 21.0.0) with the same include directories as the pilot above:
@@ -359,7 +367,7 @@ nothing about code paths the driver did not exercise.
 
 ## Documented limits
 
-- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards, `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels and `goto` labels inside one function, string factory results assigned to a local by Ruby C API family prefix, and simple same-translation-unit helper calls whose first parameter is left guarded on every return or whose return expression is a guard. Struct field paths (`s->field`) and constant array subscripts (`a[0]`) keep their path in the variable key; writes through pointers, array elements, struct fields and pointer/address call arguments drop tracked facts conservatively. It does not infer types from helper return values (including StringValue wrappers), class-equality checks, caller dispatch, or inline factory expressions, and a guard it cannot model (a helper guarding only some paths, a guard inside an unmodelled `||` condition) is reported as a `cutoff.unsupported_syntax` cutoff instead of being trusted. Real code still produces both false negatives and false positives.
+- `c-audit` recognizes `RB_TYPE_P`, `Check_Type`, `rb_check_type`, `StringValue`, `rb_type(x) == T_*` guards, `switch (rb_type(v))`/`switch (RB_BUILTIN_TYPE(v))` case labels and `goto` labels inside one function, string factory results assigned to a local by Ruby C API family prefix, and simple same-translation-unit helper calls whose parameters are left guarded on every return or whose return expression is a guard, matched to call arguments by position. Struct field paths (`s->field`) and array subscripts keyed by a constant or known local variable (`a[0]`, `a[i]`) keep their path in the variable key, while other index expressions fall back to the base variable with a cutoff reason; writes through pointers, array elements, struct fields and pointer/address call arguments drop tracked facts conservatively, and `goto` label joins intersect the facts common to every incoming path. It does not infer types from helper return values (including StringValue wrappers), class-equality checks, caller dispatch, or inline factory expressions, and a guard it cannot model (a helper guarding only some paths, a guard inside an unmodelled `||` condition) is reported as a `cutoff.unsupported_syntax` cutoff instead of being trusted. Real code still produces both false negatives and false positives.
 - `c-audit` follows functions defined in the audited translation unit; header inline helpers are audited too, including the guard they carry (for example `rb_num2char_inline` in Ruby 4.0's `char.h`), and unsupported statements such as indirect gotos are recorded as cutoffs.
 - `zjit-audit` models the straight-line instruction subset parsed from the dump; programs dominated by calls, blocks, side exits, or unhandled YARV instructions produce few modeled checks and can report zero candidates even when the dump contains many functions. `CCall*` results are not checked because ZJIT derives them from its own CRuby annotations and hardcodes `BasicObject` on the `Send` lowering path, so the only available expectation would be ZJIT's own answer.
 - Neither audit is a proof of the audited program; both are triage tools over a subset.

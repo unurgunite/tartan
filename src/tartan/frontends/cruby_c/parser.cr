@@ -1,3 +1,4 @@
+require "digest/sha256"
 require "json"
 require "process"
 
@@ -62,22 +63,34 @@ module Tartan
         alias Guard = NamedTuple(name: String, variable: String, type: String, positive: Bool)
         alias SummaryFact = NamedTuple(type: String, positive: Bool)
 
-        # What a helper function guarantees about its first parameter. A
-        # statement helper has exit facts on the parameter; a predicate helper
-        # returns a guard expression. `may_guard` records a guard the helper
-        # contains but the dataflow cannot summarise, so callers can report a
-        # cutoff instead of silently missing it.
-        struct HelperSummary
+        # What a helper function guarantees about one parameter. A statement
+        # helper has exit facts on the parameter; a predicate helper returns a
+        # guard expression. `may_guard` records a guard the helper contains but
+        # the dataflow cannot summarise, so callers can report a cutoff instead
+        # of silently missing it.
+        struct ParameterSummary
+          getter index : Int32
           getter statement : Array(SummaryFact)
           getter predicate : SummaryFact?
           getter? may_guard : Bool
 
-          def initialize(@statement : Array(SummaryFact), @predicate : SummaryFact?, @may_guard : Bool)
+          def initialize(@index : Int32, @statement : Array(SummaryFact), @predicate : SummaryFact?, @may_guard : Bool)
           end
         end
 
-        CLANG_ENV = "TARTAN_CLANG"
-        CLANG     = "clang"
+        # What a helper function guarantees about its parameters, keyed by
+        # parameter position so a call applies each summary to the matching
+        # argument.
+        struct HelperSummary
+          getter parameters : Array(ParameterSummary)
+
+          def initialize(@parameters : Array(ParameterSummary))
+          end
+        end
+
+        CLANG_ENV   = "TARTAN_CLANG"
+        CLANG       = "clang"
+        HEADERS_ENV = "TARTAN_RUBY_HEADERS"
 
         # Pointer width reported by the selected Clang target, in bits.
         def pointer_bits : Int32?
@@ -95,12 +108,12 @@ module Tartan
           nil
         end
 
-        def parse(path : String, includes : Array(String) = [] of String) : LowFile
+        def parse(path : String, includes : Array(String) = [] of String, headers : Array(String) = [] of String) : LowFile
           clang = ENV[CLANG_ENV]? || Process.find_executable(CLANG)
           raise ParseError.new("clang not found on PATH (set #{CLANG_ENV})") unless clang
           output = IO::Memory.new
           error = IO::Memory.new
-          status = Process.run(clang, arguments(path, includes), output: output, error: error)
+          status = Process.run(clang, arguments(path, includes, headers), output: output, error: error)
           ast = parse_json(output.to_s, path)
           file = builder(path, ast)
           if !status.success? && file.functions.empty?
@@ -111,23 +124,88 @@ module Tartan
           raise ParseError.new("clang produced invalid AST JSON for #{path}: #{ex.message}")
         end
 
-        private def arguments(path : String, includes : Array(String)) : Array(String)
+        private def arguments(path : String, includes : Array(String), headers : Array(String) = [] of String) : Array(String)
           args = ["-Xclang", "-ast-dump=json", "-fsyntax-only"]
-          effective_includes(path, includes).each { |dir| args << "-I#{dir}" }
+          effective_includes(path, includes, headers).each { |dir| args << "-I#{dir}" }
           args << path
           args
         end
 
         # Include directories for a translation unit: the explicit ones win,
         # then any entry for this file in a compile_commands.json beside it or
-        # above it, then the Ruby headers of the Ruby running the tool.
-        def effective_includes(path : String, includes : Array(String)) : Array(String)
+        # above it, then pinned Ruby headers (--include-dir or
+        # TARTAN_RUBY_HEADERS) or otherwise the Ruby headers of the Ruby
+        # running the tool.
+        def effective_includes(path : String, includes : Array(String), headers : Array(String) = [] of String) : Array(String)
           dirs = includes.dup
           compile_database_includes(path).each { |dir| dirs << dir unless dirs.includes?(dir) }
-          if dirs.empty?
-            ruby_header_includes.each { |dir| dirs << dir unless dirs.includes?(dir) }
+          if explicit = explicit_headers(headers)
+            explicit.each { |dir| dirs << dir unless dirs.includes?(dir) }
+          elsif dirs.empty?
+            ruby_header_info(headers)[:dirs].each { |dir| dirs << dir unless dirs.includes?(dir) }
           end
           dirs
+        end
+
+        # A pinned set of Ruby header directories: --include-dir values, or
+        # TARTAN_RUBY_HEADERS split by the platform path separator.  nil means
+        # "ask the Ruby on PATH".
+        def explicit_headers(headers : Array(String) = [] of String) : Array(String)?
+          list = headers.dup
+          if list.empty?
+            value = ENV[HEADERS_ENV]?
+            return if value.nil? || value.empty?
+            list = value.split(':')
+          end
+          list.map(&.strip).reject(&.empty?).map { |dir| File.expand_path(dir) }
+        end
+
+        # The Ruby headers of the Ruby on PATH, with its version so the cache
+        # key changes with the Ruby whose headers were read.
+        def ruby_header_info(headers : Array(String) = [] of String) : NamedTuple(dirs: Array(String), version: String?)
+          if explicit = explicit_headers(headers)
+            return {dirs: explicit.select { |dir| Dir.exists?(dir) }, version: nil}
+          end
+          ruby = Process.find_executable("ruby")
+          return {dirs: [] of String, version: nil} unless ruby
+          output = IO::Memory.new
+          status = Process.run(ruby, ["-rrbconfig", "-e", %q(print RUBY_VERSION, "\n", RbConfig::CONFIG["rubyhdrdir"], "\n", RbConfig::CONFIG["rubyarchhdrdir"])], output: output, error: Process::Redirect::Close)
+          lines = output.to_s.lines.map(&.strip)
+          return {dirs: [] of String, version: nil} unless status.success?
+          return {dirs: [] of String, version: nil} if lines.empty?
+          dirs = lines[1..].reject(&.empty?).select { |dir| Dir.exists?(dir) }
+          {dirs: dirs, version: lines.first}
+        rescue File::Error
+          {dirs: [] of String, version: nil}
+        end
+
+        # Identity of the headers Clang uses for this file: the directories, the
+        # PATH Ruby version when they come from Ruby, and a digest of the header
+        # contents.  A changed header set or Ruby version changes the cache key.
+        def header_identity(path : String, includes : Array(String), headers : Array(String) = [] of String) : NamedTuple(identity: String, present: Bool)
+          explicit = explicit_headers(headers)
+          dirs = effective_includes(path, includes, headers).map { |dir| File.expand_path(dir) }
+          dirs.uniq!
+          info = explicit.nil? && includes.empty? && compile_database_includes(path).empty? ? ruby_header_info(headers) : {dirs: [] of String, version: nil}
+          version = info[:version]
+          present = !dirs.empty? && dirs.all? { |dir| Dir.exists?(dir) }
+          identity = "dirs=#{dirs.join(':')}|ruby=#{version || "explicit"}|headers=#{header_digest(dirs, version)}"
+          {identity: identity, present: present}
+        end
+
+        def header_digest(dirs : Array(String), version : String? = nil) : String
+          digest = Digest::SHA256.new
+          digest.update(version.to_s)
+          dirs.sort.each do |dir|
+            digest.update("dir:#{dir}\0")
+            next unless Dir.exists?(dir)
+            Dir.glob(File.join(dir, "**", "*")).sort.each do |file|
+              next unless File.file?(file)
+              digest.update("file:#{file.sub(dir, "")}\0")
+              digest.update(File.read(file))
+            end
+          end
+          digest.final.hexstring
         end
 
         # Reads -I paths for `path` from a compile_commands.json in its
@@ -191,15 +269,8 @@ module Tartan
         # The installed Ruby's header directories, asked of the Ruby on PATH.
         # A missing Ruby or an unusual installation simply yields no extra
         # include path.
-        def ruby_header_includes : Array(String)
-          ruby = Process.find_executable("ruby")
-          return [] of String unless ruby
-          output = IO::Memory.new
-          status = Process.run(ruby, ["-rrbconfig", "-e", %q(print RbConfig::CONFIG["rubyhdrdir"], "\n", RbConfig::CONFIG["rubyarchhdrdir"])], output: output, error: Process::Redirect::Close)
-          return [] of String unless status.success?
-          output.to_s.lines.map(&.strip).reject(&.empty?).select { |dir| Dir.exists?(dir) }
-        rescue File::Error
-          [] of String
+        def ruby_header_includes(headers : Array(String) = [] of String) : Array(String)
+          ruby_header_info(headers)[:dirs]
         end
 
         private def parse_json(source : String, path : String) : JSON::Any
@@ -267,13 +338,15 @@ module Tartan
           LowFunction.new(name, params, calls, checks, accesses, findings, span(ast, path), scan[:clamps], scan[:unrecognised], bounds: BoundsScan.in_function(ast, name, path))
         end
 
-        # Summaries of guard helpers defined in the audited file. Only the
-        # first parameter is summarised: that is the shape simple check
-        # helpers and predicates use, and it avoids guessing at argument
-        # positions for helpers that take flags before the value.
+        # Summaries of guard helpers defined in the audited file, one per
+        # guarded parameter so callers match each argument by position.
         private def helper_summaries(ast : JSON::Any, path : String) : Hash(String, HelperSummary)
           summaries = {} of String => HelperSummary
-          collect_helpers(ast, path, summaries)
+          loop do
+            previous = summaries.dup
+            collect_helpers(ast, path, summaries)
+            break if summaries == previous
+          end
           summaries
         end
 
@@ -281,7 +354,7 @@ module Tartan
           object = node.as_h? || return
           if object["kind"]?.try(&.as_s?) == "FunctionDecl"
             name = object["name"]?.try(&.as_s?)
-            if name && (summary = helper_summary(object, path))
+            if name && (summary = helper_summary(object, path, summaries))
               summaries[name] = summary
             end
             return
@@ -289,28 +362,57 @@ module Tartan
           object["inner"]?.try(&.as_a?).try &.each { |child| collect_helpers(child, path, summaries) }
         end
 
-        private def helper_summary(node : Hash(String, JSON::Any), path : String) : HelperSummary?
+        private def helper_summary(node : Hash(String, JSON::Any), path : String, helpers : Hash(String, HelperSummary)) : HelperSummary?
           body = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "CompoundStmt" }
           return unless body
-          param = node["inner"]?.try(&.as_a?).try &.find { |child| child["kind"]?.try(&.as_s?) == "ParmVarDecl" }
-          return unless param
-          param_name = param["name"]?.try(&.as_s?) || return
-          param_type = param["type"]?.try(&.as_h?).try(&.["qualType"]?.try(&.as_s?)) || ""
-          return if param_type.includes?("*") || param_type.includes?("[")
-
-          may_guard = contains_guard_on?(body, param_name)
-          return unless may_guard
-          base = Recognizer.new(path)
-          return if base.assigned_variables(body).includes?(param_name)
+          params = helper_parameters(node)
+          return if params.empty?
+          guarded = [] of {Int32, String, Hash(String, JSON::Any)}
+          params.each_with_index do |(param_name, param), index|
+            guarded << {index, param_name, param} if contains_guard_on?(body, param_name, helpers)
+          end
+          return if guarded.empty?
+          base = Recognizer.new(path, helpers)
           name = node["name"]?.try(&.as_s?) || "<helper>"
           result = Cfg.analyze(body, base.hooks, name)
+          assigned = base.assigned_variables(body)
+          parameters = guarded.map do |index, param_name, param|
+            parameter_summary(index, param_name, param, body, base, result, assigned)
+          end
+          HelperSummary.new(parameters)
+        end
+
+        private def helper_parameters(node : Hash(String, JSON::Any)) : Array({String, Hash(String, JSON::Any)})
+          params = [] of {String, Hash(String, JSON::Any)}
+          (node["inner"]?.try(&.as_a?) || [] of JSON::Any).each do |child|
+            object = child.as_h? || next
+            next unless object["kind"]?.try(&.as_s?) == "ParmVarDecl"
+            param_name = object["name"]?.try(&.as_s?) || next
+            params << {param_name, object}
+          end
+          params
+        end
+
+        private def parameter_summary(
+          index : Int32,
+          param_name : String,
+          param : Hash(String, JSON::Any),
+          body : JSON::Any,
+          recognizer : Recognizer,
+          result : Cfg::Result,
+          assigned : Array(String),
+        ) : ParameterSummary
+          param_type = param["type"]?.try(&.as_h?).try(&.["qualType"]?.try(&.as_s?)) || ""
+          if param_type.includes?("*") || param_type.includes?("[") || assigned.includes?(param_name)
+            return ParameterSummary.new(index, [] of SummaryFact, nil, true)
+          end
           statement = [] of SummaryFact
           result.exit_facts.each do |fact|
             next unless fact.variable == param_name
             statement << {type: fact.type, positive: fact.positive?}
           end
-          predicate = helper_predicate(body, base, param_name)
-          HelperSummary.new(statement, predicate, may_guard)
+          predicate = helper_predicate(body, recognizer, param_name)
+          ParameterSummary.new(index, statement, predicate, true)
         end
 
         private def helper_predicate(body : JSON::Any, recognizer : Recognizer, param_name : String) : SummaryFact?
@@ -324,7 +426,7 @@ module Tartan
           {type: guard[:type], positive: guard[:positive]}
         end
 
-        private def contains_guard_on?(node : JSON::Any, param_name : String) : Bool
+        private def contains_guard_on?(node : JSON::Any, param_name : String, helpers : Hash(String, HelperSummary)) : Bool
           object = node.as_h? || return false
           if object["kind"]?.try(&.as_s?) == "CallExpr"
             children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
@@ -333,8 +435,18 @@ module Tartan
             if name && arg == param_name && (Parser.guard_name?(name) || name == "rb_type")
               return true
             end
+            return true if helper_call_guards?(name, children, param_name, helpers)
           end
-          children_of(object).any? { |child| contains_guard_on?(child, param_name) }
+          children_of(object).any? { |child| contains_guard_on?(child, param_name, helpers) }
+        end
+
+        private def helper_call_guards?(name : String?, children : Array(JSON::Any), param_name : String, helpers : Hash(String, HelperSummary)) : Bool
+          summary = name.try { |value| helpers[value]? } || return false
+          children[1..].each_with_index do |child, index|
+            next unless referenced_name(child) == param_name
+            return true if summary.parameters.any? { |parameter| parameter.index == index && parameter.may_guard? }
+          end
+          false
         end
 
         private def children_of(object : Hash(String, JSON::Any)) : Array(JSON::Any)
@@ -535,33 +647,43 @@ module Tartan
           end
 
           # RB_TYPE_P under Clang expands to a __builtin_constant_p ternary; both
-          # arms still check the type, so the guard holds either way.
+          # arms still check the type, so the guard holds either way. A ternary
+          # whose arms disagree does not establish a guard on either path.
           private def conditional_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
-            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
-            children.each do |child|
-              found = guard_for(child, positive)
-              return found if found
-            end
-            nil
+            children = object["inner"]?.try(&.as_a?) || return
+            return if children.size < 3
+            first = guard_for(children[1], positive)
+            second = guard_for(children[2], positive)
+            return unless first && second && first == second
+            first
           end
 
           private def call_guard(object : Hash(String, JSON::Any), positive : Bool) : Guard?
-            name, variable = call_shape(object) || return
-            return unless variable
+            children = object["inner"]?.try(&.as_a?) || return
+            name = children.first?.try { |child| Parser.referenced_name(child) } || return
+            args = children[1..].map { |child| Parser.expression_variable(child) || Parser.referenced_name(child) }
             if Parser.guard_name?(name)
-              children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
-              type = if name.starts_with?("rb_string_value")
-                       "string"
-                     elsif children.size >= 3
-                       type_from_name(Parser.referenced_name(children[2]))
-                     else
-                       "another type"
-                     end
-              return {name: name, variable: variable, type: type, positive: positive}
+              variable = args.first? || return
+              return {name: name, variable: variable, type: guard_type_for(name, children), positive: positive}
             end
+            helper_condition_guard(name, args, positive)
+          end
+
+          private def guard_type_for(name : String, children : Array(JSON::Any)) : String
+            return "string" if name.starts_with?("rb_string_value")
+            return type_from_name(Parser.referenced_name(children[2])) if children.size >= 3
+            "another type"
+          end
+
+          private def helper_condition_guard(name : String, args : Array(String?), positive : Bool) : Guard?
             summary = @helpers[name]?
-            predicate = summary.try(&.predicate) || return
-            {name: name, variable: variable, type: predicate[:type], positive: predicate[:positive] == positive}
+            return unless summary
+            summary.parameters.each do |parameter|
+              predicate = parameter.predicate || next
+              variable = args[parameter.index]? || next
+              return {name: name, variable: variable, type: predicate[:type], positive: predicate[:positive] == positive}
+            end
+            nil
           end
 
           # Calls that do not return: an `if (!guard) rb_raise(...)` protects
@@ -582,7 +704,7 @@ module Tartan
             object = node.as_h? || return
             if object["kind"]?.try(&.as_s?) == "CallExpr"
               call = call_for(object)
-              return call.try { |low| call_guard_for(low) }
+              return call.try { |low| call_guard_for(low).first? }
             end
             factory_guard_for_object(object)
           end
@@ -664,17 +786,22 @@ module Tartan
           # A call statement that itself checks or converts a value:
           # `Check_Type(x, T_ARRAY)` or `StringValue(x)` leave the guard in
           # force for the statements after it.
-          def call_guard_for(call : LowCall) : Guard?
-            variable = call.variable || return
+          def call_guard_for(call : LowCall) : Array(Guard)
             if Parser.guard_name?(call.name)
-              type = guard_call_type(call)
-              return {name: call.name, variable: variable, type: type, positive: true}
+              variable = call.variable || return [] of Guard
+              return [{name: call.name, variable: variable, type: guard_call_type(call), positive: true}]
             end
-            summary = @helpers[call.name]? || return
-            guards = summary.statement
-            return if guards.empty?
-            fact = guards.find { |guard| guard[:positive] } || guards.first
-            {name: call.name, variable: variable, type: fact[:type], positive: fact[:positive]}
+            summary = @helpers[call.name]?
+            return [] of Guard unless summary
+            guards = [] of Guard
+            summary.parameters.each do |parameter|
+              facts = parameter.statement
+              next if facts.empty?
+              variable = call.arguments[parameter.index]?.try(&.name) || next
+              fact = facts.find { |entry| entry[:positive] } || facts.first
+              guards << {name: call.name, variable: variable, type: fact[:type], positive: fact[:positive]}
+            end
+            guards
           end
 
           # A statement-level guard call carries its type in the second
@@ -715,22 +842,16 @@ module Tartan
             callee = children.first? || return
             name = Parser.referenced_name(callee) || return
             args = [] of LowArgument
-            children[1..].each_with_index do |child, index|
-              if arg = argument_for(child, index == 0)
-                args << arg
-              end
+            children[1..].each do |child|
+              args << argument_for(child)
             end
             span = span(JSON::Any.new(node)) || return
             LowCall.new(name, args, span)
           end
 
-          private def argument_for(node : JSON::Any, first : Bool = false) : LowArgument?
-            name = if first
-                     Parser.expression_variable(node) || Parser.referenced_name(node)
-                   else
-                     Parser.referenced_name(node)
-                   end
-            LowArgument.new(name, name || "?") if name
+          private def argument_for(node : JSON::Any) : LowArgument
+            name = Parser.expression_variable(node) || Parser.referenced_name(node)
+            LowArgument.new(name, name || "?")
           end
 
           def assigned_variables(node : JSON::Any, names : Array(String) = [] of String) : Array(String)
@@ -858,21 +979,36 @@ module Tartan
           private def scan_guard_cutoffs(node : JSON::Any, function_name : String) : Nil
             object = node.as_h? || return
             kind = object["kind"]?.try(&.as_s?)
-            if kind == "CallExpr"
-              shape = call_shape(object)
-              name = shape.try(&.[0])
-              if name && (summary = @helpers[name]?) && summary.may_guard? && summary.statement.empty? && summary.predicate.nil?
-                add_cutoff(function_name, "call to helper #{name} may establish a type guard the dataflow does not model", node)
-              end
-            end
-            if condition = guard_condition(object, kind)
-              if guard_for(condition).nil? && contains_guard_call?(condition)
-                add_cutoff(function_name, "condition contains a guard form the dataflow does not model", condition)
-              end
-            end
+            scan_call_cutoff(object, function_name, node) if kind == "CallExpr"
+            scan_subscript_cutoff(object, function_name, node) if kind == "ArraySubscriptExpr"
+            scan_condition_cutoff(object, kind, function_name)
             (object["inner"]?.try(&.as_a?) || [] of JSON::Any).each do |child|
               scan_guard_cutoffs(child, function_name)
             end
+          end
+
+          private def scan_call_cutoff(object : Hash(String, JSON::Any), function_name : String, node : JSON::Any) : Nil
+            name = call_shape(object).try(&.[0]) || return
+            summary = @helpers[name]? || return
+            unresolved = summary.parameters.any? do |parameter|
+              parameter.may_guard? && parameter.statement.empty? && parameter.predicate.nil?
+            end
+            return unless unresolved
+            add_cutoff(function_name, "call to helper #{name} may establish a type guard the dataflow does not model", node)
+          end
+
+          private def scan_subscript_cutoff(object : Hash(String, JSON::Any), function_name : String, node : JSON::Any) : Nil
+            children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
+            return unless children.size >= 2 && Parser.index_key(children[1]?).nil?
+            base = Parser.expression_variable(children[0]?) || Parser.referenced_name(children[0]?)
+            target = base ? "on #{base} " : ""
+            add_cutoff(function_name, "array index #{target}is not a known local variable or constant; path facts fall back to the base variable", node)
+          end
+
+          private def scan_condition_cutoff(object : Hash(String, JSON::Any), kind : String?, function_name : String) : Nil
+            condition = guard_condition(object, kind) || return
+            return unless guard_for(condition).nil? && contains_guard_call?(condition)
+            add_cutoff(function_name, "condition contains a guard form the dataflow does not model", condition)
           end
 
           private def guard_condition(object : Hash(String, JSON::Any), kind : String?) : JSON::Any?
@@ -890,8 +1026,8 @@ module Tartan
               shape = call_shape(object)
               name = shape.try(&.[0])
               return true if name && (Parser.guard_name?(name) || name == "rb_type")
-              if name && (summary = @helpers[name]?) && !summary.predicate.nil?
-                return true
+              if name && (summary = @helpers[name]?)
+                return true if summary.parameters.any? { |parameter| !parameter.predicate.nil? }
               end
             end
             (object["inner"]?.try(&.as_a?) || [] of JSON::Any).any? { |child| contains_guard_call?(child) }
@@ -978,7 +1114,8 @@ module Tartan
         end
 
         protected def referenced_name(node : JSON::Any?) : String?
-          return unless object = node.as_h?
+          value = node || return
+          return unless object = value.as_h?
           if reference = object["referencedDecl"]?.try(&.as_h?)
             name = reference["name"]?.try(&.as_s?)
             return name if name
@@ -991,9 +1128,10 @@ module Tartan
         end
 
         # A path naming a value expression: a local/parameter, a struct
-        # field (`s->field`, `s.field`), a constant array subscript (`arr[0]`)
-        # or a dereference (`*p`). Keeping the field or index in the name
-        # stops one guarded field from standing in for another.
+        # field (`s->field`, `s.field`), an array subscript keyed by a
+        # constant or known local variable (`arr[0]`, `arr[i]`) or a
+        # dereference (`*p`). Keeping the field or index in the name stops one
+        # guarded field or element from standing in for another.
         protected def expression_variable(node : JSON::Any?) : String?
           value = node || return
           object = value.as_h? || return
@@ -1026,9 +1164,12 @@ module Tartan
           "#{base}#{arrow}#{name}"
         end
 
+        # An index keyed by a constant or known local variable keeps its own
+        # path; any other index conservatively falls back to the base variable
+        # and is reported as a cutoff by `Recognizer#record_guard_cutoffs`.
         private def subscript_path(children : Array(JSON::Any)) : String?
           base = expression_variable(children[0]?) || return
-          index = constant_index(children[1]?) || return
+          index = index_key(children[1]?) || return base
           "#{base}[#{index}]"
         end
 
@@ -1038,15 +1179,20 @@ module Tartan
           "*#{operand}"
         end
 
-        private def constant_index(node : JSON::Any?) : String?
+        protected def index_key(node : JSON::Any?) : String?
           value = node || return
           object = value.as_h? || return
           children = object["inner"]?.try(&.as_a?) || [] of JSON::Any
           case object["kind"]?.try(&.as_s?)
           when "ParenExpr", "ImplicitCastExpr", "CStyleCastExpr"
-            constant_index(children.first?)
+            index_key(children.first?)
           when "IntegerLiteral", "CharacterLiteral"
             object["value"]?.try(&.as_s?)
+          when "DeclRefExpr"
+            reference = object["referencedDecl"]?.try(&.as_h?) || return
+            kind = reference["kind"]?.try(&.as_s?)
+            return unless kind && kind.in?({"VarDecl", "ParmVarDecl", "EnumConstantDecl"})
+            reference["name"]?.try(&.as_s?)
           end
         end
 

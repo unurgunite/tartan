@@ -7,7 +7,9 @@ those gems, and triages each violation by hand. It is a sample of the tool on re
 The sweep is checked against `scripts/runtime_sweep.json` by `ruby scripts/check_runtime_sweep.rb --fetch --check`
 (CI runs it in the RBS corpus job). The script pins the 16 gem versions through `scripts/ruby_gem_corpus.txt` and the
 signatures through commit `4c79a6c51162eb00619eaed6fa65241c0f1c421e` of `ruby/gem_rbs_collection`; `--check` fails when
-the observed, violated, matched or unobserved counts change, or when the set of violations changes.
+the observed, violated, matched or unobserved counts change, when a violation row (kind, symbol, parameter, expected
+type, observed class and reason) is added or removed, when the per-gem violation kind counts change, or when the set of
+matched symbols changes. `--self-test` exercises those comparisons without tartan or network access.
 
 ## Recipe
 

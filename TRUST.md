@@ -25,9 +25,11 @@ source file. The trusted base therefore includes:
 
 - the frontend that parses Ruby or Crystal and the AST-to-IR translator;
 - the Clang JSON AST frontend, the clamp recogniser and the `Tartan.CRuby` model used by `tartan c-verify`. The C
-  path reads one translation unit as Clang expands it, without inlining or interprocedural facts, and loses facts at
-  function boundaries, writes, unknown calls, `goto` label joins, switch fallthrough and loop writes; the last three
-  are reported as cutoffs rather than assumed. The model's `rb_len_t` is a 64-bit signed integer by default; `tartan c-verify`
+  path reads one translation unit as Clang expands it, without inlining or general interprocedural inference;
+  same-file helper guards are summarised per parameter and applied by argument position. It loses facts at function
+  boundaries, writes, unknown calls, switch fallthrough and loop writes; switch fallthrough and loop writes are
+  reported as cutoffs rather than assumed. `goto` label joins intersect the facts of every incoming path, so facts
+  common to all paths survive and the rest drop. The model's `rb_len_t` is a 64-bit signed integer by default; `tartan c-verify`
   infers the target width from the selected Clang (`Int64` on 64-bit targets, `Int32` on 32-bit targets) and
   `--platform lp64`/`llp64`/`ilp32` overrides it, matching `Tartan.CRuby.Length` (`clamp32_bound`);
 - the canonical serializer, IR validator and proof-cache key;
@@ -73,19 +75,24 @@ agreement with it is tested by examples rather than proved.
 - `c-audit` and `zjit-audit` are triage tools over narrow models. A finding is a candidate to inspect, not a confirmed
   bug in CRuby or ZJIT.
 - `tartan c-verify` and `tartan c-audit` find Ruby headers on their own only by asking the `ruby` on `PATH` for its
-  header directories (or from a `compile_commands.json`); a different Ruby's headers need `--include`, and the headers
-  used are the ones installed on the machine, not a pinned copy.
-- A cached `c-verify` verdict is reused while the obligation text, Lean toolchain, core digest and emitter digest are
-  unchanged; the cache is keyed on the model inputs, not on the file path or line number.
+  header directories (or from a `compile_commands.json`); `c-verify --include-dir DIR` or `TARTAN_RUBY_HEADERS` pins
+  the header directories explicitly, and the headers used are the ones installed on the machine, not a bundled copy.
+  Verification results are not cached when the headers or the Lean toolchain are missing.
+- A cached `c-verify` verdict is reused while the obligation text, Lean toolchain, core digest, emitter digest and
+  header identity (directories, Ruby version, header content digest) are unchanged; the cache is keyed on the model
+  inputs, not on the file path or line number.
 - `tartan c-verify` proves an obligation about the `Tartan.CRuby` model, not about CRuby's C execution. The model
   covers tags, lengths, length clamps and `Buffer` bounds for `RARRAY_AREF`, `RARRAY_PTR` and `RSTRING_PTR` index
   checks; the emitted statement is only as faithful as the Clang JSON AST walk, the clamp and bounds recognisers and the
   model. The bounds obligation states `0 ≤ i < len` over `Int64` and assumes the length local came from `RARRAY_LEN` or
   `RSTRING_LEN`; it does not model a buffer that is resized between the check and the access, aliasing, string encoding,
-  or pointer arithmetic beyond a single indexed or `+` offset. The C path sees one translation unit, relies on Clang for macro expansion, does not
-  inline calls and drops facts it cannot order at `goto` labels, switch fallthrough and loop writes, reporting those as
-  cutoffs. `tartan c-audit` also drops type facts on writes through pointers, array elements and struct fields and on
-  calls with pointer or address arguments, and reports cutoffs for guard shapes its dataflow does not model. The clamp
+  or pointer arithmetic beyond a single indexed or `+` offset. The C path sees one translation unit, relies on Clang for
+  macro expansion, does not inline calls and drops facts it cannot order at switch fallthrough and loop writes,
+  reporting those as cutoffs; `goto` label joins intersect incoming facts. `tartan c-audit` keeps array elements keyed
+  by a constant or known local index distinct from the base variable and from each other, and falls back to the base
+  variable with a cutoff reason for other index expressions. It also drops type facts on writes through pointers,
+  array elements and struct fields and on calls with pointer or address arguments, and reports cutoffs for guard
+  shapes its dataflow does not model. The clamp
   recogniser accepts equivalent reorderings and folded constants of the two shapes and reports other clamp-shaped
   statements whose condition names their variables as `unrecognised` cutoffs with a reason; it does not consult path
   conditions, so a witness may sit on an input the surrounding branches exclude.
@@ -116,7 +123,11 @@ refutation is not absence of bugs: a cutoff carries no information about the cod
 method says nothing about interprocedural behaviour, runtime effects or unmodelled constructs.
 
 **One project, the numbers.** docscribe `d78421e` (version 1.7.1), 76 files under `lib/`, measured 2026-12-31; the
-pin is recorded in `scripts/snapshot_pins.json` and checked by `ruby scripts/check_snapshot_pins.rb --check`:
+pin is recorded in `scripts/snapshot_pins.json`. `ruby scripts/check_snapshot_pins.rb --check` checks that this document
+still names the pinned commit and version and that a local checkout has not moved; the counts and cutoffs below are
+dated snapshots and are not re-measured in CI. `ruby scripts/check_snapshot_pins.rb --measure` re-runs the coverage
+commands against the pinned local tree when it is present, compares the counts, ratios and cutoff breakdown with the
+pinned summary, and skips with a message when the tree is absent:
 
 ```shell
 ./bin/tartan declarations -o /tmp/docscribe_decl.json ~/projects/docscribe/sig

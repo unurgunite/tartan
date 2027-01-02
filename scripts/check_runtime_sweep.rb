@@ -7,8 +7,9 @@
 # Runs `tartan runtime` over the committed drivers in
 # spec/fixtures/runtime_sweep/ using the gem sources pinned in
 # scripts/ruby_gem_corpus.txt and the RBS pinned at GEM_RBS_COMMIT, and
-# compares the observed/violated/matched counts and violation set with
-# scripts/runtime_sweep.json. --check fails on any drift; --write-baseline
+# compares the observed/violated/matched counts, violation rows (kind, symbol,
+# parameter, expected type, observed class, reason), violation kind counts and
+# matched symbols with scripts/runtime_sweep.json. --check fails on any drift; --write-baseline
 # refreshes the baseline; --fetch downloads the pinned gem archives and
 # gem_rbs_collection tree; --self-test exercises the comparison without
 # tartan, Ruby gems or network. Exit codes: 0 baseline met, 1 drift or
@@ -99,7 +100,8 @@ def self_test
     'schema_version' => SCHEMA_VERSION,
     'gems' => {
       'addressable' => {
-        'observed' => 97, 'violated' => 0, 'matches' => 27, 'unobserved' => 119, 'violations' => []
+        'observed' => 97, 'violated' => 0, 'matches' => 27, 'unobserved' => 119,
+        'violations' => [], 'violation_kinds' => {}
       }
     }
   }
@@ -107,7 +109,8 @@ def self_test
 
   violated = deep_copy(base)
   violated['gems']['addressable']['violated'] = 1
-  violated['gems']['addressable']['violations'] = ['parameter|I18n#lookup|scope|Array|NilClass']
+  violated['gems']['addressable']['violations'] = ['parameter|I18n#lookup|scope|Array|NilClass|NilClass is not Array']
+  violated['gems']['addressable']['violation_kinds'] = { 'parameter' => 1 }
   problems = problems_for(base, violated)
   raise "new violation not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('violated') }
 
@@ -124,11 +127,48 @@ def self_test
   raise "observed drift not caught: #{problems.inspect}" unless problems.any? { |line| line.include?('observed') }
 
   extra = deep_copy(base)
-  extra['gems']['addressable']['violations'] = ['parameter|I18n#lookup|scope|Array|NilClass']
+  extra['gems']['addressable']['violations'] = ['parameter|I18n#lookup|scope|Array|NilClass|NilClass is not Array']
   problems = problems_for(base, extra)
   raise "violation set change not caught: #{problems.inspect}" unless problems.any? do |line|
     line.include?('violation')
   end
+
+  reason_base = deep_copy(base)
+  reason_base['gems']['addressable']['violated'] = 1
+  reason_base['gems']['addressable']['violations'] =
+    ['parameter|I18n#lookup|scope|Array|NilClass|NilClass is not Array']
+  reason_base['gems']['addressable']['violation_kinds'] = { 'parameter' => 1 }
+  reason_changed = deep_copy(reason_base)
+  reason_changed['gems']['addressable']['violations'] =
+    ['parameter|I18n#lookup|scope|Array|NilClass|String is not Array']
+  problems = problems_for(reason_base, reason_changed)
+  unless problems.any? { |line| line.include?('new violation') && line.include?('String is not Array') }
+    raise "violation reason drift not caught: #{problems.inspect}"
+  end
+
+  category_changed = deep_copy(reason_base)
+  category_changed['gems']['addressable']['violation_kinds'] = { 'return' => 1 }
+  problems = problems_for(reason_base, category_changed)
+  unless problems.any? { |line| line.include?('parameter violations changed from 1 to 0') }
+    raise "violation category drift not caught: #{problems.inspect}"
+  end
+
+  document = {
+    'methods' => [{
+      'symbol' => 'Demo#run', 'status' => 'violated',
+      'violations' => [{
+        'kind' => 'return', 'symbol' => 'Demo#run', 'param' => nil,
+        'expected' => 'String', 'actual' => 'Integer', 'reason' => 'Integer is not String'
+      }]
+    }]
+  }
+  rows = violation_rows(document)
+  unless rows == ['return|Demo#run||String|Integer|Integer is not String']
+    raise "violation rows lost reason: #{rows.inspect}"
+  end
+
+  kinds = violation_kinds(rows)
+  raise "violation kinds lost category: #{kinds.inspect}" unless kinds == { 'return' => 1 }
 
   parsed = parse_summary('{"schema_version":1,"summary":{"observed":5,"violated":1,"matches":2,"unobserved":7},' \
                          '"methods":[]}')
@@ -312,6 +352,7 @@ def observe(spec, lib, decl, deps = [])
     'matches' => summary['matches'].to_i,
     'unobserved' => summary['unobserved'].to_i,
     'violations' => violations,
+    'violation_kinds' => violation_kinds(violations),
     'matched_symbols' => matched_symbols(document)
   }
 end
@@ -339,11 +380,17 @@ def violation_rows(document)
     violations.each do |violation|
       rows << [
         violation['kind'], violation['symbol'], violation['param'],
-        violation['expected'], violation['actual']
+        violation['expected'], violation['actual'], violation['reason']
       ].join('|')
     end
   end
   rows.uniq.sort
+end
+
+def violation_kinds(rows)
+  counts = Hash.new(0)
+  rows.each { |row| counts[row.split('|', 2).first] += 1 }
+  counts.sort.to_h
 end
 
 # Which methods matched, not just how many: a swap that keeps the counts
@@ -415,6 +462,13 @@ def problems_for(baseline, current)
     after_rows = after['violations'].is_a?(Array) ? after['violations'] : []
     (after_rows - before_rows).each { |row| problems << "#{name}: new violation #{row}" }
     (before_rows - after_rows).each { |row| problems << "#{name}: missing violation #{row}" }
+    before_kinds = before['violation_kinds'].is_a?(Hash) ? before['violation_kinds'] : {}
+    after_kinds = after['violation_kinds'].is_a?(Hash) ? after['violation_kinds'] : {}
+    (before_kinds.keys | after_kinds.keys).sort.each do |kind|
+      next if before_kinds[kind].to_i == after_kinds[kind].to_i
+
+      problems << "#{name}: #{kind} violations changed from #{before_kinds[kind].to_i} to #{after_kinds[kind].to_i}"
+    end
     before_matches = before['matched_symbols'].is_a?(Array) ? before['matched_symbols'] : []
     after_matches = after['matched_symbols'].is_a?(Array) ? after['matched_symbols'] : []
     (after_matches - before_matches).each { |row| problems << "#{name}: newly matched #{row}" }

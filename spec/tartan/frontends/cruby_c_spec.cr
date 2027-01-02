@@ -124,16 +124,28 @@ describe Tartan::Frontends::CrubyC do
     report.files.first.cutoffs.should be_empty
   end
 
-  it "clears path facts at goto labels and reports a join that drops a guard" do
+  it "joins path facts at goto labels and reports the access after a conflicting join" do
     report = cruby_audit("goto_guard.c")
     report.findings.map(&.function).should eq(["after_goto", "backward_goto"])
     report.findings.first.message.should contain("RSTRING_LEN on v")
     # `guarded_forward_goto` reaches `done` through a guarded goto and through
-    # the fallthrough after the `if`, so the join drops the guard. The linear
-    # walk saw only one path there and stayed silent.
-    cutoffs = report.files.first.cutoffs
-    cutoffs.map(&.message).should eq(["goto label done joins paths with unknown type facts (v is string, v is not string)"])
-    cutoffs.first.symbol.should eq("guarded_forward_goto")
+    # the fallthrough after the `if`; the join drops the conflicting facts and
+    # the access before the label stays guarded.
+    report.files.first.cutoffs.should be_empty
+    report.files.first.functions.find!(&.name.==("guarded_forward_goto")).findings.should be_empty
+  end
+
+  it "keeps facts common to every forward goto join and drops conflicting ones" do
+    report = cruby_audit("goto_joins.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([{"forward_goto_join_drops_guard", "RSTRING_LEN", "v"}])
+    report.files.first.cutoffs.should be_empty
+    functions = report.files.first.functions
+    kept = functions.find!(&.name.==("forward_goto_join_keeps_guard"))
+    kept.findings.should be_empty
+    kept.accesses.first.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }.should eq([{"v", "string", true}])
+    dropped = functions.find!(&.name.==("forward_goto_join_drops_guard"))
+    dropped.accesses.first.facts.should be_empty
   end
   it "tracks guards through negated conditions, early returns and loops" do
     report = Tartan::Frontends::CrubyC.audit_file(cruby_fixture("control_flow.c"), [File.dirname(cruby_fixture("control_flow.c"))])
@@ -240,17 +252,54 @@ describe Tartan::Frontends::CrubyC do
     cutoffs[1].message.should contain("condition contains a guard form")
   end
 
-  it "carries positive and negative path facts and cuts off a goto join" do
+  it "matches helper guard summaries to arguments at any parameter position" do
+    report = cruby_audit("helper_guards_multi.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"helper_wrong_argument", "RSTRING_LEN", "v"},
+      {"helper_second_param_unmodelled", "RSTRING_LEN", "v"},
+    ])
+    functions = report.files.first.functions
+    ["helper_second_param_statement", "helper_second_param_predicate", "helper_two_params", "helper_forwarded_guards"].each do |name|
+      functions.find!(&.name.==(name)).findings.should be_empty
+    end
+    cutoffs = report.files.first.cutoffs
+    cutoffs.map(&.symbol).should eq(["helper_second_param_unmodelled"])
+    cutoffs.first.message.should contain("call to helper maybe_string_after")
+  end
+
+  it "keeps dynamic array indices distinct and records the fallback reason" do
+    report = cruby_audit("dynamic_indices.c")
+    findings = report.findings.map { |finding| {finding.function, finding.operation, finding.variable} }
+    findings.should eq([
+      {"dynamic_index_other", "RSTRING_LEN", "values[j]"},
+      {"dynamic_index_reassigned", "RSTRING_LEN", "values[i]"},
+      {"complex_index_fallback", "RSTRING_LEN", "values"},
+    ])
+    functions = report.files.first.functions
+    ["dynamic_index_guard", "constant_index_guard", "dynamic_index_helper_guard"].each do |name|
+      functions.find!(&.name.==(name)).findings.should be_empty
+    end
+    guarded = functions.find!(&.name.==("dynamic_index_guard"))
+    guarded.accesses.first.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }.should eq([
+      {"values[i]", "string", true},
+    ])
+    cutoffs = report.files.first.cutoffs
+    cutoffs.map(&.symbol).should eq(["complex_index_fallback"])
+    cutoffs.first.message.should contain("array index on values is not a known local variable or constant")
+  end
+
+  it "carries positive and negative path facts and intersects facts at a goto join" do
     report = cruby_audit("branch_guard.c")
     report.findings.map { |finding| {finding.function, finding.operation} }.should eq([
       {"one_branch_guard", "RSTRING_LEN"},
       {"label_guard_join", "RSTRING_LEN"},
     ])
-    cutoff = report.files.first.cutoffs.first
-    cutoff.message.should contain("goto label use")
-    cutoff.span.try(&.start_line).should eq(38)
+    report.files.first.cutoffs.should be_empty
 
     functions = report.files.first.functions
+    label = functions.find!(&.name.==("label_guard_join"))
+    label.accesses.first.facts.should be_empty
     one_branch = functions.find!(&.name.==("one_branch_guard"))
     facts = one_branch.accesses.map { |access| {access.operation, access.facts.map { |fact| {fact.variable, fact.type, fact.positive?} }} }
     facts.should eq([
