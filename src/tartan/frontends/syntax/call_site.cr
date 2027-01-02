@@ -16,6 +16,9 @@ module Tartan
         getter name : String
         getter args : Array(IR::Type)
         getter? block : Bool
+        # The inferred block type at a call site when the frontend can derive
+        # one; YARV call sites leave it nil.
+        getter block_type : IR::Type?
 
         def initialize(
           @file : String,
@@ -29,6 +32,7 @@ module Tartan
           @name : String,
           @args : Array(IR::Type),
           @block : Bool,
+          @block_type : IR::Type? = nil,
         )
         end
       end

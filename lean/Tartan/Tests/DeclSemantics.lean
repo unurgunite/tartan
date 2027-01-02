@@ -54,26 +54,26 @@ theorem dropping_nil_changes_the_set :
 
 /-- The executable checker accepts a union member. -/
 theorem check_accepts_union_member :
-    check (.union [.intTy, .stringTy]) .stringTy = none := rfl
+    check (.union [.intTy, .stringTy]) .stringTy = none := by simp [check, checkUnion]
 
 /-- The executable checker returns the concrete mismatch reason. -/
 theorem check_rejects_primitive_mismatch :
-    check .stringTy .intTy = some (.mismatch .stringTy .intTy) := rfl
+    check .stringTy .intTy = some (.mismatch .stringTy .intTy) := by simp [check]
 
 /-- A nominal argument mismatch points at the rejected argument index. -/
 theorem check_rejects_nominal_argument :
     check (.nominal "Array" [.stringTy]) (.nominal "Array" [.intTy]) =
-      some (.element 0 (.mismatch .stringTy .intTy)) := rfl
+      some (.element 0 (.mismatch .stringTy .intTy)) := by simp [check, checkListFrom]
 
 /-- Nominal names are compared before arguments. -/
 theorem check_rejects_nominal_name :
     check (.nominal "Array" [.stringTy]) (.nominal "Set" [.stringTy]) =
-      some (.nominalName "Array" "Set") := rfl
+      some (.nominalName "Array" "Set") := by simp [check]
 
 /-- Tuple arity is checked before elements. -/
 theorem check_rejects_tuple_arity :
     check (.tuple [.intTy]) (.tuple [.intTy, .stringTy]) =
-      some (.tupleArity 1 2) := rfl
+      some (.tupleArity 1 2) := by simp [check]
 
 /-- A rejection reason proves the type is not accepted. -/
 theorem check_rejects_nominal_sound :
@@ -82,14 +82,52 @@ theorem check_rejects_nominal_sound :
 
 /-- The proof-carrying decision returns the rejection reason. -/
 theorem decide_returns_rejection :
-    Tartan.Decl.decide (.stringTy) (.intTy) = .rejected (.mismatch .stringTy .intTy) := rfl
+    Tartan.Decl.decide (.stringTy) (.intTy) = .rejected (.mismatch .stringTy .intTy) := by
+  have hc : check .stringTy .intTy = some (.mismatch .stringTy .intTy) := by simp [check]
+  simp [Tartan.Decl.decide]
+  split
+  · rename_i h; simp [hc] at h
+  · rename_i h
+    split
+    · rename_i hs; simp [hc] at hs
+    · rename_i reason hs
+      simp [hc] at hs
+      subst hs
+      rfl
 
 /-- The proof-carrying decision accepts with a `Meaning` proof. -/
 theorem decide_accepts_union :
     ∃ h : Meaning (.union [.intTy, .stringTy]) .stringTy,
       Tartan.Decl.decide (.union [.intTy, .stringTy]) .stringTy = .accepted h := by
-  have h : check (.union [.intTy, .stringTy]) .stringTy = none := rfl
+  have h : check (.union [.intTy, .stringTy]) .stringTy = none := by simp [check, checkUnion]
   refine ⟨(check_none_iff _ _).mp h, ?_⟩
   simp [Tartan.Decl.decide, h]
+
+/-- A procedure type is accepted when parameters are contravariantly below and the
+result is accepted. -/
+theorem check_accepts_proc :
+    check (.proc [.intTy] .top) (.proc [.top] .intTy) = none := by
+  simp [check, checkBelowListFrom, checkBelow]
+
+/-- Procedure parameter mismatches are rejected. -/
+theorem check_rejects_proc_parameter :
+    check (.proc [.intTy] .top) (.proc [.stringTy] .top) =
+      some (.element 0 (.mismatch .intTy .stringTy)) := by
+  simp [check, checkBelowListFrom, checkBelow]
+
+/-- Procedure parameter arity is checked before parameters. -/
+theorem check_rejects_proc_arity :
+    check (.proc [.intTy] .top) (.proc [] .top) = some (.procArity 1 0) := by
+  simp [check]
+
+/-- A procedure result is covariant. -/
+theorem check_rejects_proc_return :
+    check (.proc [] .intTy) (.proc [] .stringTy) = some (.mismatch .intTy .stringTy) := by
+  simp [check, checkBelowListFrom]
+
+/-- Acceptance of a procedure implies subtyping of the translated procedure. -/
+theorem proc_acceptance_sound :
+    Subtype (.proc [.top] .intTy) (toTy (.proc [.intTy] .top)) :=
+  meaning_sound ((check_none_iff _ _).mp check_accepts_proc)
 
 end Tartan.Tests.DeclSemantics

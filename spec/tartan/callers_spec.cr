@@ -77,6 +77,34 @@ describe Tartan::Callers do
     object_arg.status.should eq("proven")
   end
 
+  it "checks block arguments against the declared block type" do
+    declarations = Tartan::Contracts::Declarations.load(callers_fixture("block_declarations.json"))
+    report = Tartan::Callers.analyze([callers_fixture("block_uses.rb")], declarations)
+
+    report.count("proven").should eq(3)
+    report.count("refuted").should eq(3)
+    report.count("cutoff").should eq(0)
+    report.exit_code.should eq(1)
+
+    sites = report.sites
+    sites.find!(&.caller.==("Uses#good")).status.should eq("proven")
+    sites.find!(&.caller.==("Uses#optional")).status.should eq("proven")
+    sites.find!(&.caller.==("Uses#optional_block")).status.should eq("proven")
+
+    bad = sites.find!(&.caller.==("Uses#bad"))
+    bad.status.should eq("refuted")
+    bad.reason.to_s.should contain("block argument")
+
+    missing = sites.find!(&.caller.==("Uses#missing"))
+    missing.status.should eq("refuted")
+    missing.reason.to_s.should contain("block argument")
+    missing.reason.to_s.should contain("witness")
+
+    extra = sites.find!(&.caller.==("Uses#extra"))
+    extra.status.should eq("refuted")
+    extra.reason.to_s.should contain("declaration accepts no block")
+  end
+
   it "rejects missing options and unknown formats" do
     output = IO::Memory.new
     error = IO::Memory.new

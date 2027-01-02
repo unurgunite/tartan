@@ -5,9 +5,9 @@ module Tartan
     # `check` returns `nil` when the kernel type is accepted by the declaration
     # and a `Reason` naming the first disagreement otherwise.  The Lean module
     # proves `check = none ↔ Meaning`, so the Crystal checker and the proof
-    # share the same supported fragment: primitives, nominals, unions and
-    # tuples.  The text parser stays outside that contract and is checked
-    # separately by the converter tests.
+    # share the same supported fragment: primitives, nominals, unions, tuples
+    # and procedures.  The text parser stays outside that contract and is
+    # checked separately by the converter tests.
     module DeclCheck
       extend self
 
@@ -77,6 +77,18 @@ module Tartan
         end
       end
 
+      class ProcArityReason < Reason
+        getter expected : Int32
+        getter actual : Int32
+
+        def initialize(@expected : Int32, @actual : Int32)
+        end
+
+        def to_s(io : IO) : Nil
+          io << "expected procedure of " << @expected << " parameters, got " << @actual
+        end
+      end
+
       class ElementReason < Reason
         getter index : Int32
         getter reason : Reason
@@ -119,9 +131,94 @@ module Tartan
           check_union(d, t)
         when IR::Type::Tuple
           check_tuple(d, t)
+        when IR::Type::Proc
+          check_proc(d, t)
         else
           unsupported(d, t)
         end
+      end
+
+      # `nil` means the declaration's translation is a subtype of `actual`.
+      # Procedure parameters use `check` contravariantly, matching Lean's
+      # `checkBelow`.
+      def check_below(decl : IR::Type, actual : IR::Type) : Reason?
+        d = decl.normalize
+        t = actual.normalize
+        case d
+        when IR::Type::Bot
+          nil
+        when IR::Type::Union
+          check_below_all(d.members, t)
+        else
+          check_below_target(d, t)
+        end
+      end
+
+      private def check_below_target(decl : IR::Type, actual : IR::Type) : Reason?
+        case actual
+        when IR::Type::Top
+          nil
+        when IR::Type::Union
+          check_below_union(decl, actual)
+        when IR::Type::Intersection
+          check_below_every(decl, actual.members)
+        else
+          check_below_shape(decl, actual)
+        end
+      end
+
+      private def check_below_union(decl : IR::Type, union : IR::Type::Union) : Reason?
+        reasons = [] of Reason
+        union.members.each do |member|
+          reason = check_below(decl, member)
+          return unless reason
+          reasons << reason
+        end
+        UnionReason.new(reasons)
+      end
+
+      private def check_below_shape(decl : IR::Type, actual : IR::Type) : Reason?
+        case decl
+        when IR::Type::NilTy, IR::Type::BoolTy, IR::Type::IntTy, IR::Type::FloatTy, IR::Type::StringTy, IR::Type::SymbolTy
+          return if decl.class == actual.class
+          MismatchReason.new(decl, actual)
+        when IR::Type::Nominal
+          check_below_nominal(decl, actual)
+        when IR::Type::Tuple
+          check_below_tuple(decl, actual)
+        when IR::Type::Proc
+          check_below_proc(decl, actual)
+        else
+          unsupported(decl, actual)
+        end
+      end
+
+      private def check_below_nominal(decl : IR::Type::Nominal, actual : IR::Type) : Reason?
+        unless actual.is_a?(IR::Type::Nominal)
+          return MismatchReason.new(decl, actual)
+        end
+        return NominalNameReason.new(decl.name, actual.name) unless decl.name == actual.name
+        return NominalArityReason.new(decl.args.size, actual.args.size) unless decl.args.size == actual.args.size
+        check_below_list(decl.args, actual.args)
+      end
+
+      private def check_below_tuple(decl : IR::Type::Tuple, actual : IR::Type) : Reason?
+        unless actual.is_a?(IR::Type::Tuple)
+          return MismatchReason.new(decl, actual)
+        end
+        return TupleArityReason.new(decl.elems.size, actual.elems.size) unless decl.elems.size == actual.elems.size
+        check_below_list(decl.elems, actual.elems)
+      end
+
+      private def check_below_proc(decl : IR::Type::Proc, actual : IR::Type) : Reason?
+        unless actual.is_a?(IR::Type::Proc)
+          return MismatchReason.new(decl, actual)
+        end
+        return ProcArityReason.new(decl.params.size, actual.params.size) unless decl.params.size == actual.params.size
+        if reason = check_list(decl.params, actual.params)
+          return reason
+        end
+        check_below(decl.ret, actual.ret)
       end
 
       private def primitive(decl : IR::Type, actual : IR::Type) : Reason?
@@ -129,8 +226,8 @@ module Tartan
         MismatchReason.new(decl, actual)
       end
 
-      # Intersections, procedure types and records are outside the supported
-      # declaration fragment, matching Lean's `DeclTy`.
+      # Intersections and records are outside the supported declaration
+      # fragment, matching Lean's `DeclTy`.
       private def unsupported(decl : IR::Type, actual : IR::Type) : Reason?
         MismatchReason.new(decl, actual)
       end
@@ -158,10 +255,45 @@ module Tartan
         check_list(decl.elems, actual.elems)
       end
 
+      private def check_proc(decl : IR::Type::Proc, actual : IR::Type) : Reason?
+        unless actual.is_a?(IR::Type::Proc)
+          return MismatchReason.new(decl, actual)
+        end
+        return ProcArityReason.new(decl.params.size, actual.params.size) unless decl.params.size == actual.params.size
+        if reason = check_below_list(decl.params, actual.params)
+          return reason
+        end
+        check(decl.ret, actual.ret)
+      end
+
       private def check_list(decls : Array(IR::Type), actuals : Array(IR::Type)) : Reason?
         decls.each_with_index do |decl, index|
           reason = check(decl, actuals[index])
           return ElementReason.new(index, reason) if reason
+        end
+        nil
+      end
+
+      private def check_below_list(decls : Array(IR::Type), actuals : Array(IR::Type)) : Reason?
+        decls.each_with_index do |decl, index|
+          reason = check_below(decl, actuals[index])
+          return ElementReason.new(index, reason) if reason
+        end
+        nil
+      end
+
+      private def check_below_all(decls : Array(IR::Type), actual : IR::Type) : Reason?
+        decls.each_with_index do |decl, index|
+          reason = check_below(decl, actual)
+          return ElementReason.new(index, reason) if reason
+        end
+        nil
+      end
+
+      private def check_below_every(decl : IR::Type, actuals : Array(IR::Type)) : Reason?
+        actuals.each do |actual|
+          reason = check_below(decl, actual)
+          return reason if reason
         end
         nil
       end

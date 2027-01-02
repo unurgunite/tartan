@@ -1084,18 +1084,35 @@ module Tartan
           @tail_call = false
           receiver = node.receiver.try { |child| translate_expr(child) }
           args = node.args.map { |arg| translate_expr(arg) }
-          record_call_site(node, receiver, args)
           call_purity = purity(node, receiver)
-          # A pure or read-only call cannot change what an instance variable
-          # holds; anything else may, so what was written before it is dropped.
-          unless call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
-            @ivars.clear
-            @ivar_narrowing.clear
-            @globals.clear
-          end
+          clear_call_facts(call_purity)
           block = node.block
-          return plain_call(node, receiver, args, call_purity, tail) unless block
-          body = translate_block(block, node, receiver)
+          return translate_block_call(node, receiver, args, call_purity, tail, block) if block
+          record_call_site(node, receiver, args)
+          plain_call(node, receiver, args, call_purity, tail)
+        end
+
+        # A pure or read-only call cannot change what an instance variable
+        # holds; anything else may, so what was written before it is dropped.
+        private def clear_call_facts(call_purity : IR::Purity) : Nil
+          return if call_purity == IR::Purity::Pure || call_purity == IR::Purity::ReadOnly
+          @ivars.clear
+          @ivar_narrowing.clear
+          @globals.clear
+        end
+
+        private def translate_block_call(
+          node : CallNode,
+          receiver : IR::Expr?,
+          args : Array(IR::Expr),
+          call_purity : IR::Purity,
+          tail : Bool,
+          block : BlockNode,
+        ) : IR::Expr
+          param_types = block_param_types(node.name, receiver.try(&.static_type.normalize), block.params.size)
+          body = translate_block(block, param_types)
+          block_type = IR::Type::Proc.new(param_types, body.static_type.normalize)
+          record_call_site(node, receiver, args, block_type)
           IR::Call.new(
             callee(node, receiver),
             args + [body],
@@ -1104,22 +1121,29 @@ module Tartan
           ).with_span(node.span)
         end
 
-        private def record_call_site(node : CallNode, receiver : IR::Expr?, args : Array(IR::Expr)) : Nil
+        private def record_call_site(
+          node : CallNode,
+          receiver : IR::Expr?,
+          args : Array(IR::Expr),
+          block_type : IR::Type? = nil,
+        ) : Nil
           span = node.span
           return unless span
+          @call_sites << build_call_site(node, receiver, args, block_type, span)
+        end
+
+        private def build_call_site(
+          node : CallNode,
+          receiver : IR::Expr?,
+          args : Array(IR::Expr),
+          block_type : IR::Type?,
+          span : IR::SourceSpan,
+        ) : CallSite
           self_receiver = node.receiver.nil? || node.receiver.is_a?(SelfNode)
-          @call_sites << CallSite.new(
-            @file,
-            span.start_line,
-            span.start_column,
-            @symbol,
-            @owner,
-            @class_method,
-            self_receiver,
-            self_receiver ? nil : receiver.try(&.static_type.normalize),
-            node.name,
-            args.map(&.static_type.normalize),
-            !node.block.nil?,
+          CallSite.new(
+            @file, span.start_line, span.start_column, @symbol, @owner, @class_method,
+            self_receiver, self_receiver ? nil : receiver.try(&.static_type.normalize),
+            node.name, args.map(&.static_type.normalize), !node.block.nil?, block_type,
           )
         end
 
@@ -1331,9 +1355,9 @@ module Tartan
         # rather than skipped.  It may run any number of times, including none,
         # so a local it assigns afterwards holds either the old type or the new
         # one, and its own parameters never leak into the method.
-        private def translate_block(block : BlockNode, node : CallNode, receiver : IR::Expr?) : IR::Expr
+        private def translate_block(block : BlockNode, param_types : Array(IR::Type)) : IR::Expr
           saved = @locals.dup
-          block_param_types(node.name, receiver.try(&.static_type.normalize), block.params.size).each_with_index do |type, index|
+          param_types.each_with_index do |type, index|
             name = block.params[index]?
             @locals[name] = type if name
           end

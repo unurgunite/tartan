@@ -110,6 +110,9 @@ module Tartan
               end
             end
             json.field "return_type", TypeText.render(signature.return_type)
+            if block = signature.block
+              json.field "block", TypeText.render(block)
+            end
           end
         end
 

@@ -113,6 +113,15 @@ describe Tartan::Backends::Lean4::Emitter do
     end
   end
 
+  it "rejects procedures of different arity" do
+    inferred = Tartan::IR::Type::Proc.new([] of Tartan::IR::Type, rules_int)
+    declared = Tartan::IR::Type::Proc.new([rules_int], Tartan::IR::Type::Top.new)
+
+    expect_raises(Tartan::Backends::Lean4::Emitter::UnsupportedSubtyping, /cannot emit a proof/) do
+      emit_rules(no_params(declared, Tartan::IR::Literal.new(1, inferred)))
+    end
+  end
+
   it "rejects tuple elements of different arity" do
     inferred = Tartan::IR::Type::Tuple.new([rules_int])
     declared = Tartan::IR::Type::Tuple.new([rules_int, rules_string])

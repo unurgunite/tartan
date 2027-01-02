@@ -63,7 +63,7 @@ describe Tartan::Contracts::Converter do
     init.params.first.kind.should eq(Tartan::Contracts::Declarations::Kind::Optional)
     init.params.first.type.should eq(Tartan::IR::Type::Union.new([
       Tartan::IR::Type::Proc.new([
-        Tartan::IR::Type::Nominal.new("Diagnostic"),
+        Tartan::IR::Type::Nominal.new("Parser::Diagnostic"),
       ], Tartan::IR::Type::Top.new),
       Tartan::IR::Type::NilTy.new,
     ]).normalize)
@@ -71,9 +71,18 @@ describe Tartan::Contracts::Converter do
     each = converter_signature(result, "Parser::Engine#each")
     each.params.should be_empty
     each.return_type.should eq(Tartan::IR::Type::Top.new)
+    each.block.should eq(Tartan::IR::Type::Proc.new([
+      Tartan::IR::Type::IntTy.new,
+    ], Tartan::IR::Type::Top.new))
     maybe = converter_signature(result, "Parser::Engine#maybe")
     maybe.params.should be_empty
     maybe.return_type.should eq(Tartan::IR::Type::Top.new)
+    maybe.block.should eq(Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::Proc.new([
+        Tartan::IR::Type::StringTy.new,
+      ], Tartan::IR::Type::Top.new),
+      Tartan::IR::Type::NilTy.new,
+    ]).normalize)
 
     column = converter_signature(result, "Parser::Engine#column_range")
     column.return_type.should eq(Tartan::IR::Type::Nominal.new("Range", [Tartan::IR::Type::IntTy.new]))
@@ -91,6 +100,12 @@ describe Tartan::Contracts::Converter do
     reloaded = loaded.lookup("Parser::Engine", "callback", false)
     reloaded.should_not be_nil
     reloaded.try(&.params.first.type).should eq(callback.params.first.type)
+    reloaded_each = loaded.lookup("Parser::Engine", "each", false)
+    reloaded_each.should_not be_nil
+    reloaded_each.try(&.block).should eq(each.block)
+    reloaded_maybe = loaded.lookup("Parser::Engine", "maybe", false)
+    reloaded_maybe.should_not be_nil
+    reloaded_maybe.try(&.block).should eq(maybe.block)
   end
 
   it "still diagnoses a procedure type with an unsupported parameter type" do
@@ -309,6 +324,11 @@ describe Tartan::Contracts::Converter do
       Tartan::IR::Type::Nominal.new("Array", [Tartan::IR::Type::IntTy.new]),
       Tartan::IR::Type::Nominal.new("Hash", [Tartan::IR::Type::SymbolTy.new, Tartan::IR::Type::IntTy.new]),
       Tartan::IR::Type::Tuple.new([Tartan::IR::Type::IntTy.new, Tartan::IR::Type::StringTy.new]),
+      Tartan::IR::Type::Proc.new([Tartan::IR::Type::IntTy.new], Tartan::IR::Type::StringTy.new),
+      Tartan::IR::Type::Proc.new([
+        Tartan::IR::Type::IntTy.new,
+        Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]),
+      ], Tartan::IR::Type::Top.new),
       Tartan::IR::Type::Nominal.new("Array", [
         Tartan::IR::Type::Union.new([Tartan::IR::Type::StringTy.new, Tartan::IR::Type::NilTy.new]),
       ]),

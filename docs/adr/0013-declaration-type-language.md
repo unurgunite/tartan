@@ -4,7 +4,7 @@
 
 The declarations document is the only way a method's promised types enter TARTAN from outside. `CONTRACTS.md`
 describes its type language: primitives (with the spellings RBS and Sorbet use), unions joined with `|`, a nilable
-suffix, generic arguments in parentheses, tuples, `untyped`/`void` as `Top` and `self` as a marker the frontend
+suffix, generic arguments in parentheses, tuples, procedures, `untyped`/`void` as `Top` and `self` as a marker the frontend
 resolves. `Contracts::TypeParser` reads that text into `Tartan::IR::Type`, and `Contracts::Converter::TypeText` renders
 an IR type back into the same text when `tartan declarations` writes a document.
 
@@ -21,17 +21,21 @@ without any test noticing.
 
 Add `Tartan.Decl` in `lean/Tartan/Decl.lean`, a model of the declaration type language next to the kernel's `Ty`:
 
-- `DeclTy` has constructors for the primitives, `selfTy`, generic `nominal(name, args)`, `union(members)` and
-  `tuple(elems)` — exactly the shape the text grammar can express.
+- `DeclTy` has constructors for the primitives, `selfTy`, generic `nominal(name, args)`, `union(members)`,
+  `tuple(elems)` and `proc(params, ret)` — exactly the shape the text grammar can express.
 - `Meaning : DeclTy → Ty → Prop` relates a declaration type to the concrete types it accepts: `top` accepts anything,
   `selfTy` accepts anything (the frontend resolves `self` to the owning type before the goal is formed), `bot` has no
-  introduction rule, a union accepts a type accepted by one of its members, and a nominal or tuple accepts a nominal or
-  tuple whose arguments are accepted pointwise (`MeaningList`).
+  introduction rule, a union accepts a type accepted by one of its members, a nominal or tuple accepts a nominal or
+  tuple whose arguments are accepted pointwise (`MeaningList`), and a procedure accepts a procedure whose parameters
+  are above the declared parameters (`BelowList`, contravariant: declared parameters are below the accepted
+  procedure's parameters) and whose result the declared result accepts.
 - `toTy` translates a declaration type into a kernel type: primitives map to themselves, `selfTy` becomes `top`,
-  nominals, unions and tuples keep their shape.
+  nominals, unions, tuples and procedures keep their shape.
 - `meaning_sound` proves that acceptance implies subtyping of that translation
-  (`Meaning d t → Subtype t (toTy d)`), with `meaningList_subtypeList` for argument lists, so a declaration goal is not
-  a fresh relation bolted onto `Ty` but a readable description of the existing subtyping order.
+  (`Meaning d t → Subtype t (toTy d)`), with `meaningList_subtypeList` for argument lists and the `Below`/`BelowList`
+  relation for the contravariant procedure-parameter direction, so a declaration goal is not a fresh relation bolted
+  onto `Ty` but a readable description of the existing subtyping order. The executable `check`/`checkBelow` mirror
+  these rules, and `check_none_iff`/`checkBelow_none_iff` prove the checker and the relations agree.
 - Union reasoning is proved rather than assumed: `meaning_union_iff`, `meaning_union_cons`, `meaning_union_singleton`,
   `meaning_union_append`, `meaning_union_perm` (member order does not change the accepted set) and `meaning_flatten`
   (a nested union accepts exactly what the flattened union accepts).
@@ -40,8 +44,9 @@ Add `Tartan.Decl` in `lean/Tartan/Decl.lean`, a model of the declaration type la
   argument to its non-nil member would silently narrow the goal and must be refused instead.
 
 `lean/Tartan/Tests/DeclSemantics.lean` exercises the model: a nilable array accepts an array of nils and is sound, union
-order does not matter, nested unions flatten, tuple translation keeps element order, and dropping `nil` from a generic
-argument rejects a previously accepted value. `#print axioms` shows `meaning_sound` and its list companion depend only
+order does not matter, nested unions flatten, tuple translation keeps element order, procedure parameters are checked
+contravariantly and the return covariantly, and dropping `nil` from a generic argument rejects a previously accepted
+value. `#print axioms` shows `meaning_sound` and its list companion depend only
 on `propext` and `Quot.sound`, the union lemmas on `propext` alone, and the negative example on no axioms.
 
 ## Consequences
@@ -56,5 +61,6 @@ reads it, and neither is extracted from `DeclTy`; the round trip is checked by e
 (`spec/tartan/contracts/converter_spec.cr` renders the supported fragment and requires `TypeParser` to parse it back to
 the same normalized type), not by a theorem. Both sides therefore stay in the trusted base listed in
 [THREAT-MODEL.md](../../THREAT-MODEL.md), and a proof that some declaration text maps to a `DeclTy` is only as good as
-the parser that produced it. Full RBS and Sorbet surfaces — overloads, block and procedure types, intersections, method
-generics — remain outside the model and are diagnosed by the converter rather than guessed at.
+the parser that produced it. Procedure types are now inside the model, and RBS block clauses are stored on the
+signature as their procedure type rather than becoming a parameter. Full RBS and Sorbet surfaces — overloads,
+intersections and method generics — remain outside the model and are diagnosed by the converter rather than guessed at.

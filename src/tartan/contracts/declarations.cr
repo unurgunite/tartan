@@ -27,9 +27,9 @@ module Tartan
       # `keyword` parameters are bindable: a default value is evaluated at call
       # time, so inside the body the parameter already has its declared type,
       # and a keyword parameter is passed by name rather than by position.  A
-      # `rest`, `keyword_rest` or `block` parameter changes the calling
-      # convention the IR does not model, so a signature that carries one makes
-      # the method a cutoff rather than a guess.
+      # `rest`, `keyword_rest` or explicit `block` parameter changes the
+      # calling convention the IR does not model, so a signature that carries
+      # one makes the method a cutoff rather than a guess.
       enum Kind
         Required
         Optional
@@ -83,6 +83,9 @@ module Tartan
         getter? class_method : Bool
         getter params : Array(Parameter)
         getter return_type : IR::Type
+        # The method's block clause, when it has one: a procedure type for a
+        # required block or a union with nil for an optional block.
+        getter block : IR::Type?
 
         def initialize(
           @owner : String?,
@@ -90,6 +93,7 @@ module Tartan
           @class_method : Bool,
           @params : Array(Parameter),
           @return_type : IR::Type,
+          @block : IR::Type? = nil,
         )
         end
 
@@ -101,8 +105,8 @@ module Tartan
         end
 
         # Whether every parameter can be bound to a local.  A rest, keyword-rest
-        # or block parameter describes a call the frontends cannot translate, so
-        # the method becomes a cutoff.
+        # or explicit block parameter describes a call the frontends cannot
+        # translate, so the method becomes a cutoff.
         def bindable? : Bool
           params.all? { |param| BINDABLE_KINDS.includes?(param.kind) }
         end
@@ -118,6 +122,9 @@ module Tartan
               io << param.canonical_json
             end
             io << %(],"return_type":) << return_type.to_lean.inspect
+            if block = @block
+              io << %(,"block":) << block.to_lean.inspect
+            end
             io << '}'
           end
         end
@@ -255,6 +262,7 @@ module Tartan
         getter? class_method : Bool = false
         getter params : Array(RawParameter)
         getter return_type : String
+        getter block : String? = nil
       end
 
       private struct RawParameter
@@ -365,7 +373,11 @@ module Tartan
         params = raw.params.map do |param|
           Parameter.new(param.name, TypeParser.parse(param.type), Kind.from_token(param.kind))
         end
-        Signature.new(raw.owner, raw.method, raw.class_method?, params, TypeParser.parse(raw.return_type))
+        block = raw.block.try do |text|
+          raise Error.new("declaration #{raw.method.inspect} has an empty block type") if text.strip.empty?
+          TypeParser.parse(text)
+        end
+        Signature.new(raw.owner, raw.method, raw.class_method?, params, TypeParser.parse(raw.return_type), block)
       end
 
       private def validate_signature(raw : RawSignature) : Nil
