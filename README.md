@@ -954,7 +954,9 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
   integers holds strings too, so a later read is that union rather than the element type from before the write. The same
   holds for a hash, whose keys and values are both widened by `h[:k] = v`, and for a collection held in an instance
   variable: `@items = []; @items[0] = "x"` leaves `@items` holding strings. A hash answers for its keys as well as its
-  values, so `{a: 1}.keys` is an array of symbols and `h.map { |key, value| key }` an array of keys. A key the hash
+  values, so `{a: 1}.keys` is an array of symbols and `h.map { |key, value| key }` an array of keys. Methods that
+  return an entry (`first`, `min`, `max`, `min_by`, `max_by`, `find`, `detect`) give a key/value tuple or `nil`, and
+  `to_a`, `entries`, `sort` and `sort_by` give an array of those pairs. A key the hash
   cannot hold is a check rather than a guess: `{a: 1}["x"]` is `nil`, since a hash keyed by symbols has no string key,
   while `{a: 1, "b" => 2}` carries both kinds as `Hash[String | Symbol, Int]` and answers the value or `nil` for either.
   On docscribe with its signatures imported this took the number of goals that say something from 317 to 373 over six
@@ -973,14 +975,21 @@ The supported subset is the same shape as Crystal's, with Ruby spelling:
 - Blocks. The body is translated rather than skipped, with the parameters bound from the receiver: `[1, 2].each { |x|
   x + 1 }` knows `x` is an `Int`, `{a: 1}.each { |k, v| v }` knows the value is one, and `"ab".each_char { |c| c }`
   knows `c` is a `String`. Where the receiver says nothing the parameter is `Top`, and the body still has to prove what
-  it claims. The call's result comes from the callee, not from the block: `each`, `select`, `sort_by` and
-  `each_with_index` return the receiver, `map` returns an array of what the block produced, and `find` returns an
-  element or `nil`. Since a block may run zero times, a local it assigns holds either its old type or the new one after
-  the call. A block with several parameters destructures an array element: a tuple binds its members by position and
-  binds `nil` past the end, an inner `Array(T)` binds `T | nil` at every position because its length is not known,
-  and an element whose shape is unknown (a plain value, an unparameterised or nested generic, or a type that may
-  implement `to_ary`) binds `Top`, since the block may receive either a destructured array or the value itself. A
-  block parameter that splats, and a call whose callee is unknown, fall back to the ordinary call rules.
+  it claims. The call's result comes from the callee, not from the block: `each`, `select` and `each_with_index`
+  return the receiver, `sort_by` returns an array of the sorted elements (entry pairs for a hash), `map` returns an
+  array of what the block produced, and `find` returns an element or `nil`. Since a block may run zero times, a local
+  it assigns holds either its old type or the new one after
+  the call. A block with several parameters destructures an array element: a tuple binds its members by position,
+  including nested tuple and array members, and binds `nil` past the end; an inner `Array(T)` binds `T | nil` at every
+  position because its length is not known; and a nominal whose same-file or declared `to_ary` has a known `Array` or
+  `Tuple` return type binds from that shape. Any other nominal, unparameterised array, union or `to_ary` result whose
+  shape is unknown binds `Top`, since the block may receive either a destructured array or the value itself. A hash
+  yields its key and value to every method whose block walks entries (`each`, `each_pair`, `map`, `filter_map`, `find`,
+  `any?`, `min_by`, `sort_by` and their aliases): one parameter receives the pair as a tuple, two receive the key and
+  value, and parameters past those bind `nil`; `each_key`/`transform_keys` bind the key, `each_value`/
+  `transform_values` the value, `each_with_index` the pair and an index, and `each_with_object` the pair and an
+  unknown object. A block parameter that splats, and a call whose callee is unknown, fall back to the ordinary call
+  rules.
 
 The command line reads both languages: `tartan ir notes.rb` and `tartan verify notes.rb` pick the frontend from the
 extension, and `tartan verify` prints one block per method because a file holds many.

@@ -872,6 +872,7 @@ module Tartan
           end
           name = node.name.to_s
           args = node.type_vars.map { |arg| type_of(arg, span, seen, namespace) }
+          return IR::Type::Tuple.new(args) if name == "Tuple"
           IR::Type::Nominal.new(name, args)
         end
 

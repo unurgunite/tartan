@@ -68,6 +68,9 @@ module Tartan
         end
 
         @types = Hash(String, IR::Type).new
+        # Return types written on the definition itself, such as Crystal
+        # annotations.  Kept apart from `@types`, which holds body types.
+        @declared = Hash(String, IR::Type).new
         @defined = Set(String).new
         @edges = Hash(String, Edges).new
         @prepended = Set(String).new
@@ -175,6 +178,25 @@ module Tartan
           nil
         end
 
+        # The return type written on a same-file definition, when there is one.
+        # It answers a question such as a `to_ary` shape even when the body
+        # itself could not be typed, and it follows the same class and mixin
+        # lookup as `lookup`.
+        def declared_return(owner : String?, name : String, arity : Int32, class_method : Bool) : IR::Type?
+          exact = key(owner, name, arity, class_method)
+          return if prepended?(owner) && prepended_definition?(owner, name, arity)
+          found = @declared[exact]?
+          return found if found
+          return if @defined.includes?(exact)
+          modules_of(owner, class_method).each do |mod|
+            mixed = key(mod, name, arity, false)
+            found = @declared[mixed]?
+            return found if found
+            return if @defined.includes?(mixed)
+          end
+          nil
+        end
+
         def size : Int32
           @types.size
         end
@@ -249,7 +271,11 @@ module Tartan
           declarations : Contracts::Declarations::Set?,
           constants : Hash(String, IR::Type),
         ) : IR::Type?
-          @defined << key(owner, node.name, node.params.size, node.class_method?)
+          exact = key(owner, node.name, node.params.size, node.class_method?)
+          @defined << exact
+          if declared = node.return_type
+            @declared[exact] = declared.normalize
+          end
           @names << key(owner, node.name, node.class_method?)
           learn_ivars(owner, node, declarations)
           learn_class_ivars(owner, node, declarations)

@@ -465,8 +465,41 @@ describe Tartan::Frontends::Crystal::Frontend do
     method = result.methods.first
     expected = Tartan::IR::Type::Union.new([int_type, Tartan::IR::Type::NilTy.new]).normalize
     method.params[0].type.normalize.should eq(expected)
-    method.params[1].type.should eq(Tartan::IR::Type::Nominal.new("Tuple", [string_type, int_type] of Tartan::IR::Type))
+    method.params[1].type.should eq(Tartan::IR::Type::Tuple.new([string_type, int_type] of Tartan::IR::Type))
     method.params[2].type.should eq(Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type))
+  end
+
+  it "keeps nested tuple and array shapes distinct" do
+    source = "def take(rows : Array(Tuple(String, Array(Int32)))) : Int32\n  1\nend"
+    method = single_method(source)
+    expected = Tartan::IR::Type::Nominal.new(
+      "Array",
+      [Tartan::IR::Type::Tuple.new([
+        string_type,
+        Tartan::IR::Type::Nominal.new("Array", [int_type] of Tartan::IR::Type),
+      ] of Tartan::IR::Type)] of Tartan::IR::Type,
+    )
+    method.params.first.type.normalize.should eq(expected)
+  end
+
+  it "types a hash pair result from its key and value types" do
+    source = <<-CR
+      def first_pair(table : Hash(String, Int32))
+        table.first
+      end
+
+      def entries(table : Hash(String, Int32))
+        table.to_a
+      end
+      CR
+    result = translate_source(source)
+    pair = Tartan::IR::Type::Tuple.new([string_type, int_type] of Tartan::IR::Type)
+    result.methods.find!(&.name.==("first_pair")).body.static_type.normalize.should eq(
+      Tartan::IR::Type::Union.new([pair, Tartan::IR::Type::NilTy.new]).normalize
+    )
+    result.methods.find!(&.name.==("entries")).body.static_type.normalize.should eq(
+      Tartan::IR::Type::Nominal.new("Array", [pair] of Tartan::IR::Type)
+    )
   end
 
   it "follows a relative require to find an alias declared in another file" do
