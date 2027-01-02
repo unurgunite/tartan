@@ -8,8 +8,16 @@ integer type, in one of two shapes:
   `len`;
 - **subtractive** — `len > orig - pos`: the check cannot wrap.
 
-The obligation is `len ≤ orig - pos` after the clamp. A rejected proof is called refuted only when Lean accepts the
-negated bound at one concrete input; otherwise the obligation stays a cutoff.
+Recognised forms also include non-strict comparisons (`<=`, `>=`), the check as one disjunct of `||`, and the
+reordered subtraction `orig - len < pos` (emitted with its source condition because wrapping can make the two
+comparisons differ).
+
+The obligation is `len ≤ orig - pos` after the clamp, under the dominating path conditions that name the clamp
+variables. Dominating `if`/`else` comparisons (variable–constant or variable–variable) are carried as Lean
+hypotheses; a condition is dropped when a branch can bypass the clamp, a variable it names is reassigned or written
+indirectly, or a label clears the path. A rejected proof is called refuted only when Lean accepts the negated bound
+at one concrete input that also satisfies the preconditions; otherwise the obligation stays a cutoff. Witness search
+uses the actual source condition for forms whose model condition differs from it.
 
 ## Recipe
 
@@ -44,36 +52,41 @@ the `CRuby corpus` job.
 
 `tartan c-verify` emits two kinds of obligation: length clamps (the two shapes above) and element-access bounds
 (`RARRAY_AREF`/`RARRAY_PTR`/`RSTRING_PTR` accesses with an index and length). The sweep records both; the table
-below lists every clamp obligation, and the 219 bounds obligations (1 proven, 218 refuted at `index = 0, len = 0`
-because the model has no path preconditions) are listed in `scripts/cruby_clamps.json`.
+below lists every clamp obligation, and the 219 bounds obligations (1 proven, 218 refuted at `index = 0, len = 0`)
+are listed in `scripts/cruby_clamps.json`. Bounds obligations keep the existing guard model; path preconditions are
+attached to clamp obligations.
 
-The clamp sweep also recognises equivalent reorderings and folded constants of the two shapes and reports other
-clamp-shaped statements whose condition names their variables as `unrecognised` cutoffs with a reason. The
-refuted obligation is `string.c:7078 rb_str_slice_bang` (`if (beg + len > slen) len = slen - beg;`), an additive
-clamp written with the comparison sides swapped. Its witness uses unconstrained inputs (`orig = 0`), which the
-function's earlier `beg != 0` branch excludes; the obligation model has no preconditions. The six cutoffs are
-`||`-combined or offset clamp shapes that the recogniser reports as `unrecognised`.
+The clamp sweep also recognises equivalent reorderings, folded constants, non-strict comparisons and disjunctive
+checks, and reports other clamp-shaped statements whose condition names their variables as `unrecognised` cutoffs
+with a reason. The five refuted clamp obligations are:
+`string.c:7078 rb_str_slice_bang` (`if (beg + len > slen) len = slen - beg;`), an additive clamp written with the
+comparison sides swapped; `array.c:1762 ary_subseq_len` and `array.c:2404 ary_splice`, whose `||`-combined
+additive checks are still refuted on inputs that satisfy their guards; and `string.c:5323 rb_str_rindex` /
+`string.c:5458 rb_str_byterindex`, whose reordered subtraction is refuted on inputs with `len >= slen`. The
+witnesses satisfy the derived preconditions (for `rb_str_slice_bang`, `len > 0` and `beg != 0`). The two remaining
+cutoffs, `compile.c:1138 calc_padding` and `gc.c:12812 gc_profile_record_get`, are clamp-shaped statements whose
+conditions do not bound the stored value the way the stored expression does.
 
 | File | Function | Line | Verdict |
 |---|---|---|---|
-| `array.c` | `ary_subseq_len` | 1762 | cutoff |
-| `array.c` | `ary_splice` | 2404 | cutoff |
+| `array.c` | `ary_subseq_len` | 1762 | refuted |
+| `array.c` | `ary_splice` | 2404 | refuted |
 | `array.c` | `ary_slice_bang_by_rb_ary_splice` | 4631 | proven |
 | `array.c` | `binomial_coefficient` | 7537 | proven |
 | `compile.c` | `calc_padding` | 1138 | cutoff |
 | `gc.c` | `gc_profile_record_get` | 12812 | cutoff |
 | `re.c` | `match_aref` | 3321 | proven |
 | `string.c` | `rb_str_subpos` | 3575 | proven |
-| `string.c` | `rb_str_rindex` | 5323 | cutoff |
-| `string.c` | `rb_str_byterindex` | 5458 | cutoff |
+| `string.c` | `rb_str_rindex` | 5323 | refuted |
+| `string.c` | `rb_str_byterindex` | 5458 | refuted |
 | `string.c` | `rb_str_update` | 6642 | proven |
 | `string.c` | `rb_str_slice_bang` | 7078 | refuted |
 | `string.c` | `rb_str_bit_count` | 8939 | proven |
 | `string.c` | `rb_str_bit_index` | 9079 | proven |
 | `string.c` | `str_byte_substr` | 9380 | proven |
 
-Counts: 114 top-level `.c` files, 114 parsed by Clang, 39 with obligations (234 in total: 9 proven, 219 refuted,
-6 cutoff). The clamp obligations are 15 in 5 files (8 proven, 1 refuted, 6 cutoff); the other 219 are element-access
+Counts: 114 top-level `.c` files, 114 parsed by Clang, 39 with obligations (234 in total: 9 proven, 223 refuted,
+2 cutoff). The clamp obligations are 15 in 5 files (8 proven, 5 refuted, 2 cutoff); the other 219 are element-access
 bounds obligations (1 proven, 218 refuted).
 
 The check command is:
@@ -103,9 +116,9 @@ locals to have an integer type, and `spec/fixtures/cruby_c/slice_clamp_pointer.c
 
 - Two shapes only. `orig < len + pos`, `pos <= orig - len` or a clamp inside a helper the walk does not read are
   invisible (false negative), not cutoffs.
-- The obligation covers the clamp's own bound. It does not state the function's preconditions on `pos` and `len`, so a
-  proven verdict says nothing about the surrounding checks and a witness may sit on an input the surrounding branches
-  exclude.
+- Path preconditions cover dominating comparisons over integer locals; loop-carried conditions, facts established
+  inside a switch or after a label, conditions on pointer/string fields or helper calls, and variables written
+  indirectly are not carried, so such obligations stay unconditional.
 - The witness search draws from a boundary pool around 0, 1 and the `Int64` extremes plus their complements, and stays
   a cutoff until Lean accepts a witness.
 - The sweep configures the pinned tree so CRuby's generated `ruby/config.h` exists; hand-running `c-verify` on an

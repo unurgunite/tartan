@@ -16,8 +16,8 @@
       "file": "array.c",
       "line": 1762,
       "function": "ary_subseq_len",
-      "shape": "unrecognised",
-      "verdict": "cutoff"
+      "shape": "additive",
+      "verdict": "refuted"
     },
     {
       "file": "array.c",
@@ -58,8 +58,8 @@
       "file": "array.c",
       "line": 2404,
       "function": "ary_splice",
-      "shape": "unrecognised",
-      "verdict": "cutoff"
+      "shape": "additive",
+      "verdict": "refuted"
     },
     {
       "file": "array.c",
@@ -1395,15 +1395,15 @@
       "file": "string.c",
       "line": 5323,
       "function": "rb_str_rindex",
-      "shape": "unrecognised",
-      "verdict": "cutoff"
+      "shape": "subtractive",
+      "verdict": "refuted"
     },
     {
       "file": "string.c",
       "line": 5458,
       "function": "rb_str_byterindex",
-      "shape": "unrecognised",
-      "verdict": "cutoff"
+      "shape": "subtractive",
+      "verdict": "refuted"
     },
     {
       "file": "string.c",
@@ -1646,8 +1646,8 @@
   ],
   "counts": {
     "proven": 9,
-    "refuted": 219,
-    "cutoff": 6
+    "refuted": 223,
+    "cutoff": 2
   },
   "parse_errors": []
 }

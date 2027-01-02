@@ -144,7 +144,14 @@ module Tartan
         lake : String,
         width : Backends::Lean4::CrubyEmitter::Width,
       ) : String
+        type = width.type_name
         normal = "#{clamp.function}|#{clamp.shape}|#{clamp.orig}|#{clamp.pos}|#{clamp.len}|#{width}"
+        unless clamp.preconditions.empty?
+          normal += "|" + clamp.preconditions.map(&.to_lean(type)).join(";")
+        end
+        if clamp.condition_expr
+          normal += "|" + clamp.lean_condition(type)
+        end
         Cache.obligation_key(normal, workspace, lake)
       end
 
@@ -190,17 +197,22 @@ module Tartan
         false
       end
 
-      # Looks for an input the clamp bound fails at, evaluating the two shapes
-      # with wrapping arithmetic at the platform width.  The search tries the
-      # boundary pool, then values built by inverting a pool member (`-x`,
-      # `x - 1`, `x + 1`, `max - x`) so a failure at an internal point is still
-      # found; a verdict of refuted still needs Lean to accept the witness
-      # module.
+      # Looks for an input the clamp bound fails at, evaluating the condition
+      # with wrapping arithmetic at the platform width.  Values that violate a
+      # path precondition are discarded.  The search tries the boundary pool,
+      # then values built by inverting a pool member (`-x`, `x - 1`, `x + 1`,
+      # `max - x`) so a failure at an internal point is still found; a verdict
+      # of refuted still needs Lean to accept the witness module.
       def witness_for(clamp : Frontends::CrubyC::Clamp, width : Backends::Lean4::CrubyEmitter::Width = Backends::Lean4::CrubyEmitter::Width::W64) : Backends::Lean4::CrubyEmitter::Witness?
         pool = search_pool(width)
+        values = {} of String => Int64
         pool.each do |orig|
+          values[clamp.orig] = orig
           pool.each do |pos|
+            values[clamp.pos] = pos
             pool.each do |len|
+              values[clamp.len] = len
+              next unless clamp.preconditions.all?(&.holds?(values))
               next unless clamp_value(clamp, orig, pos, len, width) > wrap_sub(orig, pos, width)
               return Backends::Lean4::CrubyEmitter::Witness.new(orig, pos, len)
             end
@@ -224,10 +236,67 @@ module Tartan
       end
 
       private def clamp_value(clamp : Frontends::CrubyC::Clamp, orig : Int64, pos : Int64, len : Int64, width : Backends::Lean4::CrubyEmitter::Width) : Int64
-        if clamp.shape.additive?
-          orig < wrap_add(pos, len, width) ? wrap_sub(orig, pos, width) : len
+        if condition_holds?(clamp, orig, pos, len, width)
+          wrap_sub(orig, pos, width)
         else
-          len > wrap_sub(orig, pos, width) ? wrap_sub(orig, pos, width) : len
+          len
+        end
+      end
+
+      private def condition_holds?(clamp : Frontends::CrubyC::Clamp, orig : Int64, pos : Int64, len : Int64, width : Backends::Lean4::CrubyEmitter::Width) : Bool
+        if expr = clamp.condition_expr
+          values = {clamp.orig => orig, clamp.pos => pos, clamp.len => len}
+          eval_condition(expr, values, width)
+        elsif clamp.shape.additive?
+          orig < wrap_add(pos, len, width)
+        else
+          len > wrap_sub(orig, pos, width)
+        end
+      end
+
+      private def eval_condition(expr : Frontends::CrubyC::ClampExpr?, values : Hash(String, Int64), width : Backends::Lean4::CrubyEmitter::Width) : Bool
+        value = expr || return false
+        case value.op
+        when Frontends::CrubyC::ClampExpr::Op::And
+          eval_condition(value.left, values, width) && eval_condition(value.right, values, width)
+        when Frontends::CrubyC::ClampExpr::Op::Or
+          eval_condition(value.left, values, width) || eval_condition(value.right, values, width)
+        when Frontends::CrubyC::ClampExpr::Op::Not
+          !eval_condition(value.left, values, width)
+        else
+          eval_comparison(value, values, width)
+        end
+      end
+
+      private def eval_comparison(expr : Frontends::CrubyC::ClampExpr, values : Hash(String, Int64), width : Backends::Lean4::CrubyEmitter::Width) : Bool
+        left = eval_int(expr.left, values, width)
+        right = eval_int(expr.right, values, width)
+        case expr.op
+        when Frontends::CrubyC::ClampExpr::Op::Lt then left < right
+        when Frontends::CrubyC::ClampExpr::Op::Le then left <= right
+        when Frontends::CrubyC::ClampExpr::Op::Gt then left > right
+        when Frontends::CrubyC::ClampExpr::Op::Ge then left >= right
+        when Frontends::CrubyC::ClampExpr::Op::Eq then left == right
+        when Frontends::CrubyC::ClampExpr::Op::Ne then left != right
+        else                                           false
+        end
+      end
+
+      private def eval_int(expr : Frontends::CrubyC::ClampExpr?, values : Hash(String, Int64), width : Backends::Lean4::CrubyEmitter::Width) : Int64
+        value = expr || return 0_i64
+        case value.op
+        when Frontends::CrubyC::ClampExpr::Op::Var
+          values[value.name]? || 0_i64
+        when Frontends::CrubyC::ClampExpr::Op::Lit
+          value.literal
+        when Frontends::CrubyC::ClampExpr::Op::Add
+          wrap_add(eval_int(value.left, values, width), eval_int(value.right, values, width), width)
+        when Frontends::CrubyC::ClampExpr::Op::Sub
+          wrap_sub(eval_int(value.left, values, width), eval_int(value.right, values, width), width)
+        when Frontends::CrubyC::ClampExpr::Op::Neg
+          wrap_sub(0_i64, eval_int(value.left, values, width), width)
+        else
+          0_i64
         end
       end
 

@@ -43,41 +43,55 @@ module Tartan
         end
 
         # The module for one clamp, with the proof script for `len ≤ orig - pos`.
+        # Path preconditions become hypotheses of the theorem and `bv_decide`
+        # closes the bound when they make it hold.
         def emit(clamp : Frontends::CrubyC::Clamp, width : Width = Width::W64) : String
           type = width.type_name
           name = definition_name(clamp)
+          condition = clamp.lean_condition(type)
           String.build do |io|
             io.puts preamble
             io.puts "/-- `#{clamp.function}`: a clamp of `#{clamp.len}` to the remaining length. -/"
             io.puts "def #{name} (#{binder(clamp, type)}) : #{type} :="
-            io.puts "  if #{clamp.condition} then #{clamp.stored} else #{clamp.len}"
+            io.puts "  if #{condition} then #{clamp.stored} else #{clamp.len}"
             io.puts ""
-            io.puts "theorem #{name}_bound (#{binder(clamp, type)}) :"
-            io.puts "    #{name} #{clamp.orig} #{clamp.pos} #{clamp.len} ≤ #{clamp.orig} - #{clamp.pos} := by"
-            io.puts "  unfold #{name}"
-            io.puts "  split"
-            io.puts "  · exact #{type}.le_refl _"
-            io.puts "  · rename_i h"
-            io.puts "    rw [#{type}.le_iff_toInt_le]"
-            io.puts "    simp only [#{type}.lt_iff_toInt_lt] at h"
-            io.puts "    omega"
-            io.puts ""
+            emit_bound(io, clamp, name, type)
             io.puts "end Tartan.CRuby.Obligations"
           end
         end
 
+        private def emit_bound(io : IO, clamp : Frontends::CrubyC::Clamp, name : String, type : String) : Nil
+          io.puts "theorem #{name}_bound (#{binder(clamp, type)}) :"
+          clamp.preconditions.each_with_index do |precondition, index|
+            io.puts "    (h#{index} : #{precondition.to_lean(type)}) →"
+          end
+          io.puts "    #{name} #{clamp.orig} #{clamp.pos} #{clamp.len} ≤ #{clamp.orig} - #{clamp.pos} := by"
+          unless clamp.preconditions.empty?
+            io.puts "  intro #{Array.new(clamp.preconditions.size) { |index| "h#{index}" }.join(" ")}"
+          end
+          io.puts "  unfold #{name}"
+          io.puts "  bv_decide"
+        end
+
         # The module that refutes one clamp at a concrete input: the definition
-        # stays, the bound is replaced by its negation at the witness.
+        # stays, and the witness must satisfy the path preconditions as well as
+        # negate the bound.
         def emit_witness(clamp : Frontends::CrubyC::Clamp, witness : Witness, width : Width = Width::W64) : String
           type = width.type_name
           name = definition_name(clamp)
+          condition = clamp.lean_condition(type)
+          values = {clamp.orig => witness.orig, clamp.pos => witness.pos, clamp.len => witness.len}
           String.build do |io|
             io.puts preamble
             io.puts "/-- `#{clamp.function}`: counterexample to the clamp bound. -/"
             io.puts "def #{name} (#{binder(clamp, type)}) : #{type} :="
-            io.puts "  if #{clamp.condition} then #{clamp.stored} else #{clamp.len}"
+            io.puts "  if #{condition} then #{clamp.stored} else #{clamp.len}"
             io.puts ""
             io.puts "theorem #{name}_witness :"
+            unless clamp.preconditions.empty?
+              preconditions = clamp.preconditions.map { |precondition| "(#{precondition.to_lean_at(values, type)})" }.join(" ∧ ")
+              io.puts "    #{preconditions} ∧"
+            end
             io.puts "    ¬ (#{name} #{literal(witness.orig, width)} #{literal(witness.pos, width)} " \
                     "#{literal(witness.len, width)} " \
                     "≤ #{literal(witness.orig, width)} - #{literal(witness.pos, width)}) := by"
@@ -132,23 +146,13 @@ module Tartan
         end
 
         private def literal(value : Int64, width : Width) : String
-          max = width == Width::W64 ? Int64::MAX : Int32::MAX.to_i64
-          min = width == Width::W64 ? Int64::MIN : Int32::MIN.to_i64
-          type = width.type_name
-          if value == max
-            "#{type}.maxValue"
-          elsif value == min
-            "#{type}.minValue"
-          elsif value < 0
-            "(#{value} : #{type})"
-          else
-            "(#{value} : #{type})"
-          end
+          Frontends::CrubyC::ClampText.literal(value, width.type_name)
         end
 
         private def preamble : String
           String.build do |io|
             io.puts "import Tartan.CRuby"
+            io.puts "import Std.Tactic.BVDecide"
             io.puts ""
             io.puts "namespace Tartan.CRuby.Obligations"
             io.puts ""
