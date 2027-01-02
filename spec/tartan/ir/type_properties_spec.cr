@@ -45,9 +45,40 @@ describe Tartan::IR::Type do
     ].each do |type|
       normalized = type.normalize
       members = compound_members(normalized)
-      members.map(&.to_lean).each_cons(2).all? { |(left, right)| left <= right }.should be_true
+      keys = members.map(&.lean_key)
+      keys.each_cons(2).all? { |(left, right)| left <= right }.should be_true
       members.uniq.size.should eq(members.size)
     end
+  end
+
+  it "orders union members by the Lean canonical key" do
+    union = Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::IntTy.new,
+      Tartan::IR::Type::NilTy.new,
+      Tartan::IR::Type::BoolTy.new,
+    ]).normalize
+
+    union.as(Tartan::IR::Type::Union).members.map(&.to_lean).should eq([
+      "Tartan.Ty.nilTy",
+      "Tartan.Ty.boolTy",
+      "Tartan.Ty.intTy",
+    ])
+  end
+
+  it "orders composite members by the same key as Lean" do
+    union = Tartan::IR::Type::Union.new([
+      Tartan::IR::Type::Proc.new([int_type], string_type),
+      Tartan::IR::Type::Tuple.new([int_type]),
+      Tartan::IR::Type::Nominal.new("Array", [int_type]),
+      Tartan::IR::Type::Intersection.new([int_type, string_type]),
+    ]).normalize
+
+    union.as(Tartan::IR::Type::Union).members.map(&.to_lean).should eq([
+      %(Tartan.Ty.nominal "Array" [Tartan.Ty.intTy]),
+      "Tartan.Ty.inter [Tartan.Ty.intTy, Tartan.Ty.stringTy]",
+      "Tartan.Ty.tuple [Tartan.Ty.intTy]",
+      "Tartan.Ty.proc [Tartan.Ty.intTy] (Tartan.Ty.stringTy)",
+    ])
   end
 
   it "drops bot from unions and top from intersections" do

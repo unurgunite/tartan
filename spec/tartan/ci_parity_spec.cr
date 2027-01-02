@@ -27,7 +27,7 @@ describe "scripts/check_generated.sh" do
     File.write(File.join(root, "lean", "Tartan", "Tests", "Generated", "Sample.lean"), "committed\n")
     File.write(File.join(root, "lean", "Tartan", "Tests", "Generated.lean"), "committed\n")
     generator = File.join(root, "fake-generator.sh")
-    File.write(generator, "#!/usr/bin/env bash\nset -euo pipefail\nmkdir -p \"$TARTAN_GOLDEN_OUT/Generated\"\necho \"drift\" > \"$TARTAN_GOLDEN_OUT/Generated/Sample.lean\"\necho \"drift\" > \"$TARTAN_GOLDEN_OUT/Generated.lean\"\n")
+    File.write(generator, "#!/usr/bin/env bash\nset -euo pipefail\nmkdir -p \"$TARTAN_GOLDEN_OUT/Generated\"\necho \"drift\" > \"$TARTAN_GOLDEN_OUT/Generated/Sample.lean\"\necho \"drift\" > \"$TARTAN_GOLDEN_OUT/Generated.lean\"\necho \"drift\" > \"$TARTAN_GOLDEN_OUT/LawPool.lean\"\n")
     File.chmod(generator, 0o755)
 
     output = IO::Memory.new

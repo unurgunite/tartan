@@ -1482,13 +1482,15 @@ atoms `bot`, `top`, `nil`, `bool`, `int`, `float`, `string` and `symbol`, the li
 
 A law is `proven` when Lean accepts the emitted theorem. When Lean rejects it, the evaluator samples concrete types from
 a fixed pool (`Evaluate.pool`) for a violation of the ensures clause, shrinks it greedily to an earlier pool entry, and
-emits a second module that negates the ensures clause at that assignment. Each side of the witness clause is folded by
-the evaluator before emission, because `Tartan.Ty.normalize` sorts through a well-founded merge sort that `decide`
-cannot reduce; the unfurled clause stays in the module comment. The law is `refuted` only when Lean accepts that
-witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling, so `cutoff` never means
-the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
-`spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip, a congruence law after refactoring, a
-refuted law, a law refuted only after `normalize`, and a cutoff.
+emits a second module that keeps the law's original terms at that assignment, conjoins any `requires` clause, and
+negates the ensures clause. A clause containing `normalize` is proved with `native_decide` because `Tartan.Ty.normalize`
+sorts through a well-founded merge sort that `decide` cannot reduce; other clauses use `decide`. The law is `refuted`
+only when Lean accepts that witness module; otherwise it is a `cutoff` with the reason. The search is bounded sampling,
+so `cutoff` never means the law holds, and `proven` rests on the `proof` script the file supplies, not on proof search.
+`lean/Tartan/Tests/LawPool.lean` checks that `Tartan.Ty.normalize` agrees with the Crystal evaluator on the pool and
+every ordered pair of its members, and `spec/fixtures/laws/` holds a proven idempotence law, a normalization roundtrip,
+a congruence law after refactoring, refuted laws (including one with `requires` and one refuted only after
+`normalize`), and a cutoff.
 
 ## Mutation self-tests
 

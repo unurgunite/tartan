@@ -125,7 +125,7 @@ describe Tartan::Frontends::Ruby::Frontend do
       end
       RUBY
     nil_type = Tartan::IR::Type::NilTy.new
-    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, nil_type]))
+    method.return_type.should eq(Tartan::IR::Type::Union.new([int_type, nil_type]).normalize)
   end
 
   it "drops nil from a local in the truthy branch of an if" do

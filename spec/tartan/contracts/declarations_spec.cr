@@ -219,7 +219,7 @@ describe Tartan::Contracts::TypeParser do
 
   it "keeps a union member nilable" do
     Tartan::Contracts::TypeParser.parse("Int|String?").to_lean.should eq(
-      "Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.nilTy, Tartan.Ty.stringTy]"
+      "Tartan.Ty.union [Tartan.Ty.nilTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]"
     )
   end
 

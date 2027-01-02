@@ -3,7 +3,7 @@
   Source method: union_elim
   Purity: Pure
   Inferred return type: Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.stringTy]
-  Declared return type: Tartan.Ty.union [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]
+  Declared return type: Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.floatTy, Tartan.Ty.stringTy]
 -/
 
 import Tartan.Types
@@ -23,7 +23,7 @@ def union_elim_ir : Tartan.IR.Expr :=
 
 theorem union_elim_agrees : union_elim_expr = Tartan.IR.lower union_elim_ir := rfl
 
-theorem union_elim_sound : Tartan.Subtype (union_elim) (Tartan.Ty.union [Tartan.Ty.floatTy, Tartan.Ty.intTy, Tartan.Ty.stringTy]) := by
+theorem union_elim_sound : Tartan.Subtype (union_elim) (Tartan.Ty.union [Tartan.Ty.intTy, Tartan.Ty.floatTy, Tartan.Ty.stringTy]) := by
   exact (by
   apply Tartan.Subtype.union_elim
   intro m hm

@@ -14,6 +14,11 @@ module Tartan
     abstract class Term
       abstract def to_lean(env : Hash(String, IR::Type)? = nil) : String
       abstract def evaluate(env : Hash(String, IR::Type)) : IR::Type
+
+      # True when the term contains a `normalize` node.
+      def uses_normalize? : Bool
+        false
+      end
     end
 
     # A law variable, bound by the law header.
@@ -98,6 +103,10 @@ module Tartan
         else              raise LawError.new("unknown type constructor #{@kind}")
         end
       end
+
+      def uses_normalize? : Bool
+        @members.any?(&.uses_normalize?)
+      end
     end
 
     # A nominal type: `nominal("Array", [...])`.
@@ -116,6 +125,10 @@ module Tartan
       def evaluate(env : Hash(String, IR::Type)) : IR::Type
         IR::Type::Nominal.new(@name, @args.map(&.evaluate(env)))
       end
+
+      def uses_normalize? : Bool
+        @args.any?(&.uses_normalize?)
+      end
     end
 
     # Canonicalization applied to a term.
@@ -131,6 +144,10 @@ module Tartan
 
       def evaluate(env : Hash(String, IR::Type)) : IR::Type
         @inner.evaluate(env).normalize
+      end
+
+      def uses_normalize? : Bool
+        true
       end
     end
 
@@ -412,6 +429,37 @@ module Tartan
           IR::Type::Tuple.new([IR::Type::IntTy.new.as(IR::Type), IR::Type::StringTy.new.as(IR::Type)]),
           IR::Type::Union.new([
             IR::Type::Union.new([IR::Type::IntTy.new.as(IR::Type), IR::Type::Bot.new.as(IR::Type)]),
+            IR::Type::StringTy.new.as(IR::Type),
+          ]),
+          IR::Type::Union.new([IR::Type::NilTy.new.as(IR::Type), IR::Type::IntTy.new.as(IR::Type)]),
+          IR::Type::Union.new([
+            IR::Type::SymbolTy.new.as(IR::Type),
+            IR::Type::StringTy.new.as(IR::Type),
+            IR::Type::NilTy.new.as(IR::Type),
+            IR::Type::IntTy.new.as(IR::Type),
+            IR::Type::FloatTy.new.as(IR::Type),
+            IR::Type::BoolTy.new.as(IR::Type),
+          ]),
+          IR::Type::Intersection.new([IR::Type::StringTy.new.as(IR::Type), IR::Type::NilTy.new.as(IR::Type)]),
+          IR::Type::Nominal.new("Array", [
+            IR::Type::Union.new([IR::Type::NilTy.new.as(IR::Type), IR::Type::IntTy.new.as(IR::Type)]),
+          ]),
+          IR::Type::Tuple.new([
+            IR::Type::Union.new([IR::Type::NilTy.new.as(IR::Type), IR::Type::IntTy.new.as(IR::Type)]),
+            IR::Type::StringTy.new.as(IR::Type),
+          ]),
+          IR::Type::Proc.new(
+            [IR::Type::IntTy.new.as(IR::Type)],
+            IR::Type::Union.new([IR::Type::NilTy.new.as(IR::Type), IR::Type::StringTy.new.as(IR::Type)]),
+          ),
+          IR::Type::Union.new([
+            IR::Type::Proc.new([IR::Type::IntTy.new.as(IR::Type)], IR::Type::StringTy.new.as(IR::Type)),
+            IR::Type::Tuple.new([IR::Type::IntTy.new.as(IR::Type)]),
+            IR::Type::Nominal.new("Array", [IR::Type::IntTy.new.as(IR::Type)]),
+            IR::Type::Intersection.new([IR::Type::IntTy.new.as(IR::Type), IR::Type::StringTy.new.as(IR::Type)]),
+          ]),
+          IR::Type::Union.new([
+            IR::Type::Union.new([IR::Type::NilTy.new.as(IR::Type), IR::Type::IntTy.new.as(IR::Type)]),
             IR::Type::StringTy.new.as(IR::Type),
           ]),
         ]
