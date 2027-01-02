@@ -2,6 +2,7 @@ require "compiler/crystal/syntax"
 
 require "../syntax/unsupported"
 require "../syntax/nodes"
+require "../syntax/requires"
 
 module Tartan
   module Frontends
@@ -41,16 +42,24 @@ module Tartan
         @@ambiguous_aliases = Set(String).new
         @@declared_types = Set(String).new
         @@namespace = [] of String
+        # Exception superclasses declared in the file and the files it requires,
+        # so a rescue can match a user-defined exception through its ancestry.
+        @@exception_parents = {} of String => String
 
         def parse(source : String, file : String) : Node
           tree = ::Crystal::Parser.parse(source)
           @@ambiguous_aliases = Set(String).new
           @@declared_types = Set(String).new
           @@namespace = [] of String
+          @@exception_parents = {} of String => String
           @@aliases = collect_aliases(tree, file)
           convert(tree, file)
         rescue ex : ::Crystal::SyntaxException
           raise ParseError.new(ex.message || "syntax error in #{file}")
+        end
+
+        def exception_parents : Hash(String, String)
+          @@exception_parents
         end
 
         # Collects `alias` declarations from the file and from local files it
@@ -72,7 +81,18 @@ module Tartan
         ) : Nil
           collector = DeclarationsCollector.new
           tree.accept(collector)
+          record_declarations(collector, table)
+          dir = File.dirname(File.expand_path(file))
+          collector.requires.each do |required|
+            collect_required_aliases(required, dir, table, visited)
+          end
+        end
+
+        # Adds the file's type names, exception superclasses and aliases to the
+        # shared tables before its requires are followed.
+        private def record_declarations(collector : DeclarationsCollector, table : Hash(String, AliasDefinition)) : Nil
           collector.types.each { |name| @@declared_types.add(name) }
+          collector.class_parents.each { |name, parent| @@exception_parents[name] ||= parent }
           collector.aliases.each do |name, namespace, value|
             if @@ambiguous_aliases.includes?(name) || table.has_key?(name)
               @@ambiguous_aliases.add(name)
@@ -80,10 +100,6 @@ module Tartan
             else
               table[name] = AliasDefinition.new(value, namespace)
             end
-          end
-          dir = File.dirname(File.expand_path(file))
-          collector.requires.each do |required|
-            collect_required_aliases(required, dir, table, visited)
           end
         end
 
@@ -93,62 +109,12 @@ module Tartan
           table : Hash(String, AliasDefinition),
           visited : Set(String),
         ) : Nil
-          path = resolve_required_path(required, dir)
+          path = Syntax::RequirePaths.resolve(required, dir, ".cr")
           return unless path
           return if visited.includes?(path)
           visited.add(path)
           tree = parse_required(path)
           collect_aliases_from(tree, path, table, visited) if tree
-        end
-
-        # Relative requires resolve against the requiring file.  A non-relative
-        # require is searched from that directory outward and through the `lib`
-        # and `src` directories of each ancestor; an absolute path is used as
-        # spelled.
-        private def resolve_required_path(required : String, dir : String) : String?
-          if required.starts_with?("./") || required.starts_with?("../")
-            return existing_required(File.expand_path(required, dir))
-          end
-          return existing_required(required) if Path[required].absolute?
-
-          root = dir
-          loop do
-            [root, File.join(root, "lib"), File.join(root, "src")].each do |base|
-              require_candidates(base, required).each do |candidate|
-                path = existing_required(candidate)
-                return path if path
-              end
-            end
-            parent = File.dirname(root)
-            break if parent == root
-            root = parent
-          end
-          nil
-        end
-
-        # Crystal's lookup conventions for a search root: the path itself, a
-        # same-named nested file, and the `shard/src` layouts.
-        private def require_candidates(base : String, required : String) : Array(String)
-          normalized = required.ends_with?(".cr") ? required[0...-3] : required
-          path = File.join(base, normalized)
-          candidates = [path]
-          if slash = normalized.index('/')
-            shard = normalized[0, slash]
-            rest = normalized[slash + 1, normalized.size]
-            shard_src = File.join(base, shard, "src")
-            candidates << File.join(shard_src, rest)
-            candidates << File.join(shard_src, shard, rest)
-          else
-            candidates << File.join(path, normalized)
-            candidates << File.join(path, "src", normalized)
-          end
-          candidates
-        end
-
-        private def existing_required(path : String) : String?
-          path = "#{path}.cr" unless path.ends_with?(".cr")
-          expanded = File.expand_path(path)
-          expanded if File.file?(expanded)
         end
 
         private def parse_required(path : String) : ::Crystal::ASTNode?
@@ -163,6 +129,7 @@ module Tartan
           getter aliases = [] of {String, Array(String), ::Crystal::ASTNode}
           getter requires = [] of String
           getter types = [] of String
+          getter class_parents = [] of {String, String}
           @namespace = [] of String
           @scopes = [] of Array(String)
 
@@ -181,7 +148,13 @@ module Tartan
           end
 
           def visit(node : ::Crystal::ClassDef) : Bool
-            @types << qualified(node.name)
+            name = qualified(node.name)
+            @types << name
+            if (parent = node.superclass).is_a?(::Crystal::Path)
+              superclass = parent.names.join("::")
+              @class_parents << {name, superclass}
+              @class_parents << {node.name.names.last, superclass} if node.name.names.size == 1
+            end
             enter(node.name)
             true
           end

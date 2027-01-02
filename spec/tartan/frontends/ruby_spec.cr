@@ -1814,6 +1814,119 @@ describe Tartan::Frontends::Ruby::Frontend do
     method.assumptions.map(&.source).should contain("raise_path")
   end
 
+  it "catches a raise when a rescue clause names several classes" do
+    method = single_method(<<-RUBY)
+      def safe
+        begin
+          raise TypeError, "boom"
+        rescue ArgumentError, TypeError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "records a raise path when none of several rescued classes match" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise KeyError, "boom"
+        rescue ArgumentError, TypeError
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "does not catch an unknown exception class under a bare rescue" do
+    method = single_method(<<-RUBY)
+      def unsafe
+        begin
+          raise UnknownError, "boom"
+        rescue
+          0
+        end
+      end
+      RUBY
+    method.assumptions.map(&.source).should contain("raise_path")
+  end
+
+  it "resolves an exception superclass from a relative required file" do
+    dir = File.join(Dir.tempdir, "tartan-ruby-require-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(dir)
+    begin
+      File.write(File.join(dir, "errors.rb"), "class CustomError < TypeError\nend\n")
+      main = File.join(dir, "main.rb")
+      File.write(main, <<-RUBY)
+        require_relative "errors"
+
+        def safe
+          begin
+            raise CustomError, "boom"
+          rescue TypeError
+            0
+          end
+        end
+        RUBY
+      result = Tartan::Frontends::Ruby::Frontend.translate_file(main)
+      result.methods.first.assumptions.map(&.source).should_not contain("raise_path")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "resolves an exception superclass through a project require" do
+    dir = File.join(Dir.tempdir, "tartan-ruby-root-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(File.join(dir, "lib"))
+    FileUtils.mkdir_p(File.join(dir, "src"))
+    begin
+      File.write(File.join(dir, "lib", "errors.rb"), "class ProjectError < StandardError\nend\n")
+      main = File.join(dir, "src", "main.rb")
+      File.write(main, <<-RUBY)
+        require "errors"
+
+        def safe
+          begin
+            raise ProjectError, "boom"
+          rescue
+            0
+          end
+        end
+        RUBY
+      result = Tartan::Frontends::Ruby::Frontend.translate_file(main)
+      result.methods.first.assumptions.map(&.source).should_not contain("raise_path")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "follows require cycles when resolving exception superclasses" do
+    dir = File.join(Dir.tempdir, "tartan-ruby-cycle-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(dir)
+    begin
+      File.write(File.join(dir, "left.rb"), "require_relative \"right\"\nclass LeftError < RightError\nend\n")
+      File.write(File.join(dir, "right.rb"), "require_relative \"left\"\nclass RightError < TypeError\nend\n")
+      main = File.join(dir, "main.rb")
+      File.write(main, <<-RUBY)
+        require_relative "left"
+
+        def safe
+          begin
+            raise LeftError, "boom"
+          rescue TypeError
+            0
+          end
+        end
+        RUBY
+      result = Tartan::Frontends::Ruby::Frontend.translate_file(main)
+      result.methods.first.assumptions.map(&.source).should_not contain("raise_path")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
   it "translates begin without a rescue as its own body" do
     method = single_method("def label\n  begin\n    1 + 2\n  ensure\n    3\n  end\nend")
     method.return_type.should eq(int_type)

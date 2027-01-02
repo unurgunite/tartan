@@ -206,6 +206,63 @@ describe Tartan::Frontends::Crystal::Frontend do
     method.assumptions.map(&.source).should contain("raise_path")
   end
 
+  it "catches a raise when a rescue clause names several classes" do
+    source = "def safe(x : Int32) : Int32\n  begin\n    raise TypeError.new(\"boom\") if x < 0\n    x\n  rescue error : ArgumentError | TypeError\n    0\n  end\nend"
+    method = single_method(source)
+    method.assumptions.map(&.source).should_not contain("raise_path")
+  end
+
+  it "resolves an exception superclass from a relative required file" do
+    dir = File.join(Dir.tempdir, "tartan-crystal-require-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(dir)
+    begin
+      File.write(File.join(dir, "errors.cr"), "class CustomError < ArgumentError\nend\n")
+      main = File.join(dir, "main.cr")
+      File.write(main, <<-CR)
+        require "./errors"
+
+        def safe(x : Int32) : Int32
+          begin
+            raise CustomError.new("boom") if x < 0
+            x
+          rescue ArgumentError
+            0
+          end
+        end
+        CR
+      result = Tartan::Frontends::Crystal::Frontend.translate_file(main)
+      result.methods.first.assumptions.map(&.source).should_not contain("raise_path")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
+  it "follows require cycles when resolving exception superclasses" do
+    dir = File.join(Dir.tempdir, "tartan-crystal-cycle-#{Process.pid}-#{Random.rand(1_000_000)}")
+    FileUtils.mkdir_p(dir)
+    begin
+      File.write(File.join(dir, "left.cr"), "require \"./right\"\nclass LeftError < RightError\nend\n")
+      File.write(File.join(dir, "right.cr"), "require \"./left\"\nclass RightError < ArgumentError\nend\n")
+      main = File.join(dir, "main.cr")
+      File.write(main, <<-CR)
+        require "./left"
+
+        def safe(x : Int32) : Int32
+          begin
+            raise LeftError.new("boom") if x < 0
+            x
+          rescue ArgumentError
+            0
+          end
+        end
+        CR
+      result = Tartan::Frontends::Crystal::Frontend.translate_file(main)
+      result.methods.first.assumptions.map(&.source).should_not contain("raise_path")
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
+
   it "translates begin/rescue into a rescue node" do
     source = "def safe(x : Int32) : Int32\n  begin\n    raise \"boom\" if x < 0\n    x\n  rescue\n    0\n  end\nend"
     method = single_method(source)

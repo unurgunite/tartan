@@ -1,5 +1,7 @@
 require "../syntax/unsupported"
 require "../syntax/nodes"
+require "../syntax/requires"
+require "../syntax/frontend"
 
 require "./serializer"
 
@@ -15,13 +17,84 @@ module Tartan
       module Adapter
         extend self
 
+        @@exception_parents = {} of String => String
+
         def parse(source : String, file : String) : Syntax::Node
           serializer = Serializer.new(source, Prism.serialize(source))
           errors = serializer.errors
           raise Syntax::ParseError.new(errors.first) unless errors.empty?
-          Converter.new(source, file).convert(serializer.root)
+          tree = Converter.new(source, file).convert(serializer.root)
+          @@exception_parents = collect_required_parents(serializer.root, file)
+          tree
         rescue ex : Serializer::Error
           raise Syntax::ParseError.new(ex.message || "cannot decode the prism tree")
+        end
+
+        def exception_parents : Hash(String, String)
+          @@exception_parents
+        end
+
+        # Collects exception superclasses from the files this file requires, so
+        # a rescue can match a class declared elsewhere.  A file already seen is
+        # skipped, which stops require cycles.
+        private def collect_required_parents(root : Serializer::Node, file : String) : Hash(String, String)
+          found = {} of String => String
+          visited = Set(String).new
+          visited.add(File.expand_path(file))
+          collect_required_parents(root, file, found, visited)
+          found
+        end
+
+        private def collect_required_parents(
+          node : Serializer::Node,
+          file : String,
+          found : Hash(String, String),
+          visited : Set(String),
+        ) : Nil
+          requires_in(node).each do |(required, relative)|
+            dir = File.dirname(File.expand_path(file))
+            path = Syntax::RequirePaths.resolve(required, dir, ".rb", relative)
+            next unless path
+            next if visited.includes?(path)
+            visited.add(path)
+            parsed = read_required(path)
+            next unless parsed
+            tree, root = parsed
+            Syntax::Frontend.exception_parents(tree).each { |name, parent| found[name] ||= parent }
+            collect_required_parents(root, path, found, visited)
+          end
+        end
+
+        private def requires_in(node : Serializer::Node, found = [] of Tuple(String, Bool)) : Array(Tuple(String, Bool))
+          if node.name == "CallNode" && node.node?("receiver").nil?
+            name = node.string?("name")
+            if name == "require" || name == "require_relative"
+              arguments = node.node?("arguments").try(&.fetch_nodes("arguments")) || [] of Serializer::Node
+              if arguments.size == 1 && arguments[0].name == "StringNode"
+                if value = arguments[0].string?("unescaped")
+                  found << {value, name == "require_relative"}
+                end
+              end
+            end
+          end
+          node.fields.each_value do |field|
+            case field
+            when Serializer::Node
+              requires_in(field, found)
+            when Array(Serializer::Node?)
+              field.each { |child| requires_in(child, found) if child }
+            end
+          end
+          found
+        end
+
+        private def read_required(path : String) : Tuple(Syntax::Node, Serializer::Node)?
+          source = File.read(path)
+          serializer = Serializer.new(source, Prism.serialize(source))
+          return if !serializer.errors.empty?
+          {Converter.new(source, path).convert(serializer.root), serializer.root}
+        rescue Serializer::Error | IO::Error
+          nil
         end
       end
 
